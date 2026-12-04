@@ -89,6 +89,10 @@ try{
  assert.ok(index.length>300&&index.every(city=>!Object.hasOwn(city,'geometry')));
  assert.ok(part.features.length&&part.features.every(f=>f.properties.province==='上海市'));
  assert.equal((await request('/data/cities/99.json')).status,404);
+ await fs.rename(places,path.join(dir,'moved-synthetic-places.csv'));
+ const missingPlaces=await request('/api/places');
+ assert.equal(missingPlaces.status,404);
+ assert.equal((await missingPlaces.json()).error,'本地文件不存在');
  console.log('Synthetic HTTP read/write, conflict handling, origin check and static routes passed');
 }finally{
  if(child.exitCode===null)child.kill();

@@ -6,9 +6,9 @@ document.documentElement.dataset.mobile='1';
 const originalFetch=window.fetch.bind(window);
 const base=new URL('.',location.href);
 const sources={
- places:{name:'place.csv',label:'地点',accept:'.csv,text/csv',parse:parseCSV},
- calendar:{name:'calendar.ics',label:'日历',accept:'.ics,text/calendar',parse:validateCalendar},
- config:{name:'config.json',label:'配置',accept:'.json,application/json',parse:parseAtlasConfig},
+ places:{name:'place.csv',parse:parseCSV},
+ calendar:{name:'calendar.ics',accept:'.ics,text/calendar',parse:validateCalendar},
+ config:{name:'config.json',parse:parseAtlasConfig},
 };
 const names=Object.values(sources).map(source=>source.name);
 const dateKey=name=>'updatedAt:'+name;
@@ -39,14 +39,17 @@ async function readFiles(){
 }
 async function writeFiles(files){
  for(const source of Object.values(sources)){
-  if(Object.hasOwn(files,source.name))source.parse(files[source.name]);
+  if(!Object.hasOwn(files,source.name))continue;
+  try{source.parse(files[source.name]);}
+  catch(error){throw Error(source.name+'：'+(source.name==='calendar.ics'
+   ?'没有读到有效日历事件，请从日历应用重新导出 ICS。':error.message));}
  }
  const db=await openDB();
  const savedAt=new Date().toISOString();
  await new Promise((resolve,reject)=>{
   const transaction=db.transaction('files','readwrite');
   transaction.oncomplete=()=>resolve();
-  transaction.onabort=()=>reject(transaction.error||Error('文件写入失败'));
+  transaction.onabort=()=>reject(transaction.error||Error('浏览器未能保存文件，请检查站点存储后重试。'));
   const store=transaction.objectStore('files');
   for(const [name,text] of Object.entries(files)){
    store.put(text,name);
@@ -90,7 +93,7 @@ window.fetch=async (input,init)=>{
    if(!response.ok)return response;
    text=await response.text();
   }
-  if(text==null)return new Response(null,{status:404});
+  if(text==null)return jsonResponse({error:name+' 尚未导入'},404);
   if(route==='calendar')return new Response(text,{headers:{'Content-Type':'text/calendar; charset=utf-8'}});
   return jsonResponse({...parse(text),file:name,version:'mobile'});
  }catch(error){
@@ -98,21 +101,22 @@ window.fetch=async (input,init)=>{
  }
 };
 
-function showImport(files={}){
- const missing=Object.values(sources).filter(({name})=>!files[name]);
- if(!missing.length)return;
+function showImport(files={},storageUnavailable=false){
+ const {name,accept}=sources.calendar;
+ if(files[name])return;
  const dialog=document.createElement('dialog');
  dialog.id='atlas-import-card';
  dialog.setAttribute('aria-labelledby','atlas-import-title');
- dialog.innerHTML='<form><h2 id="atlas-import-title">导入数据</h2>'
-  +'<p>请选择 atlas-data 中缺少的文件。之后可在「设置」中按文件逐项更新。</p>'
-  +missing.map(({name,label,accept})=>'<label>'+label+' '+name+'<input name="'+name+'" type="file" accept="'+accept+'" required></label>').join('')
+ dialog.innerHTML='<form><h2 id="atlas-import-title">导入日历</h2>'
+  +'<p>选择 ICS 日历即可查看事件和时间分布。地点表与配置可稍后在「设置 → 数据」导入。</p>'
+  +'<label>日历文件<input name="'+name+'" type="file" accept="'+accept+'" required></label>'
   +'<p id="imp-msg" role="status"></p><div class="quick"><button id="imp-close" type="button">稍后</button>'
   +'<button id="imp-go" class="primary" type="submit">导入并进入</button></div></form>';
  document.body.append(dialog);
  dialog.showModal();
  const form=dialog.querySelector('form'),button=dialog.querySelector('#imp-go');
  const close=dialog.querySelector('#imp-close'),status=dialog.querySelector('#imp-msg');
+ if(storageUnavailable)status.textContent='无法读取浏览器存储。请检查站点存储权限，或改用普通浏览窗口后重试。';
  dialog.onclose=()=>dialog.remove();
  dialog.oncancel=event=>{if(button.disabled)event.preventDefault();};
  close.onclick=()=>dialog.close();
@@ -121,8 +125,8 @@ function showImport(files={}){
   button.disabled=close.disabled=true;
   status.textContent='正在导入…';
   try{
-   const updates=await Promise.all(missing.map(async ({name})=>[name,await form.elements.namedItem(name).files[0].text()]));
-   await writeFiles(Object.fromEntries(updates));
+   const file=form.elements.namedItem(name).files[0];
+   await writeFiles({[name]:await file.text()});
    location.reload();
   }catch(error){
    status.textContent='导入失败：'+error.message;
@@ -130,4 +134,4 @@ function showImport(files={}){
   }
  };
 }
-if(importing)getStoredData().then(showImport,()=>showImport());
+if(importing)getStoredData().then(showImport,()=>showImport({},true));

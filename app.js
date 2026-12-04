@@ -21,6 +21,7 @@ const importTypes={
  blacklist:{accept:'.json,application/json',route:'config'},
 };
 const reviewMapOptions={focusVisitedCities:false,includeSouthChinaSea:true,includeChongming:true,innerRing:false,aggregateShanghai:false};
+const placeLayerOptions={heatmap:false,aggregate:true};
 const shanghaiLayerOptions={boundaries:true,roads:true,metro:false,landmarks:false,aggregate:false};
 try{
  const saved=JSON.parse(localStorage.getItem('atlas-review-map-options'));
@@ -707,8 +708,8 @@ let regionAuto={};
 function fillAddressRegions(){const f=$('editform'),address=f.elements.address.value;if(!address.trim())return;let fallback={};if(world&&china&&validCoord({lat:f.elements.lat.value,lon:f.elements.lon.value})){const [lat,lon]=toWgs(+f.elements.lat.value,+f.elements.lon.value,f.elements.datum.value);fallback=inferRegion(lat,lon);}const inferred=regionFromAddress(address,cities,china?.features.map(f=>f.properties.name)||[],fallback);for(const k of ['country','province','city']){const value=inferred[k]||'';if(!f.elements[k].value||f.elements[k].value===regionAuto[k])f.elements[k].value=value;regionAuto[k]=value;}}
 const isClosed=v=>String(v||'').toLowerCase()==='no';
 function edit(name=''){editingVersion=csvVersion;regionAuto={};$('editerror').textContent='';const original=baseCoords.get(normalizePlace(name));const p=original||{};const form=$('editform');for(const k of ['address','country','province','city','lat','lon','type','labels','business_area'])form.elements[k].value=p[k]||(k==='type'?'other':'');form.elements.location.value=original?.location||name;form.elements.location.readOnly=Boolean(name);form.elements.valid.value=isClosed(p.valid)?'no':'';form.dataset.origValid=p.valid||'';form.elements.datum.value=p.datum||(original&&validCoord(p)&&isMainland(+p.lat,+p.lon)?$('datum').value:'wgs84');fillAddressRegions();$('editor').showModal();}
-async function readCSV(){const r=await fetch('api/places',{cache:'no-store'});if(!r.ok)throw Error('CSV 读取失败');const data=await r.json();csvVersion=data.version;reference.places=data.places;setupReference();return data;}
-async function writeCSV(updates,version=csvVersion){const r=await fetch('api/places',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Write':'1'},body:JSON.stringify({version,updates})});const data=await r.json();if(!r.ok)throw Error(data.error||'CSV 保存失败');csvVersion=data.version;reference.places=data.places;setupReference();refresh();updateDataTimes(['places']);}
+async function readCSV(){const response=await fetch('api/places',{cache:'no-store'});await requireSourceResponse(response);const data=await response.json();csvVersion=data.version;reference.places=data.places;setupReference();return data;}
+async function writeCSV(updates,version=csvVersion){const r=await fetch('api/places',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Write':'1'},body:JSON.stringify({version,updates})});const data=await r.json();if(!r.ok)throw Error(data.error||'CSV 保存失败');csvVersion=data.version;reference.places=data.places;setupReference();refresh();reportSource('places');updateDataTimes(['places']);}
 for(const key of ['address','lat','lon','datum'])$('editform').elements[key].addEventListener('change',fillAddressRegions);$('editform').elements.address.addEventListener('input',fillAddressRegions);for(const key of ['country','province','city'])$('editform').elements[key].addEventListener('input',()=>{regionAuto[key]=null;});
 $('editform').onsubmit=async e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target));if(p.valid!=='no'){const ov=e.target.dataset.origValid||'';p.valid=(ov&&ov!=='no')?ov:'';}$('saveplace').disabled=true;$('editerror').textContent='';try{await writeCSV([p],editingVersion);$('editor').close();}catch(err){$('editerror').textContent=err.message;}finally{$('saveplace').disabled=false;}};
 $('cancel').onclick=()=>$('editor').close();
@@ -754,7 +755,12 @@ $('ics').onchange=async event=>{
    :file.name+' · 核对后可选择查看或替换。';
   inspect.disabled=false;
   save.disabled=!version;
-  inspect.onclick=()=>{load(text);dialog.close();};
+  inspect.onclick=()=>{
+   load(text);
+   calendarPreviewActive=true;
+   renderSourceAlert();
+   dialog.close();
+  };
   save.onclick=async()=>{
    calendarPreviewBusy=true;
    save.disabled=inspect.disabled=close.disabled=true;
@@ -763,6 +769,8 @@ $('ics').onchange=async event=>{
      headers:{'Content-Type':'application/json','X-Atlas-Write':'1'},body:JSON.stringify({version,text})});
     if(!saved.ok)throw Error((await saved.json()).error||'替换日历失败');
     load(text,true);
+    calendarPreviewActive=false;
+    reportSource('calendar');
     await updateDataTimes(['calendar']);
     status.textContent='本地日历已替换。原文件备份保存在 atlas-data/.backups。';
    }catch(error){
@@ -771,7 +779,7 @@ $('ics').onchange=async event=>{
     save.disabled=false;
    }finally{calendarPreviewBusy=false;close.disabled=false;}
   };
- }catch(error){status.textContent=error.message||'无法读取日历';}
+ }catch(error){status.textContent='无法预览日历：'+(error.message||'读取失败')+'。请重新导出 ICS 后再选择。';}
 };
 function buildPoints(){
  const level=mapLevel(),byKey=new Map();
@@ -946,11 +954,11 @@ function drawHeat(circles){
  });
  heatLibraryRequest.then(()=>{
   heatLibraryRequest=null;
-  if(mapLevel()==='place'&&$('heatmap').checked)draw();
+  if(mapLevel()==='place'&&placeLayerOptions.heatmap)draw();
  }).catch(()=>{
   heatLibraryRequest=null;
   script.remove();
-  if(mapLevel()==='place'&&$('heatmap').checked)$('mapnotice').textContent='热力图加载失败，可重新开启重试';
+  if(mapLevel()==='place'&&placeLayerOptions.heatmap)$('mapnotice').textContent='热力图加载失败，可重新开启重试';
  });
  document.head.append(script);
 }
@@ -990,7 +998,7 @@ function updatePlaceMarkerSize(){
 map.on('zoomend',updatePlaceMarkerSize);
 updatePlaceMarkerSize();
 function drawPlaceMarkers(heat){
- const aggregate=$('aggregate').checked;
+ const {aggregate}=placeLayerOptions;
  const overlap=aggregate&&placeMarkers.size
   ?points.reduce((count,point)=>count+Number(placeMarkers.has(point.regionKey)),0):0;
  const largeChange=aggregate&&placeMarkers.size&&
@@ -1047,7 +1055,6 @@ function draw(){if($('map-body').hidden)return;clearTouchPreview();shanghaiLayer
  for(const radio of domesticLayerControl.querySelectorAll('input[type="radio"]'))radio.checked=radio.value===domesticLevel;
  for(const input of domesticLayerControl.querySelectorAll('input[type="checkbox"]'))input.closest('label').hidden=mapLevel()!=='city';
  placeToggles.hidden=mapLevel()!=='place';
- for(const input of placeToggles.querySelectorAll('input'))input.checked=$(input.name).checked;
  if(mapLevel()!=='place'){drawOverview();return;}
  map.options.zoomSnap=1;
  map.setMinZoom(0);
@@ -1058,20 +1065,50 @@ function draw(){if($('map-body').hidden)return;clearTouchPreview();shanghaiLayer
  $('provider').disabled=false;
  $('provider').style.display='';
  if(heatLayer)map.removeLayer(heatLayer);
- drawPlaceMarkers(Boolean($('heatmap').checked));
+ drawPlaceMarkers(placeLayerOptions.heatmap);
 }
-map.on('click',e=>{clearTouchPreview();if(!pickMode)return;pickMode=false;const p=activePlaceBasemap?.gcj02&&mapLevel()==='place'&&isMainland(e.latlng.lat,e.latlng.lng)?gcjToWgs(e.latlng.lat,e.latlng.lng):[e.latlng.lat,e.latlng.lng];$('editform').elements.lat.value=p[0].toFixed(6);$('editform').elements.lon.value=p[1].toFixed(6);$('editform').elements.datum.value='wgs84';$('editor').showModal();$('status').textContent='已选取坐标，点击保存完成标注';});
+let restoreSettingsAfterPick=false;
+function finishPlacePick(latlng){
+ if(!pickMode)return;
+ pickMode=false;
+ $('map-pick').hidden=true;
+ if(latlng){
+  const {lat,lng}=latlng,form=$('editform');
+  const [latitude,longitude]=activePlaceBasemap?.gcj02&&isMainland(lat,lng)?gcjToWgs(lat,lng):[lat,lng];
+  form.elements.lat.value=latitude.toFixed(6);
+  form.elements.lon.value=longitude.toFixed(6);
+  form.elements.datum.value='wgs84';
+  fillAddressRegions();
+ }
+ if(restoreSettingsAfterPick)settingsDrawer(true,false);
+ $('editor').showModal();
+ (latlng?$('saveplace'):$('pickpoint')).focus?.({preventScroll:true});
+}
+map.on('click',event=>{clearTouchPreview();finishPlacePick(event.latlng);});
+$('cancel-map-pick').onclick=()=>finishPlacePick();
 $('pickpoint').onclick=async()=>{
- $('level').value='place';
- if($('map-body').hidden)await setSectionCollapsed('map',false);
- else await loadMainMap();
- if($('map-body').hidden||mapLevel()!=='place')return;
+ const editor=$('editor'),button=$('pickpoint');
+ button.disabled=true;
+ try{
+  $('level').value='place';
+  if($('map-body').hidden)await setSectionCollapsed('map',false);
+  else await loadMainMap();
+ }finally{button.disabled=false;}
+ if(!editor.open||$('map-body').hidden||mapLevel()!=='place')return;
+ restoreSettingsAfterPick=settingsOpen;
+ if(settingsOpen)settingsDrawer(false,false);
+ if(rankDrawerOpen&&overlayDrawers?.matches)drawer(false,false);
  pickMode=true;
- $('editor').close();
- $('status').textContent='请在地图上点击精确位置（坐标仅存本机）';
+ editor.close();
+ $('map-pick').hidden=false;
+ $('map').focus?.({preventScroll:true});
+ $('map').scrollIntoView?.({block:'center'});
 };
 $('reset').onclick=()=>{if(mapLevel()==='shanghai')fitOverview();else renderMapResults(true);};
-$('level').onchange=loadMainMap;
+$('level').onchange=()=>{
+ if(pickMode)finishPlacePick();
+ return loadMainMap();
+};
 $('exclude').onchange=refresh;
 function previewSearch(event){if(!event?.isComposing)refresh({deferPanels:true});}
 $('search').oninput=$('search').oncompositionend=$('searchscope').onchange=previewSearch;
@@ -1124,9 +1161,9 @@ function setupReference(){
  $('referenceinfo').textContent=reference.places.length+' 条';
  $('datum').value=localStorage.getItem('atlas-datum-v2')||'gcj02';
 }
-async function readConfigFiles(){const r=await fetch('api/config',{cache:'no-store'});if(!r.ok)throw Error('配置读取失败');const d=await r.json();rules=d;configVersion=d.version;}
+async function readConfigFiles(){const response=await fetch('api/config',{cache:'no-store'});await requireSourceResponse(response);const data=await response.json();rules=data;configVersion=data.version;}
 function renderBlacklist(){const all=rules.blacklist||[],type=$('blacklist-type').value||'all',q=$('blacklist-search').value.toLowerCase();$('blacklist-summary').textContent=all.length+' 条';if(!$('rule-list-details').open)return;$('blacklist-rows').innerHTML=all.map((r,i)=>({r,i})).filter(({r})=>(type==='all'||r.type===type)&&(!q||[r.value,r.reason,r.type].join(' ').toLowerCase().includes(q))).map(({r,i})=>'<div class="blacklist-row '+(r.enabled==='0'?'off':'')+'"><label class="check"><input type="checkbox" data-rule-toggle="'+i+'" '+(r.enabled!=='0'?'checked':'')+(blacklistBusy||mobileSource?' disabled':'')+' aria-label="启用此规则"><span class="rule-type">'+(r.type==='event'?'事件':'地点')+'</span></label><div class="rule-body"><b>'+E(r.value)+'</b><small>'+({contains:'包含关键词',exact:'完整名称',uid:'事件 UID'}[r.match_type]||r.match_type)+'</small></div><div class="rule-actions"><button data-rule-edit="'+i+'" '+(blacklistBusy||mobileSource?'disabled':'')+' title="编辑规则" aria-label="编辑规则">'+entityIcon('edit')+'</button><button data-rule-delete="'+i+'" '+(blacklistBusy||mobileSource?'disabled':'')+' title="删除规则" aria-label="删除规则">'+entityIcon('trash')+'</button></div></div>').join('')||'<div class="empty">没有匹配规则</div>';$('blacklist-rows').querySelectorAll('[data-rule-toggle]').forEach(el=>el.onchange=async()=>{const rows=structuredClone(rules.blacklist);rows[+el.dataset.ruleToggle].enabled=el.checked?'1':'0';await persistBlacklist(rows);});$('blacklist-rows').querySelectorAll('[data-rule-edit]').forEach(el=>el.onclick=()=>editBlacklist(+el.dataset.ruleEdit));$('blacklist-rows').querySelectorAll('[data-rule-delete]').forEach(el=>el.onclick=async()=>{const rows=rules.blacklist.filter((r,i)=>i!==+el.dataset.ruleDelete);await persistBlacklist(rows);});}
-async function persistBlacklist(rows,version=configVersion){if(blacklistBusy)return false;blacklistBusy=true;$('blacklist-error').textContent='';renderBlacklist();try{const response=await fetch('api/config',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Write':'1'},body:JSON.stringify({version,blacklist:rows})});const d=await response.json();if(!response.ok)throw Error(d.error||'黑名单保存失败');rules=d;configVersion=d.version;timelineKey='';refresh();updateDataTimes(['blacklist']);return true;}catch(e){$('blacklist-error').textContent=e.message;return false;}finally{blacklistBusy=false;renderBlacklist();}}
+async function persistBlacklist(rows,version=configVersion){if(blacklistBusy)return false;blacklistBusy=true;$('blacklist-error').textContent='';renderBlacklist();try{const response=await fetch('api/config',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Write':'1'},body:JSON.stringify({version,blacklist:rows})});const d=await response.json();if(!response.ok)throw Error(d.error||'黑名单保存失败');rules=d;configVersion=d.version;timelineKey='';refresh();reportSource('blacklist');updateDataTimes(['blacklist']);return true;}catch(e){$('blacklist-error').textContent=e.message;return false;}finally{blacklistBusy=false;renderBlacklist();}}
 function editBlacklist(index=-1){blacklistEditing=index;blacklistEditVersion=configVersion;const r=rules.blacklist?.[index]||{type:$('blacklist-type').value==='place'?'place':'event',enabled:'1',match_type:'contains',value:'',reason:''};const f=$('blacklist-form');for(const k of ['type','match_type','value','reason'])f.elements[k].value=r[k]||'';f.elements.enabled.checked=r.enabled!=='0';$('blacklist-editor-title').textContent=index<0?'新增规则':'编辑规则';$('blacklist-form-error').textContent='';$('blacklist-editor').showModal();}
 $('blacklist-form').onsubmit=async e=>{e.preventDefault();const f=e.target;const r={type:f.elements.type.value,enabled:f.elements.enabled.checked?'1':'0',match_type:f.elements.match_type.value,value:f.elements.value.value,reason:f.elements.reason.value};if(r.type==='place'&&r.match_type==='uid'){$('blacklist-form-error').textContent='UID 仅适用于事件';return;}$('save-blacklist').disabled=true;try{const rows=structuredClone(rules.blacklist||[]);if(blacklistEditing<0)rows.push(r);else rows[blacklistEditing]=r;if(await persistBlacklist(rows,blacklistEditVersion))$('blacklist-editor').close();else $('blacklist-form-error').textContent=$('blacklist-error').textContent;}finally{$('save-blacklist').disabled=false;}};
 $('cancel-blacklist').onclick=()=>$('blacklist-editor').close();$('add-blacklist').onclick=()=>editBlacklist();$('blacklist-type').onchange=$('blacklist-search').oninput=renderBlacklist;
@@ -1284,6 +1321,8 @@ function timelineBar({total,inRange,scoped,matched,peak,label,shortLabel}){
 const monthIndex=date=>Number(date.slice(0,4))*12+Number(date.slice(5,7))-1;
 const monthLabel=index=>Math.floor(index/12)+'-'+String(index%12+1).padStart(2,'0');
 const overviewBars=$('yearbars');
+const dayGrid=$('timeline-day-grid');
+let focusedOverviewDay='';
 let overviewBounds;
 let monthlyOverview;
 function renderDailyOverview(){
@@ -1307,7 +1346,12 @@ function renderDailyOverview(){
  if(scoped)count(scoped,'scoped',rangeStart,rangeEnd);
  if(matched)for(const row of eventRows)if(row.day>=from&&row.day<=to)record(row.day,'matched');
  const range=selectedRange;
- const grid=$('timeline-day-grid');
+ const grid=dayGrid;
+ const restoreFocus=grid.contains?.(document.activeElement);
+ if(hintOwner&&grid.contains?.(hintOwner))hideFloatingHint();
+ const firstDay=dateInputValue(from),lastDay=dateInputValue(to);
+ const preferredDay=focusedOverviewDay||dateInputValue(new Date());
+ focusedOverviewDay=preferredDay<firstDay?firstDay:preferredDay>lastDay?lastDay:preferredDay;
  const atLatest=!grid.childElementCount||grid.scrollLeft>=grid.scrollWidth-grid.clientWidth-1;
  grid.style.setProperty('--heatmap-cell',Math.max(5,Math.floor((chartHeight-18)/31))+'px');
  const cell=date=>{
@@ -1316,7 +1360,8 @@ function renderDailyOverview(){
   const strength=Math.min(matchCount||dateCount||inRange||total,4);
   const description=barDescription(date.replaceAll('-','/'),total,matched?matchCount:null,scoped?dateCount:null);
   return '<span class="timeline-day-cell" data-day="'+date+'" data-layer="'+level+'" data-strength="'+strength
-   +'" data-total="'+total+'" title="'+description+'"></span>';
+   +'" data-total="'+total+'" tabindex="'+(date===focusedOverviewDay?'0':'-1')
+   +'" role="img" aria-label="'+description+'" title="'+description+'"></span>';
  };
  grid.innerHTML=Array.from({length:lastYear-yearMin+1},(_,index)=>{
   const year=yearMin+index;
@@ -1327,7 +1372,8 @@ function renderDailyOverview(){
    ).join('')+'</div>'
    +'<h3'+(selected?' class="selected-year"':'')+'>'+year+'</h3></section>';
  }).join('');
- if(atLatest)grid.scrollLeft=grid.scrollWidth;
+ if(restoreFocus)grid.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
+ else if(atLatest)grid.scrollLeft=grid.scrollWidth;
 }
 function renderOverviewChart(){
  if(collapsedSections.timeline||focusView()||!filteredView)return;
@@ -1557,7 +1603,13 @@ for(const id of ['timeline-range-indicator','event-filter-indicator']){
 document.addEventListener?.('pointerdown',event=>{
  if(hintOwner&&!hintOwner.contains(event.target))hideFloatingHint();
 },true);
-document.addEventListener?.('scroll',hideFloatingHint,{capture:true,passive:true});
+document.addEventListener?.('scroll',event=>{
+ if(event.target===dayGrid&&hintOwner===document.activeElement&&hintOwner?.dataset.day){
+  const {left,right}=hintOwner.getBoundingClientRect(),bounds=dayGrid.getBoundingClientRect();
+  if(left>=bounds.left&&right<=bounds.right)showFloatingHint(hintOwner,hintOwner.title);
+  else hideFloatingHint();
+ }else hideFloatingHint();
+},{capture:true,passive:true});
 globalThis.addEventListener?.('resize',hideFloatingHint,{passive:true});
 document.addEventListener?.('keydown',event=>{
  if(event.key==='Escape'&&hintOwner){
@@ -1629,7 +1681,35 @@ function enableOverviewCountTap(chart,selector){
  });
 }
 enableOverviewCountTap(overviewBars,'.yearbar');
-enableOverviewCountTap($('timeline-day-grid'),'.timeline-day-cell');
+enableOverviewCountTap(dayGrid,'.timeline-day-cell');
+dayGrid.addEventListener('focusin',event=>{
+ const cell=event.target.closest('.timeline-day-cell');
+ if(!cell)return;
+ const previous=dayGrid.querySelector('[tabindex="0"]');
+ if(previous&&previous!==cell)previous.tabIndex=-1;
+ cell.tabIndex=0;
+ focusedOverviewDay=cell.dataset.day;
+ if(cell.matches(':focus-visible'))showFloatingHint(cell,cell.title);
+});
+dayGrid.addEventListener('focusout',event=>{
+ if(hintOwner===event.target)hideFloatingHint();
+});
+dayGrid.addEventListener('keydown',event=>{
+ const cell=event.target.closest('.timeline-day-cell');
+ if(!cell||event.altKey||event.ctrlKey||event.metaKey)return;
+ const [year,month,day]=cell.dataset.day.split('-').map(Number);
+ const offsets={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
+ const offset=offsets[event.key];
+ if(!offset)return;
+ event.preventDefault();
+ const [months,days]=offset;
+ const monthEnd=new Date(year,month+months,0).getDate();
+ const nextDay=dateInputValue(new Date(year,month-1+months,Math.min(day,monthEnd)+days));
+ const next=dayGrid.querySelector('[data-day="'+nextDay+'"]');
+ if(!next)return;
+ next.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+ next.focus({preventScroll:true});
+});
 enableTimelineHold(frequencyBars);
 
 let frequencyGesture,blockFrequencyClick=false;
@@ -1725,7 +1805,7 @@ function setProvider(redraw=true){
   if(provider===darkBasemap&&!loaded){
    darkTilesFailed=true;
    setProvider();
-  }else $('mapnotice').textContent='底图加载失败，可切换另一底图';
+  }else $('mapnotice').textContent='底图加载失败。请检查网络，或从「底图」菜单切换供应商。';
  });
  layer.on('tileload',()=>{loaded=true;if(tiles===layer)$('mapnotice').textContent='';});
  if(previous&&Boolean(previous.gcj02)!==Boolean(provider.gcj02)){
@@ -1762,7 +1842,7 @@ async function enterShanghaiMap(){
   drawOverview();
   $('mapnotice').textContent='正在加载上海地图…';
   try{await Promise.all([loadCityBoundaries(),loadShanghaiLandmarks()]);}
-  catch{if(mapLevel()==='shanghai')$('mapnotice').textContent='上海地图数据读取失败，请重新选择上海市';return;}
+ catch{if(mapLevel()==='shanghai')$('mapnotice').textContent='上海地图数据读取失败。请检查网络，然后收起再展开地点面板。';return;}
  }
  if(mapLevel()!=='shanghai')return;
  draw();
@@ -1919,7 +1999,6 @@ function finishRegionZoom(){
 }
 map.on('moveend',finishRegionZoom);
 $('map').addEventListener('touchcancel',finishRegionZoom);
-if($('heatmap'))$('heatmap').onchange=()=>draw();if($('aggregate'))$('aggregate').onchange=()=>draw();
 const narrowDrawers=typeof matchMedia==='function'?matchMedia('(max-width:1280px)'):null;
 const overlayDrawers=typeof matchMedia==='function'?matchMedia('(max-width:650px)'):null;
 let rankDrawerOpen=false, lastOpenedDrawer='rank', drawerResizeTimer, drawerScrollPosition=null;
@@ -2068,6 +2147,7 @@ function collapseSection(key){
  }
 }
 function setSectionCollapsed(key,closed){
+ if(key==='map'&&closed&&pickMode)finishPlacePick();
  collapsedSections[key]=closed;
  collapseSection(key);
  if(key==='map'&&!closed){
@@ -2169,6 +2249,7 @@ for(const [id,direction,close] of [['drawer',-1,drawer],['settings-drawer',1,set
 
 document.addEventListener?.('keydown',e=>{
  if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;
+ if(pickMode){e.preventDefault();finishPlacePick();return;}
  if(settingsOpen&&(!rankDrawerOpen||lastOpenedDrawer==='settings'))settingsDrawer(false);
  else if(rankDrawerOpen)drawer(false);
 });
@@ -2193,9 +2274,14 @@ async function updateDataTimes(keys=Object.keys(sourceTimeIds)){
   for(const key of keys)showDataTime(key,times[key]);
  }catch{}
 }
+async function requireSourceResponse(response){
+ if(response.ok)return;
+ const detail=await response.json().catch(()=>null);
+ throw Object.assign(Error(detail?.error||'读取失败（'+response.status+'）'),{status:response.status});
+}
 async function fetchCalendar(){
  const response=await fetch('api/calendar',{cache:'no-store'});
- if(!response.ok)throw Error('日历读取失败');
+ await requireSourceResponse(response);
  const modified=response.headers?.get('Last-Modified');
  if(modified)showDataTime('calendar',modified);
  return response.text();
@@ -2219,19 +2305,63 @@ async function reloadSource(key){
  await updateDataTimes([key]);
 }
 const sourceStatusIds={calendar:'meta-status',places:'place-reload-status',blacklist:'config-reload-status'};
+const sourceLabels={calendar:'日历',places:'地点表',blacklist:'配置'};
+const sourceHelp={
+ calendar:'请从日历应用重新导出 ICS，再选择文件。',
+ places:'请检查 place.csv 是否为 UTF-8 CSV，并包含 location、lat、lon 列。',
+ blacklist:'请检查 config.json 的 JSON 格式和排除规则。',
+};
+const loadedSources=new Set(),sourceProblems=new Map();
+let calendarPreviewActive=false;
+function renderSourceAlert(){
+ const message=[...sourceProblems].filter(([key])=>key!=='calendar'||loadedSources.has(key)||calendarPreviewActive)
+  .map(([key,label])=>sourceLabels[key]+'：'+label+'。');
+ if(calendarPreviewActive)message.unshift('正在查看临时日历。重新读取可返回已保存的日历。');
+ $('data-source-alert').hidden=!message.length;
+ $('data-source-alert-text').textContent=message.join('');
+}
+function sourceErrorHelp(key,error){
+ if(error.status!==404)return sourceHelp[key];
+ return mobileImport?'请先选择并导入文件。':'请把对应文件放入 atlas-data 后重新读取。';
+}
+function reportSource(key,error,detail){
+ const state=$('source-'+key+'-state'),status=$(sourceStatusIds[key]);
+ sourceProblems.delete(key);
+ if(!error){
+  loadedSources.add(key);
+  state.textContent=mobileImport?'已导入':'已读取';
+  status.textContent=detail||'';
+ }else if(mobileImport&&error.status===404&&!loadedSources.has(key)){
+  state.textContent=key==='calendar'?'未导入':'未导入（可选）';
+  status.textContent=detail||'';
+ }else{
+  const label=error.status===404?'文件缺失':'读取失败';
+  const hasSavedView=loadedSources.has(key)&&(key!=='calendar'||!calendarPreviewActive);
+  state.textContent=hasSavedView?label+'，仍显示上次数据':label;
+  status.textContent=detail||sourceErrorHelp(key,error);
+  sourceProblems.set(key,state.textContent);
+ }
+ renderSourceAlert();
+}
+function openDataSettings(){
+ if(!settingsOpen)settingsDrawer(true,false);
+ $('settings-data-tab').click();
+ $('settings-data-tab').focus?.({preventScroll:true});
+}
+$('inspect-data-sources').onclick=openDataSettings;
 const busySources=new Set();
 async function updateSource(key,button,file){
  if(busySources.has(key))return;
  const status=$(sourceStatusIds[key]);
- const label=button.getAttribute('aria-label');
  const {route}=importTypes[key];
  const syncing=!mobileSource&&button.id==='outlook-calendar-sync';
+ const label=syncing?'Outlook 同步':file?'导入'+sourceLabels[key]:'重新读取'+sourceLabels[key];
  const controls=document.querySelectorAll('[data-meta="'+key+'"],[data-upload-source="'+key+'"]'
   +(key==='calendar'?',#desktop-calendar-import':''));
  busySources.add(key);
  for(const control of controls)control.disabled=true;
  status.textContent=label+'中…';
- let syncResult;
+ let syncResult,reloading=false;
  try{
   if(syncing){
    const response=await fetch('api/calendar/outlook-sync',{method:'POST',headers:{'X-Atlas-Write':'1'}});
@@ -2240,24 +2370,30 @@ async function updateSource(key,button,file){
    syncResult=result;
   }else if(file){
    const result=await fetch('api/'+route,{method:'PUT',body:await file.text()});
-   if(!result.ok)throw Error((await result.json()).error||'文件保存失败');
+   await requireSourceResponse(result);
   }
+  reloading=true;
   await reloadSource(key);
-  status.textContent=syncResult
+  if(key==='calendar')calendarPreviewActive=false;
+  reportSource(key,null,syncResult
    ?(syncResult.changed?'Outlook 日历已同步':'Outlook 导出内容与本地日历一致')
-   :label+'成功';
+   :label+'成功');
  }catch(error){
-  status.textContent=syncResult?'已完成 Outlook 同步，页面刷新失败：'+error.message:label+'失败：'+error.message;
+  if(reloading){
+   const detail=syncResult?'Outlook 已同步，页面读取失败。请点击「重新读取」。'
+    :file?'文件已导入，页面读取失败。请点击「重新读取」。':label+'失败：'+error.message+'。'+sourceErrorHelp(key,error);
+   reportSource(key,error,detail);
+  }else{
+   const help=syncing?'请打开经典版 Outlook，确认默认日历已同步后重试。也可导出 ICS 并手动选择。'
+    :sourceErrorHelp(key,error);
+   status.textContent=label+'失败：'+error.message+'。'+help;
+  }
  }finally{
   busySources.delete(key);
   for(const control of controls)control.disabled=false;
  }
 }
 for(const button of document.querySelectorAll('[data-meta]')){
- if(mobileSource&&button.id==='outlook-calendar-sync'){
-  button.title='刷新日历';
-  button.setAttribute('aria-label','刷新日历');
- }
  button.onclick=()=>updateSource(button.dataset.meta,button);
 }
 if(mobileImport)for(const button of document.querySelectorAll('[data-upload-source]')){
@@ -2339,7 +2475,7 @@ async function loadMainMap(){
   }).finally(()=>{worldRequest=null;});
   await Promise.all([loadChina(),level==='country'?worldRequest:null]);
  }catch{
-  if(!$('map-body').hidden&&mapLevel()===level)$('mapnotice').textContent='地图数据读取失败，请重新打开地点地图';
+  if(!$('map-body').hidden&&mapLevel()===level)$('mapnotice').textContent='地图数据读取失败。请检查网络，然后收起再展开地点面板。';
   return;
  }
  if($('map-body').hidden||mapLevel()!==level)return;
@@ -2691,7 +2827,8 @@ async function updateTripShareControls(){
   clearTripExportMap();
   preview.replaceChildren();
   preview.hidden=true;
-  status.textContent='未能生成预览。可调整选项后重试。';
+  status.textContent=showMap?'未能生成带地图的预览。可取消「地图」后重新生成。':
+   '未能生成预览。请关闭导出预览，再从行程重新打开。';
  }finally{
   if(current())preview.setAttribute('aria-busy','false');
  }
@@ -2795,7 +2932,7 @@ function createMapLayerMenu(className,options,isChecked,onChange,redraw=draw){
 const placeLayerMenu=L.control({position:'topright'});
 placeLayerMenu.onAdd=()=>{
  placeToggles=createMapLayerMenu('place-layer-control',[['heatmap','热力图'],['aggregate','聚合']],
-  name=>$(name).checked,(name,checked)=>{$(name).checked=checked;});
+  name=>placeLayerOptions[name],(name,checked)=>{placeLayerOptions[name]=checked;});
  return placeToggles;
 };
 placeLayerMenu.addTo(map);
@@ -3271,13 +3408,17 @@ async function saveReportPng(button,status,dialog,filename,getCanvas,isCurrent){
  const current=()=>dialog.open&&isCurrent();
  button.disabled=true;
  status.textContent='正在生成 PNG…';
+ let rendered=false;
  try{
-  const png=await encodePng(getCanvas());
+  const canvas=getCanvas();
+  rendered=true;
+  const png=await encodePng(canvas);
   if(!current())return;
   downloadImage(png,filename,dialog);
-  status.textContent='已生成 PNG 图片';
+  status.textContent='已生成 PNG。请在浏览器的下载列表查看。';
  }catch{
-  if(current())status.textContent='图片导出失败，请重试';
+  if(current())status.textContent=rendered?'浏览器未能保存 PNG。请关闭其他页面后重试，或用桌面浏览器导出。':
+   '未能绘制图片。请关闭并重新打开当前行程或回顾后再导出。';
  }finally{
   if(current())button.disabled=false;
  }
@@ -3346,23 +3487,19 @@ async function startAtlas(){
   readConfigFiles(),readCSV(),fetchCalendar(),
  ]);
  renderBlacklist();
- let calendarReady=false;
+ let calendarError=calendar.status==='rejected'?calendar.reason:null;
  if(calendar.status==='fulfilled'){
-  try{load(calendar.value,false,true);calendarReady=true;}catch{}
+  try{load(calendar.value,false,true);}catch(error){calendarError=error;}
  }
- if(!calendarReady){
-  $('events').innerHTML='<div class="empty" role="status">未能读取日历 <button type="button" data-open-source-settings>打开数据设置</button></div>';
-  $('events').querySelector('[data-open-source-settings]')?.addEventListener('click',()=>{
-   if(!settingsOpen)settingsDrawer(true);
-   document.querySelector('[data-settings-panel="appearance"]')?.click();
-  });
+ reportSource('calendar',calendarError);
+ reportSource('places',places.status==='rejected'?places.reason:null);
+ reportSource('blacklist',config.status==='rejected'?config.reason:null);
+ if(calendarError){
+  const message=calendarError.status===404?(mobileImport?'导入 ICS 日历后即可查看时间分布。':'请把 calendar.ics 放到 atlas-data，或在数据设置选择日历。'):sourceHelp.calendar;
+  $('events').innerHTML='<div class="empty" role="status">'+message+' <button type="button" data-open-source-settings>打开数据设置</button></div>';
+  $('events').querySelector('[data-open-source-settings]')?.addEventListener('click',openDataSettings);
   draw();
  }
- const missing=[];
- if(config.status==='rejected')missing.push('配置');
- if(places.status==='rejected')missing.push('地点');
- if(!calendarReady)missing.push('日历');
- if(missing.length)$('status').textContent=missing.join('、')+'读取失败';
  if(!mobileSource||mobileImport)void updateDataTimes();
 }
 await startAtlas();
