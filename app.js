@@ -4,7 +4,7 @@ import {periodCounts,addMatches,barHeights,timelineCountLayout,monthlyColumns,fr
 import {palettes,nightPalettes,resolveTheme,coordinateLabel,highlightLabelColor} from './lib/appearance.js';
 import {criterion,toggleCriterion,createEventMatcher,matchesCriterionText,matchesCriterionDate,searchableEventNote,searchCriterion,criterionDisplay,eventParts,eventCriteria,rankSections,toggleRankHidden} from './lib/filters.js';
 import {placeTypes,placeIndex,regionFromAddress,splitLabels} from './lib/place-categories.js';
-import {parseCalendar,expand,details,escape as E,validCoord,setPlaceResolver} from './lib/core.js';
+import {parseCalendar,calendarEventYears,expand,details,escape as E,validCoord,setPlaceResolver} from './lib/core.js';
 import {applyRules,normalizePlace,isPlaceExcluded} from './lib/organize.js';
 import {gcjToWgs,shortRegionName,geometryPolygons,containsPoint} from './lib/geo.js';
 import {compareCalendars} from './lib/calendar-import.js';
@@ -47,7 +47,7 @@ const cityBoundaryParts=new Map();
 let allCityBorders=false,cityIndexRequest,cityBoundaries=null,cityBoundaryRequest,boundaryLayer=null,overviewLayers=[],regionLabels=[],overviewLevel='',timelineKey='',timelineEvents=[];
 let highlightCityProvinces=false;
 // Leaflet 1.7 can restore an animated zoom's old target after setView resets the map.
-const map=L.map('map',{preferCanvas:true,zoomAnimation:false}).setView([32,108],4);let tiles=null;let csvVersion='',editingVersion='',placeLimit=100,activePanel='manage',settingsOpen=false;let markerLayer=null,heatLayer=null,placeToggles=null,reference={places:[]},rules={},configVersion='',blacklistBusy=false,blacklistEditing=-1,blacklistEditVersion='',baseCoords=new Map(),yearMin=2000,yearMax=2026,pickMode=false;
+const map=L.map('map',{preferCanvas:true,zoomAnimation:false}).setView([32,108],4);let tiles=null;let csvVersion='',editingVersion='',placeLimit=100,activePanel='data',settingsOpen=false;let markerLayer=null,heatLayer=null,placeToggles=null,reference={places:[]},rules={},configVersion='',blacklistBusy=false,blacklistEditing=-1,blacklistEditVersion='',baseCoords=new Map(),yearMin=2000,yearMax=2026,pickMode=false;
 const observesMapSize=typeof ResizeObserver==='function';
 if(observesMapSize)new ResizeObserver(([{contentRect}])=>{
  if(contentRect.width&&contentRect.height)map.invalidateSize({animate:false});
@@ -107,6 +107,7 @@ function searchEventCriterion(value,events){
  const canonical=(scope==='all'||scope==='place')?baseCoords.get(normalizePlace(value))?.location||value:value;
  return searchCriterion(scope,canonical,events);
 }
+let previousFilterIds=new Set();
 function refresh({timeline=true,deferPanels=false}={}){
  if(!selectedRange.length)return;
  clearTimeout(panelRefreshTimer);
@@ -128,7 +129,8 @@ function refresh({timeline=true,deferPanels=false}={}){
  appliedCriteria=draftCriterion&&!activeCriteria.some(c=>c.id===draftCriterion.id)?[...activeCriteria,draftCriterion]:activeCriteria;
  const dates=appliedCriteria.filter(c=>c.kind==='time');
  const others=appliedCriteria.filter(c=>c.kind!=='time'&&c.kind!=='eventDay');
- const dayFilter=appliedCriteria.find(c=>c.kind==='eventDay')?.value;
+ const selectedDayCriterion=appliedCriteria.find(c=>c.kind==='eventDay');
+ const dayFilter=selectedDayCriterion?.value;
  const dateOnlyMatch=Boolean(dayFilter&&!others.length);
  $('timeline-body').dataset.dateOnlyMatch=String(dateOnlyMatch);
  $('timeline-range').setAttribute('aria-label','修改时间范围 '+rangeLabel);
@@ -154,9 +156,16 @@ function refresh({timeline=true,deferPanels=false}={}){
  eventRows.sort((a,b)=>b.day-a.day||Number(b.allDay)-Number(a.allDay)||b.start-a.start);
  limit=50;
  $('status').textContent=result.errors||result.capped?'部分重复事件无法完整展开，请缩小时间范围。':'';
- renderDateConditions(dates);
+ const currentIds=new Set(activeCriteria.map(c=>c.id));
+ const addedIds=new Set([...currentIds].filter(id=>!previousFilterIds.has(id)));
+ previousFilterIds=currentIds;
+ const newDateChips=renderDateConditions(dates,addedIds);
  renderEvents();
- renderFilterChips();
+ const newEventChips=renderFilterChips(addedIds);
+ revealFilterChips([...newDateChips,...newEventChips]);
+ if(addedIds.has(selectedDayCriterion?.id)){
+  flashFilterTarget($('events').querySelector('.event-day.is-filtered'));
+ }
  setSectionTitle('map-title','地点 · '+new Set(currentCountedRows().flatMap(row=>row.places)).size);
  if(deferPanels)panelRefreshTimer=setTimeout(()=>refreshVisiblePanels(timeline),110);
  else refreshVisiblePanels(timeline);
@@ -181,26 +190,183 @@ function currentCountedRows(){
 }
 const rangeDialog=$('timeline-range-dialog');
 const rangeFields=[$('from'),$('to')];
+const rangeDays=$('range-days');
+const rangeYears=$('range-years'),rangeMonthLabel=$('range-month-label');
+const rangePrev=$('range-month-prev'),rangeNext=$('range-month-next');
+const rangeYearPageSize=12;
+let rangeMonth='',rangeAnchor='',rangeYearPage=0;
+let rangeYearSource,rangeYearBounds,rangeAnimation;
+function setRangeCalendarLevel(choosingYear){
+ rangeYears.hidden=!choosingYear;
+ rangeDays.hidden=$('range-weekdays').hidden=choosingYear;
+ rangeMonthLabel.setAttribute('aria-expanded',String(choosingYear));
+ for(const [button,direction] of [[rangePrev,'上'],[rangeNext,'下']]){
+  button.setAttribute('aria-label',choosingYear?direction+'一组年份':direction+'个月');
+ }
+}
+function paintRangeDays(candidate=''){
+ const [start,end]=rangeFields.map(field=>field.value);
+ const [first,last]=rangeAnchor?[rangeAnchor,candidate||rangeAnchor].sort():[start,end];
+ const valid=Boolean(first&&last&&first<=last);
+ for(const button of rangeDays.querySelectorAll('[data-range-day]')){
+  const date=button.dataset.rangeDay;
+  button.toggleAttribute('data-in-range',valid&&date>=first&&date<=last);
+  button.toggleAttribute('data-start',valid&&date===first);
+  button.toggleAttribute('data-end',valid&&date===last);
+  button.setAttribute('aria-pressed',String(Boolean(start&&end&&date>=start&&date<=end)));
+ }
+}
+function renderRangeMonth(date,focus=false){
+ const year=Number(date.slice(0,4)),[firstYear,lastYear]=rangeYearBounds;
+ const visibleYear=Math.min(lastYear,Math.max(firstYear,year));
+ if(visibleYear!==year)date=String(visibleYear).padStart(4,'0')+date.slice(4,7)+'-01';
+ rangeMonth=date.slice(0,7);
+ setRangeCalendarLevel(false);
+ const month=Number(rangeMonth.slice(5));
+ const first=new Date(rangeMonth+'-01T00:00:00Z');
+ const next=new Date(first);
+ next.setUTCMonth(next.getUTCMonth()+1);
+ const length=(next-first)/86400000;
+ const label=visibleYear+'年'+month+'月';
+ rangeMonthLabel.textContent=label;
+ rangeMonthLabel.setAttribute('aria-label',label+'，选择年份');
+ rangePrev.disabled=visibleYear===firstYear&&month===1;
+ rangeNext.disabled=visibleYear===lastYear&&month===12;
+ const inset=(first.getUTCDay()+6)%7;
+ rangeDays.innerHTML='<span aria-hidden="true"></span>'.repeat(inset)
+  +Array.from({length},(_,index)=>{
+   const day=index+1,key=rangeMonth+'-'+String(day).padStart(2,'0');
+   return '<button type="button" data-range-day="'+key+'" tabindex="'+(key===date?'0':'-1')
+    +'" aria-label="'+visibleYear+'年'+month+'月'+day+'日">'+day+'</button>';
+  }).join('');
+ paintRangeDays(focus?date:'');
+ if(focus)rangeDays.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
+}
+function renderRangeYears(page){
+ rangeYearPage=page;
+ setRangeCalendarLevel(true);
+ const [firstYear,lastYear]=rangeYearBounds;
+ const first=firstYear+page*rangeYearPageSize,last=Math.min(lastYear,first+rangeYearPageSize-1);
+ const current=Number(rangeMonth.slice(0,4));
+ const label=first===last?first+'年':first+'–'+last+'年';
+ rangeMonthLabel.textContent=label;
+ rangeMonthLabel.setAttribute('aria-label',label+'，返回月历');
+ rangePrev.disabled=first===firstYear;
+ rangeNext.disabled=last===lastYear;
+ rangeYears.innerHTML=Array.from({length:last-first+1},(_,index)=>{
+  const year=first+index;
+  return '<button type="button" data-range-year="'+year+'" aria-pressed="'+(year===current)+'">'+year+'年</button>';
+ }).join('');
+}
+rangeMonthLabel.onclick=()=>{
+ if(!rangeYears.hidden){
+  renderRangeMonth(rangeMonth+'-01');
+  rangeAnimation=slideView(rangeDays,-8,rangeAnimation);
+  return;
+ }
+ const current=Number(rangeMonth.slice(0,4));
+ renderRangeYears(Math.floor((current-rangeYearBounds[0])/rangeYearPageSize));
+ rangeAnimation=slideView(rangeYears,8,rangeAnimation);
+ rangeYears.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+};
+rangeYears.onclick=event=>{
+ const year=event.target.closest('[data-range-year]')?.dataset.rangeYear;
+ if(!year)return;
+ renderRangeMonth(year.padStart(4,'0')+rangeMonth.slice(4)+'-01',true);
+ rangeAnimation=slideView(rangeDays,-8,rangeAnimation);
+};
+function resetRangeDraft(){
+ rangeAnchor='';
+ $('range-draft-status').hidden=true;
+}
+function stepRangeMonth(offset){
+ if(!rangeYears.hidden){
+  renderRangeYears(rangeYearPage+offset);
+  rangeAnimation=slideView(rangeYears,offset*8,rangeAnimation);
+  return;
+ }
+ const month=new Date(rangeMonth+'-01T00:00:00Z');
+ month.setUTCMonth(month.getUTCMonth()+offset);
+ renderRangeMonth(month.toISOString().slice(0,10));
+ rangeAnimation=slideView(rangeDays,offset*8,rangeAnimation);
+}
+function rangeDayFromEvent(event){
+ return event.target.closest('[data-range-day]')?.dataset.rangeDay;
+}
+rangePrev.onclick=()=>stepRangeMonth(-1);
+rangeNext.onclick=()=>stepRangeMonth(1);
+rangeDays.onclick=event=>{
+ const day=rangeDayFromEvent(event);
+ if(!day)return;
+ if(rangeAnchor){
+  fillRangeFields([rangeAnchor,day].sort(),day);
+  rangeDays.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
+ }else{
+  rangeAnchor=day;
+  const status=$('range-draft-status');
+  status.textContent='已选 '+day.replaceAll('-','/')+'，请选择另一端日期。';
+  status.hidden=false;
+  paintRangeDays();
+ }
+};
+rangeDays.onpointerover=event=>{
+ if(rangeAnchor&&event.pointerType==='mouse')paintRangeDays(rangeDayFromEvent(event));
+};
+rangeDays.onpointerleave=()=>{if(rangeAnchor)paintRangeDays();};
+rangeDays.addEventListener('focusin',event=>{
+ const day=rangeDayFromEvent(event);
+ if(!day)return;
+ const previous=rangeDays.querySelector('[tabindex="0"]');
+ if(previous&&previous!==event.target)previous.tabIndex=-1;
+ event.target.tabIndex=0;
+ if(rangeAnchor)paintRangeDays(day);
+});
+rangeDays.onkeydown=event=>{
+ const day=rangeDayFromEvent(event),offset={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[event.key];
+ if(!day||!offset||event.altKey||event.ctrlKey||event.metaKey)return;
+ event.preventDefault();
+ const next=new Date(day+'T00:00:00Z');
+ next.setUTCDate(next.getUTCDate()+offset);
+ if(next.getUTCFullYear()<rangeYearBounds[0]||next.getUTCFullYear()>rangeYearBounds[1])return;
+ const key=next.toISOString().slice(0,10);
+ if(key.slice(0,7)!==rangeMonth)renderRangeMonth(key,true);
+ else rangeDays.querySelector('[data-range-day="'+key+'"]')?.focus({preventScroll:true});
+};
 function showRangeError(invalid){
  const error=$('timeline-range-error');
  error.hidden=!invalid;
  error.textContent=invalid?'起始日期须早于或等于终止日期。':'';
  for(const field of rangeFields)field.setAttribute('aria-invalid',String(invalid));
 }
-function fillRangeFields(range){
+function fillRangeFields(range,visibleDate=range[1]){
  [rangeFields[0].value,rangeFields[1].value]=range;
+ resetRangeDraft();
  showRangeError(false);
+ renderRangeMonth(visibleDate);
 }
 $('timeline-range').onclick=()=>{
  if(!selectedRange.length)return;
+ if(rangeYearSource!==source){
+  rangeYearBounds=calendarEventYears(source);
+  rangeYearSource=source;
+ }
  fillRangeFields(selectedRange);
  rangeDialog.showModal();
  $('timeline-range-cancel').focus?.({preventScroll:true});
 };
 $('timeline-range-cancel').onclick=()=>rangeDialog.close();
-for(const field of rangeFields)field.oninput=()=>showRangeError(false);
+for(const field of rangeFields)field.oninput=()=>{
+ resetRangeDraft();
+ showRangeError(false);
+ if(/^\d{4}-\d{2}-\d{2}$/.test(field.value))renderRangeMonth(field.value);
+ else paintRangeDays();
+};
 $('timeline-range-form').onsubmit=event=>{
  event.preventDefault();
+ if(rangeAnchor){
+  (rangeYears.hidden?rangeDays.querySelector('[tabindex="0"]'):rangeMonthLabel)?.focus({preventScroll:true});
+  return;
+ }
  const [start,end]=rangeFields.map(field=>field.value);
  if(!start||!end||new Date(start)>new Date(end)){
   showRangeError(true);
@@ -219,9 +385,9 @@ function activityStats(events,rows,places=new Set(rows.flatMap(row=>row.places))
  ];
 }
 let renderedDateCriteria;
-function renderDateConditions(criteria){
+function renderDateConditions(criteria,addedIds){
  const signature=JSON.stringify(criteria.map(c=>c.id));
- if(signature===renderedDateCriteria)return;
+ if(signature===renderedDateCriteria)return [];
  renderedDateCriteria=signature;
  const chips=$('timeline-date-conditions');
  const groups=dateConditionGroups(criteria);
@@ -230,13 +396,18 @@ function renderDateConditions(criteria){
  updateFilterHint('timeline-range-indicator',groups.map(group=>group.label));
  if(indicator.hidden!==wasHidden)scheduleSectionTools();
  chips.innerHTML=groups.map(({label},index)=>filterChip('data-remove-date="'+index+'"','移除日期条件：'+label,label)).join('');
- for(const button of chips.querySelectorAll('[data-remove-date]'))button.onclick=()=>{
+ const added=[];
+ for(const button of chips.querySelectorAll('[data-remove-date]')){
   const index=Number(button.dataset.removeDate),{scope,values}=groups[index];
-  activeCriteria=activeCriteria.filter(c=>c.kind!=='time'||c.scope!==scope||!values.includes(Number(c.value)));
-  refresh();
-  fitPoints();
-  (chips.querySelector('[data-remove-date="'+index+'"]')||chips.querySelector('[data-remove-date]')||$('search')).focus?.({preventScroll:true});
- };
+  if(values.some(value=>addedIds.has(dateCriterion(scope,value).id)))added.push(button);
+  button.onclick=()=>{
+   activeCriteria=activeCriteria.filter(c=>c.kind!=='time'||c.scope!==scope||!values.includes(Number(c.value)));
+   refresh();
+   fitPoints();
+   (chips.querySelector('[data-remove-date="'+index+'"]')||chips.querySelector('[data-remove-date]')||$('search')).focus?.({preventScroll:true});
+  };
+ }
+ return added;
 }
 function renderTimeStats(events,scoped,matched,from,to){
  const split=$('split-trip-days').checked;
@@ -275,16 +446,17 @@ function renderFocusChart(){
  const {events,scoped,matched,from,to}=filteredView;
  const rows=frequencyBuckets(events,scoped,matched,focusUnit,from,to);
  const bars=frequencyBars;
+ if(hintOwner&&bars.contains?.(hintOwner))hideFloatingHint();
  const peak=Math.max(1,...rows.map(row=>row.total));
  const current=dateCriterion(focusUnit,dateBucket(new Date(),focusUnit));
  $('timeline-current').title='选择'+current.label;
  bars.innerHTML=rows.map(row=>{
   const {value,label,title,total,scoped,matched:hit}=row;
   const active=activeCriteria.some(c=>c.id===dateCriterion(focusUnit,value).id);
-  const description=barDescription(title,total,matched?hit:null,filteredView.scoped?scoped:null);
+  const counts=timelineHintAttributes(title,total,matched?hit:null,filteredView.scoped?scoped:null);
   const shortLabel=focusUnit==='year'?'&#39;'+label.slice(-2):label;
   return '<button type="button" class="yearbar frequency-bar'+(active?' selected':'')+'" data-frequency-bucket="'+value
-   +'" data-total="'+total+'" data-scoped="'+scoped+'" data-matched="'+hit+'" aria-pressed="'+active+'" title="'+E(description)+'" aria-label="'+E(description)+'">'
+   +'" data-total="'+total+'" data-scoped="'+scoped+'" data-matched="'+hit+'" aria-pressed="'+active+'" '+counts+'>'
    +timelineBar({total,inRange:total,scoped:filteredView.scoped?scoped:null,matched:matched?hit:null,peak,label,shortLabel})+'</button>';
  }).join('');
  for(const bar of bars.querySelectorAll('[data-frequency-bucket]'))bar.onclick=()=>{
@@ -299,11 +471,11 @@ function toggleTimelineButton(button,active){
  button.classList.toggle('active',active);
  button.setAttribute('aria-pressed',String(active));
 }
-for(const button of frequencyButtons)button.onclick=()=>{
+setupSlidingTabs(frequencyButtons,button=>{
  focusUnit=button.dataset.frequency;
- for(const option of frequencyButtons)toggleTimelineButton(option,option===button);
  renderFocusChart();
-};
+ return frequencyBars;
+});
 $('timeline-current').onclick=()=>{
  if(!selectedRange.length)return;
  activeCriteria=activeCriteria.filter(c=>c.kind!=='time'||c.scope!==focusUnit);
@@ -680,7 +852,7 @@ function renderEvents(){
  scheduleEventLayout();
  scheduleEventJump();
 }
-function renderFilterChips(){
+function renderFilterChips(addedIds){
  const container=$('activefilters');
  const showsChip=c=>c.kind!=='time'&&c.kind!=='eventDay';
  const eventCriteria=appliedCriteria.filter(c=>c.kind!=='time');
@@ -689,19 +861,25 @@ function renderFilterChips(){
  const chip=(c,attribute)=>{
   const {label,icon,value}=criterionDisplay(c);
   const glyph=c.kind==='activity'?activityIcon(c.value)||icon:icon;
-  return filterChip(attribute,'移除'+label+'筛选：'+value,glyph?value:label+'：'+value,glyph);
+  const action=attribute==='data-remove-draft'?'清除预览：':'移除'+label+'筛选：';
+  return filterChip(attribute,action+value,glyph?value:label+'：'+value,glyph);
  };
  container.innerHTML=activeCriteria.map((c,i)=>showsChip(c)?chip(c,'data-remove-filter="'+i+'"'):'').join('')
   +(draftCriterion&&!activeCriteria.some(c=>c.id===draftCriterion.id)?chip(draftCriterion,'data-remove-draft'):'');
  $('filter-summary').hidden=!container.innerHTML&&$('timeline-date-conditions').hidden;
- container.querySelectorAll('[data-remove-filter]').forEach(el=>el.onclick=()=>{
-  const index=+el.dataset.removeFilter;
-  activeCriteria.splice(index,1);
-  refresh();
-  fitPoints();
-  (container.querySelector('[data-remove-filter="'+index+'"]')||container.querySelector('button')||$('search')).focus?.({preventScroll:true});
- });
+ const added=[];
+ for(const button of container.querySelectorAll('[data-remove-filter]')){
+  const index=+button.dataset.removeFilter;
+  if(addedIds.has(activeCriteria[index].id))added.push(button);
+  button.onclick=()=>{
+   activeCriteria.splice(index,1);
+   refresh();
+   fitPoints();
+   (container.querySelector('[data-remove-filter="'+index+'"]')||container.querySelector('button')||$('search')).focus?.({preventScroll:true});
+  };
+ }
  container.querySelector('[data-remove-draft]')?.addEventListener('click',()=>{$('search').value='';refresh();$('search').focus?.({preventScroll:true});});
+ return added;
 }
 
 let regionAuto={};
@@ -894,17 +1072,14 @@ function positionHoverTip(){
  const {x,y}=hoverPosition;
  const half=hoverTip.offsetWidth/2;
  const rightEdge=window.innerWidth-6;
- const chart=hoverTarget?.closest('#timeline-overview-scroll');
- const chartRight=chart?Math.min(rightEdge,chart.getBoundingClientRect().right):rightEdge;
- const anchor=chart&&x+half>chartRight
-  ?x-half-6:x;
- const left=Math.max(half+6,Math.min(rightEdge-half,anchor));
+ const left=Math.max(half+6,Math.min(rightEdge-half,x));
  const top=y+hoverTip.offsetHeight+18<=window.innerHeight?y+14:Math.max(4,y-hoverTip.offsetHeight-10);
  hoverTip.style.left=left+'px';
  hoverTip.style.top=top+'px';
 }
 document.addEventListener?.('pointermove',event=>{
  if(event.pointerType==='touch'||event.buttons){hideHoverTip();return;}
+ if(event.target.closest?.('[data-timeline-hint]')){hideHoverTip();return;}
  const target=event.target.closest?.('[title],[data-hover-tip]');
  if(target?.hasAttribute('title')){
   target.dataset.hoverTip=target.getAttribute('title');
@@ -1114,6 +1289,7 @@ function previewSearch(event){if(!event?.isComposing)refresh({deferPanels:true})
 $('search').oninput=$('search').oncompositionend=$('searchscope').onchange=previewSearch;
 $('searchform').onsubmit=event=>{
  event.preventDefault();
+ if(event.isComposing)return;
  const value=$('search').value.trim();
  if(!value)return;
  const criterion=searchEventCriterion(value,rangeCache?.events||[]);
@@ -1122,6 +1298,20 @@ $('searchform').onsubmit=event=>{
  refresh();
  fitPoints();
 };
+function flashFilterTarget(target){
+ if(!target)return;
+ target.classList.add('filter-recent');
+ setTimeout(()=>target.classList.remove('filter-recent'),950);
+}
+function revealFilterChips(chips){
+ if(!chips.length)return;
+ const row=$('filter-summary'),chip=chips.at(-1);
+ const bounds=row.getBoundingClientRect(),target=chip.getBoundingClientRect();
+ const left=Math.min(0,target.left-bounds.left-4),right=Math.max(0,target.right-bounds.right+4);
+ const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+ if(left||right)row.scrollBy?.({left:left||right,behavior:reduced?'instant':'smooth'});
+ for(const target of chips)flashFilterTarget(target);
+}
 $('more').onclick=()=>{
  const list=$('eventlist-body'),winTop=window.scrollY,listTop=list.scrollTop;
  limit+=50;
@@ -1134,7 +1324,42 @@ $('more').onclick=()=>{
  if(typeof requestAnimationFrame==='function')requestAnimationFrame(restore);
 };
 $('unselect').onclick=()=>{activeCriteria=activeCriteria.filter(c=>c.kind==='time');$('search').value='';refresh();};
-document.querySelectorAll('[data-panel]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;document.querySelectorAll('[data-panel]').forEach(x=>x.classList.toggle('active',x===el));renderRank();});document.querySelectorAll('[data-settings-panel]').forEach(el=>el.onclick=()=>{activePanel=el.dataset.settingsPanel;document.querySelectorAll('[data-settings-panel]').forEach(x=>x.classList.toggle('active',x===el));$('settings-drawer').querySelectorAll('[data-content]').forEach(x=>x.hidden=x.dataset.content!==activePanel);if(activePanel==='manage')renderPlaces();});
+function slideView(panel,offset,previous){
+ previous?.cancel();
+ if(!panel||panel.hidden||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+ return panel.animate?.([
+  {transform:'translateX('+offset+'px)',opacity:.78},{transform:'translateX(0)',opacity:1},
+ ],{duration:175,easing:'ease-out'});
+}
+function setupSlidingTabs(controls,onSelect){
+ const buttons=[...controls];
+ const nav=buttons[0]?.parentElement;
+ nav?.style.setProperty('--tab-count',String(buttons.length));
+ const indicate=index=>nav?.style.setProperty('--active-tab',String(index));
+ let activeIndex=Math.max(0,buttons.findIndex(button=>button.classList.contains?.('active')));
+ let animation;
+ buttons.forEach((button,index)=>button.setAttribute('aria-pressed',String(index===activeIndex)));
+ indicate(activeIndex);
+ buttons.forEach((button,index)=>button.onclick=()=>{
+  for(const item of buttons)toggleTimelineButton(item,item===button);
+  indicate(index);
+  const panel=onSelect(button,index);
+  if(index!==activeIndex)animation=slideView(panel,Math.sign(index-activeIndex)*10,animation);
+  activeIndex=index;
+ });
+}
+setupSlidingTabs(document.querySelectorAll('[data-panel]'),button=>{
+ tab=button.dataset.tab;
+ renderRank();
+ return $('drawer').querySelector('[data-content="rank"]');
+});
+setupSlidingTabs(document.querySelectorAll('[data-settings-panel]'),button=>{
+ activePanel=button.dataset.settingsPanel;
+ const panels=[...$('settings-drawer').querySelectorAll('[data-content]')];
+ for(const panel of panels)panel.hidden=panel.dataset.content!==activePanel;
+ if(activePanel==='manage')renderPlaces();
+ return panels.find(panel=>!panel.hidden);
+});
 try{
  const pref=JSON.parse(localStorage.getItem('atlas-event-columns')||'{}');
  for(const key of Object.keys(eventColumns))eventColumns[key]=pref[key]!==false;
@@ -1302,8 +1527,17 @@ const syncMapHeight=heightPreference('map-height',{
  },
 });
 globalThis.addEventListener?.('resize',syncMapHeight,{passive:true});
-function barDescription(label,total,matched,scoped){
- return label+' · '+[matched,scoped,total].filter(value=>value!==null).join(' / ')+' 条事件';
+function timelineHintRows(total,matched,scoped){
+ return [
+  ['hit','筛选命中',matched],
+  ['dates','日期条件',scoped],
+  ['total','总数',total],
+ ].filter(([, ,count])=>count!==null);
+}
+function timelineHintAttributes(label,total,matched,scoped){
+ const description=timelineHintRows(total,matched,scoped).map(([,name,count])=>name+' '+count+' 条').join('，');
+ return 'data-timeline-hint="'+E(label)+'" data-hint-hit="'+(matched??'')+'" data-hint-dates="'+(scoped??'')
+  +'" aria-label="'+E(label+'，'+description)+'"';
 }
 function timelineBar({total,inRange,scoped,matched,peak,label,shortLabel}){
  // The filter chart reserves room for labels that can move above the tallest bar.
@@ -1358,10 +1592,10 @@ function renderDailyOverview(){
   const {total=0,inRange=0,scoped:dateCount=0,matched:matchCount=0}=days.get(date)||{};
   const level=matchCount?'match':dateCount?'scope':inRange?(scoped?'range-dim':'range'):'base';
   const strength=Math.min(matchCount||dateCount||inRange||total,4);
-  const description=barDescription(date.replaceAll('-','/'),total,matched?matchCount:null,scoped?dateCount:null);
+  const counts=timelineHintAttributes(date.replaceAll('-','/'),total,matched?matchCount:null,scoped?dateCount:null);
   return '<span class="timeline-day-cell" data-day="'+date+'" data-layer="'+level+'" data-strength="'+strength
    +'" data-total="'+total+'" tabindex="'+(date===focusedOverviewDay?'0':'-1')
-   +'" role="img" aria-label="'+description+'" title="'+description+'"></span>';
+   +'" role="img" '+counts+'></span>';
  };
  grid.innerHTML=Array.from({length:lastYear-yearMin+1},(_,index)=>{
   const year=yearMin+index;
@@ -1399,14 +1633,15 @@ function renderOverviewChart(){
  const peak=Math.max(1,...periods.map(p=>p.total));
  const totals=periodCounts(timelineEvents,false,Math.floor(min/12),Math.floor(max/12));
  monthlyOverview={totals:new Map(totals.map(row=>[row.index,row.total])),peak:Math.max(0,...totals.map(row=>row.total))};
+ if(hintOwner&&overviewBars.contains?.(hintOwner))hideFloatingHint();
  overviewBars.innerHTML=periods.map(({index,total,inRange=0,scoped=0,matched})=>{
   const date=monthLabel(index);
   const hit=hasMatches?matched:null;
   const selected=index>=a&&index<=b;
   const dates=hasDates?scoped:null;
-  const description=barDescription(date,total,hit,dates);
+  const counts=timelineHintAttributes(date,total,hit,dates);
   return '<div tabindex="0" role="img" class="yearbar '+(selected?'selected ':'')+(index>min&&index%12===0?'year-start':'')
-   +'" data-period="'+index+'" data-total="'+total+'" data-matched="'+(hit??0)+'" title="'+description+'" aria-label="'+description+'">'
+   +'" data-period="'+index+'" data-total="'+total+'" data-matched="'+(hit??0)+'" '+counts+'>'
    +timelineBar({total,inRange,scoped:dates,matched:hit,peak})+'</div>';
  }).join('');
  fitOverviewChart();
@@ -1445,6 +1680,7 @@ function setTimeRange(start,end){
  refresh();
 }
 function setTimeMode(mode){
+ if(hintOwner?.dataset.timelineHint)hideFloatingHint();
  timeMode=mode;
  const focus=focusView();
  $('timeline-chart').hidden=focus;
@@ -1458,13 +1694,14 @@ function setTimeMode(mode){
  scheduleSectionTools();
 }
 $('timeline-mode-toggle').onclick=()=>setTimeMode(focusView()?'overview':'focus');
-const overviewUnits=['month','day'];
-for(const unit of overviewUnits)$('timeline-overview-'+unit).onclick=()=>{
+setupSlidingTabs([$('timeline-overview-month'),$('timeline-overview-day')],(_,index)=>{
+ const unit=index===1?'day':'month';
  if(overviewUnit===unit)return;
+ if(hintOwner?.dataset.timelineHint)hideFloatingHint();
  overviewUnit=unit;
- for(const option of overviewUnits)toggleTimelineButton($('timeline-overview-'+option),option===unit);
  renderOverviewChart();
-};
+ return $(unit==='day'?'timeline-day-chart':'timeline-overview-scroll');
+});
 $('timeline-recent').onclick=()=>{
  if(!source.length)return;
  fillRangeFields(recentTimeRange());
@@ -1548,8 +1785,12 @@ let hintOwner,hintLocked=false,hintTimer;
 function hideFloatingHint(){
  clearTimeout(hintTimer);
  hintOwner?.removeAttribute?.('aria-describedby');
+ hintOwner?.removeAttribute?.('data-timeline-peek');
  hintOwner=null;
  hintLocked=false;
+ floatingHint.removeAttribute?.('data-timeline');
+ floatingHint.removeAttribute?.('data-date-only-match');
+ floatingHint.removeAttribute?.('data-glide');
  floatingHint.hidden=true;
 }
 function showFloatingHint(owner,label,locked=false){
@@ -1564,6 +1805,36 @@ function showFloatingHint(owner,label,locked=false){
  floatingHint.style.left=left+'px';
  floatingHint.style.top=Math.max(6,top)+'px';
  owner.setAttribute('aria-describedby','floating-hint');
+}
+function showTimelineHint(owner,locked=false,glide=false){
+ const previous=hintOwner;
+ const {timelineHint,total,hintHit,hintDates}=owner.dataset;
+ const followsColumn=glide&&!floatingHint.hidden&&previous?.dataset.timelineHint&&previous.parentElement===owner.parentElement;
+ if(followsColumn)previous.removeAttribute('data-timeline-peek');
+ else hideFloatingHint();
+ hintOwner=owner;
+ hintLocked=locked;
+ owner.setAttribute('data-timeline-peek','');
+ floatingHint.setAttribute('data-timeline','');
+ floatingHint.setAttribute('data-date-only-match',$('timeline-body').dataset.dateOnlyMatch);
+ if(followsColumn)floatingHint.setAttribute('data-glide','');
+ const rows=timelineHintRows(total,hintHit||null,hintDates||null);
+ floatingHint.innerHTML='<strong class="timeline-hint-title">'+E(timelineHint)+'</strong>'+
+  rows.map(([key,name,count])=>'<span class="timeline-hint-row" data-count="'+key+'"><span>'+name+
+   '</span><b>'+E(count)+'</b></span>').join('');
+ floatingHint.hidden=false;
+ const {left,right,top,bottom}=owner.getBoundingClientRect();
+ const {width,height}=floatingHint.getBoundingClientRect();
+ const gap=8,edge=6,maxLeft=window.innerWidth-width-edge,maxTop=window.innerHeight-height-edge;
+ const stackTop=owner.querySelector('.bar-stack')?.getBoundingClientRect().top??top;
+ const side=right+gap<=maxLeft?right+gap:left-gap-width>=edge?left-gap-width:null;
+ const x=side??(left+right-width)/2;
+ const y=side!==null?stackTop-gap
+  :top-height-gap>=edge?top-height-gap:bottom+gap;
+ floatingHint.style.left='0px';
+ floatingHint.style.top='0px';
+ floatingHint.style.setProperty('--timeline-hint-position','translate('+Math.max(edge,Math.min(maxLeft,x))+'px,'+
+  Math.max(edge,Math.min(maxTop,y))+'px)');
 }
 function updateFilterHint(id,values){
  const indicator=$(id),description=values.join(' | ');
@@ -1606,7 +1877,7 @@ document.addEventListener?.('pointerdown',event=>{
 document.addEventListener?.('scroll',event=>{
  if(event.target===dayGrid&&hintOwner===document.activeElement&&hintOwner?.dataset.day){
   const {left,right}=hintOwner.getBoundingClientRect(),bounds=dayGrid.getBoundingClientRect();
-  if(left>=bounds.left&&right<=bounds.right)showFloatingHint(hintOwner,hintOwner.title);
+  if(left>=bounds.left&&right<=bounds.right)showTimelineHint(hintOwner);
   else hideFloatingHint();
  }else hideFloatingHint();
 },{capture:true,passive:true});
@@ -1633,7 +1904,7 @@ function enableTimelineHold(chart){
   gesture={id:event.pointerId,x:event.clientX,y:event.clientY,timer:setTimeout(()=>{
    if(!bar.isConnected)return;
    handled=event.pointerId;
-   showFloatingHint(bar,bar.title);
+   showTimelineHint(bar);
    hintTimer=setTimeout(hideFloatingHint,2000);
   },460)};
  },true);
@@ -1677,11 +1948,31 @@ function enableOverviewCountTap(chart,selector){
   tap=null;
   if(!stationary)return;
   if(hintOwner===item)hideFloatingHint();
-  else showFloatingHint(item,item.dataset.hoverTip||item.title,true);
+ else showTimelineHint(item,true);
  });
 }
 enableOverviewCountTap(overviewBars,'.yearbar');
 enableOverviewCountTap(dayGrid,'.timeline-day-cell');
+for(const chart of [overviewBars,frequencyBars,dayGrid]){
+ chart.addEventListener('pointermove',event=>{
+  if(event.pointerType!=='mouse'||event.buttons)return;
+  const item=event.target.closest('[data-timeline-hint]');
+  if(item&&item!==hintOwner)showTimelineHint(item,false,chart!==dayGrid);
+  else if(!item&&hintOwner&&chart.contains(hintOwner)&&!hintLocked)hideFloatingHint();
+ });
+ chart.addEventListener('pointerleave',()=>{
+  if(hintOwner&&chart.contains(hintOwner)&&!hintLocked)hideFloatingHint();
+ });
+ chart.addEventListener('pointerdown',event=>{
+  if(event.pointerType==='mouse'&&hintOwner&&chart.contains(hintOwner))hideFloatingHint();
+ });
+ chart.addEventListener('focusin',event=>{
+  if(event.target.dataset.timelineHint&&event.target.matches(':focus-visible'))showTimelineHint(event.target);
+ });
+ chart.addEventListener('focusout',event=>{
+  if(hintOwner===event.target)hideFloatingHint();
+ });
+}
 dayGrid.addEventListener('focusin',event=>{
  const cell=event.target.closest('.timeline-day-cell');
  if(!cell)return;
@@ -1689,10 +1980,6 @@ dayGrid.addEventListener('focusin',event=>{
  if(previous&&previous!==cell)previous.tabIndex=-1;
  cell.tabIndex=0;
  focusedOverviewDay=cell.dataset.day;
- if(cell.matches(':focus-visible'))showFloatingHint(cell,cell.title);
-});
-dayGrid.addEventListener('focusout',event=>{
- if(hintOwner===event.target)hideFloatingHint();
 });
 dayGrid.addEventListener('keydown',event=>{
  const cell=event.target.closest('.timeline-day-cell');
@@ -2055,6 +2342,7 @@ function setupSplitter(){
  window.addEventListener('pointerup',stopPointer);
  window.addEventListener('pointercancel',stopPointer);
  window.addEventListener('blur',stop);
+ handle.addEventListener('lostpointercapture',stopPointer);
  handle.addEventListener('keydown',event=>{
   if(!splitActive||!['ArrowLeft','ArrowRight'].includes(event.key))return;
   event.preventDefault();
@@ -2109,22 +2397,47 @@ function applyTheme(key){
  document.body.setAttribute('data-theme',currentTheme);
  localStorage.setItem('atlas-theme',currentTheme);
  $('theme-current').innerHTML='<span class="theme-current-swatch" style="background:'+theme.accent+'" aria-hidden="true"></span>'+E(theme.name);
- document.querySelectorAll('[data-theme-choice]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.themeChoice===currentTheme)));
  if(!collapsedSections.map)draw();
 }
+let previewTheme=currentTheme;
+$('theme-apply').onclick=()=>{
+ applyTheme(previewTheme);
+ renderThemeOptions();
+ $('theme-options').querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+};
 function renderThemeOptions(){
- const themeTones=[['canvas','画布'],['soft',nightMode?'底色':'浅色'],['mid','中色'],['dark',nightMode?'正文':'深色'],['highlight','对比色']];
- $('theme-options').innerHTML=Object.entries(nightMode?nightPalettes:palettes).map(([key,theme])=>{
- const samples=themeTones.map(([tone,label])=>
-  '<span class="theme-sample"><span class="theme-swatch" style="background:'+theme[tone]+'" aria-hidden="true"></span>'+
-  '<span>'+label+'</span></span>'
- ).join('');
- return '<button type="button" data-theme-choice="'+key+'" aria-pressed="'+(key===currentTheme)+'">'+
-  '<span class="theme-identity"><span class="theme-swatch theme-main-swatch" style="background:'+theme.accent+'" aria-hidden="true"></span>'+
-  '<span><strong>'+E(theme.name)+'</strong><span class="theme-hex">'+theme.accent.toUpperCase()+'</span></span></span>'+
-  '<span class="theme-samples">'+samples+'</span></button>';
+ const recommended=['green','blue','purple','slate'];
+ const themes=nightMode?nightPalettes:palettes;
+ previewTheme=currentTheme;
+ renderThemePreview(previewTheme);
+ const options=$('theme-options');
+ options.innerHTML=recommended.map(key=>{
+   const {name,accent}=themes[key];
+   return '<button type="button" data-theme-choice="'+key+'" aria-pressed="'+(key===currentTheme)+'">'+
+    '<span class="theme-main-swatch" style="background:'+accent+'" aria-hidden="true"></span>'+E(name)+'</button>';
  }).join('');
- $('theme-options').querySelectorAll('[data-theme-choice]').forEach(button=>button.onclick=()=>applyTheme(button.dataset.themeChoice));
+ const buttons=options.querySelectorAll('[data-theme-choice]');
+ for(const button of buttons){
+  button.onclick=()=>{
+   previewTheme=button.dataset.themeChoice;
+   for(const option of buttons)option.setAttribute('aria-pressed',String(option===button));
+   renderThemePreview(previewTheme);
+  };
+ }
+}
+function renderThemePreview(key){
+ $('theme-apply').disabled=previewTheme===currentTheme;
+ $('theme-preview').innerHTML='<strong>'+E(palettes[key].name)+'</strong><div class="theme-preview-modes">'+
+  [[palettes[key],'日间'],[nightPalettes[key],'夜间']].map(([theme,label])=>{
+   const {accent,canvas,dark,soft,mid,highlight}=theme;
+   const ink=highlightLabelColor({highlight:accent,dark});
+   return '<div class="theme-preview-card" style="--preview-canvas:'+canvas+
+    ';--preview-accent:'+accent+';--preview-soft:'+soft+';--preview-mid:'+mid+';--preview-highlight:'+highlight+
+    ';--preview-ink:'+ink+';--preview-text:'+dark+'"><span>'+label+'</span>'+
+    '<i class="theme-preview-button">应用</i><div class="theme-preview-samples">'+
+    '<i class="theme-preview-range" role="img" aria-label="日期区间"></i>'+
+    '<i class="theme-preview-bar" role="img" aria-label="命中柱"></i></div></div>';
+  }).join('')+'</div>';
 }
 for(const [id,render] of [['rule-list-details',renderBlacklist],['theme-list-details',renderThemeOptions]]){
  $(id).ontoggle=()=>{if($(id).open)render();};
@@ -2148,6 +2461,7 @@ function collapseSection(key){
 }
 function setSectionCollapsed(key,closed){
  if(key==='map'&&closed&&pickMode)finishPlacePick();
+ if(key==='timeline'&&closed&&hintOwner?.dataset.timelineHint)hideFloatingHint();
  collapsedSections[key]=closed;
  collapseSection(key);
  if(key==='map'&&!closed){
@@ -2329,12 +2643,15 @@ function reportSource(key,error,detail){
  sourceProblems.delete(key);
  if(!error){
   loadedSources.add(key);
+  state.setAttribute('data-tone','ready');
   state.textContent=mobileImport?'已导入':'已读取';
   status.textContent=detail||'';
  }else if(mobileImport&&error.status===404&&!loadedSources.has(key)){
+  state.removeAttribute?.('data-tone');
   state.textContent=key==='calendar'?'未导入':'未导入（可选）';
   status.textContent=detail||'';
  }else{
+  state.setAttribute('data-tone','error');
   const label=error.status===404?'文件缺失':'读取失败';
   const hasSavedView=loadedSources.has(key)&&(key!=='calendar'||!calendarPreviewActive);
   state.textContent=hasSavedView?label+'，仍显示上次数据':label;

@@ -108,7 +108,7 @@ function showImport(files={},storageUnavailable=false){
  dialog.id='atlas-import-card';
  dialog.setAttribute('aria-labelledby','atlas-import-title');
  dialog.innerHTML='<form><h2 id="atlas-import-title">导入日历</h2>'
-  +'<p>选择 ICS 日历即可查看事件和时间分布。地点表与配置可稍后在「设置 → 数据」导入。</p>'
+  +'<p>选择 ICS 日历即可查看事件和时间分布。地点表与配置可稍后在「设置 → 数据管理」导入。</p>'
   +'<label>日历文件<input name="'+name+'" type="file" accept="'+accept+'" required></label>'
   +'<p id="imp-msg" role="status"></p><div class="quick"><button id="imp-close" type="button">稍后</button>'
   +'<button id="imp-go" class="primary" type="submit">导入并进入</button></div></form>';
