@@ -1326,16 +1326,21 @@ $('more').onclick=()=>{
 $('unselect').onclick=()=>{activeCriteria=activeCriteria.filter(c=>c.kind==='time');$('search').value='';refresh();};
 function slideView(panel,offset,previous){
  previous?.cancel();
- if(!panel||panel.hidden||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
- return panel.animate?.([
+ if(!panel?.animate||panel.hidden||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+ const duration=parseFloat(getComputedStyle(panel).getPropertyValue('--motion-panel'));
+ return panel.animate([
   {transform:'translateX('+offset+'px)',opacity:.78},{transform:'translateX(0)',opacity:1},
- ],{duration:175,easing:'ease-out'});
+ ],{duration,easing:'ease-out'});
 }
 function setupSlidingTabs(controls,onSelect){
  const buttons=[...controls];
  const nav=buttons[0]?.parentElement;
  nav?.style.setProperty('--tab-count',String(buttons.length));
- const indicate=index=>nav?.style.setProperty('--active-tab',String(index));
+ const indicate=index=>{
+  nav?.style.setProperty('--active-tab',String(index));
+  nav?.style.setProperty('--active-tab-column',String(index%2));
+  nav?.style.setProperty('--active-tab-row',String(Math.floor(index/2)));
+ };
  let activeIndex=Math.max(0,buttons.findIndex(button=>button.classList.contains?.('active')));
  let animation;
  buttons.forEach((button,index)=>button.setAttribute('aria-pressed',String(index===activeIndex)));
@@ -1751,16 +1756,12 @@ function fitSectionTools(){
   if(id==='timeline-header'){
    header.classList.remove('tools-on-next-line');
    header.classList.add('measuring-tools');
-   const fit=width=>{
-    delete header.dataset.toolSize;
-    for(const size of ['icons','short','compact','narrow','tight']){
-     if(tools.getBoundingClientRect().width<=width)return true;
-     header.dataset.toolSize=size;
-    }
-    return tools.getBoundingClientRect().width<=width;
-   };
-   const fitsBesideTitle=fit(remaining);
-   if(!fitsBesideTitle)fit(available);
+   delete header.dataset.toolSize;
+   const fitsBesideTitle=tools.getBoundingClientRect().width<=remaining;
+   if(!fitsBesideTitle&&tools.getBoundingClientRect().width>available){
+    header.dataset.toolSize='icons';
+    if(tools.getBoundingClientRect().width>available)header.dataset.toolSize='compact';
+   }
    header.classList.remove('measuring-tools');
    header.classList.toggle('tools-on-next-line',!fitsBesideTitle);
   }else{
