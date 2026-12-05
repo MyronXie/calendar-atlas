@@ -20,9 +20,11 @@ domesticControl.querySelectorAll=selector=>selector==='input'?[...domesticRadios
 shanghaiControl.querySelectorAll=()=>shanghaiInputs;
 const leafletControl=()=>({addTo(){this.onAdd();}});
 leafletControl.scale=()=>dummy();
+const reloadCalendarButton=Object.assign(new Element(),{dataset:{meta:'calendar'}});
+let calendarContent=runtimeCalendar();
 const reloadPlacesButton=Object.assign(new Element(),{dataset:{meta:'places'}});
-const rankTabs=['places','partners','groups'].map(tab=>{const e=new Element();e.dataset.tab=tab;return e;});const savedStorage=new Map();const mapClicks=[];const icons=[];const els=new Map();const dummy=()=>new Proxy({},{get:(t,p)=>p==='getBounds'?()=>({isValid:()=>true}):()=>dummy()});const mapViews=[],mapFits=[];const testMap=new Proxy(dummy(),{get(target,key){if(key==='setView')return (...args)=>{mapViews.push(args);return testMap;};if(key==='fitBounds')return (...args)=>{mapFits.push(args);return testMap;};if(key==='getSize')return ()=>({x:900,y:550});if(key==='options')return mapOptions;return target[key];}});globalThis.L={map:(id,options)=>{assert.equal(options.zoomAnimation,false);return testMap;},tileLayer:()=>dummy(),control:leafletControl,DomUtil:{create(tag,className){return className.includes('shanghai-layer-control')?shanghaiControl:className.includes('domestic-layer-control')?domesticControl:placeControl;}},DomEvent:{disableClickPropagation(){},disableScrollPropagation(){}},markerClusterGroup:()=>dummy(),layerGroup:()=>dummy(),marker:()=>{const m=dummy();return new Proxy(m,{get:(t,p)=>p==='on'?(event,cb)=>{if(event==='click')mapClicks.push(cb);return m;}:m[p]});},divIcon:o=>{icons.push(o.html);return dummy()},heatLayer:()=>dummy(),geoJSON:()=>dummy(),circleMarker:()=>dummy(),featureGroup:()=>dummy()};globalThis.document={getElementById(id){if(!els.has(id))els.set(id,new Element());if(id==='editform'&&!els.get(id).elements.address)for(const key of ['location','address','lat','lon','datum','country','province','city','type','labels','business_area','valid'])els.get(id).elements[key]=new Element();return els.get(id);},querySelectorAll(selector){return selector==='[data-panel]'?rankTabs:selector==='[data-meta]'?[reloadPlacesButton]:[];},querySelector(){return null;},elementFromPoint(){return null;},body:new Element()};globalThis.localStorage={getItem:key=>savedStorage.get(key)||null,setItem(key,value){savedStorage.set(key,value);},removeItem(key){savedStorage.delete(key);}};for(const [id,value] of [['datum','wgs84'],['level','place'],['placestate','all']]){els.set(id,new Element());els.get(id).value=value;}
-let mockConfig=null,mockSaveCount=0,chinaRequests=0;globalThis.fetch=async(input,options)=>{if(input==='data/china.json')chinaRequests++;if(input==='api/config'){const {readConfig}=await import('../server/config-store.mjs');mockConfig||=await readConfig(fileURLToPath(fixtures));if(options?.method==='POST'){const body=JSON.parse(options.body);mockConfig={...mockConfig,blacklist:body.blacklist,eventRules:body.blacklist.filter(r=>r.type==='event'),placeRules:body.blacklist.filter(r=>r.type==='place'),version:'mock-'+(++mockSaveCount)};}return {ok:true,json:async()=>structuredClone(mockConfig)};}if(input==='api/places'){const text=await fs.readFile(new URL('place.csv',fixtures),'utf8');return {ok:true,json:async()=>({...parseCSV(text),version:'test-version',file:'place.csv'})};}if(input==='api/calendar')return {ok:true,text:async()=>runtimeCalendar()};const file=new URL('../'+input,import.meta.url);const text=await fs.readFile(file,'utf8');return {ok:true,text:async()=>text,json:async()=>JSON.parse(text)};};
+const rankTabs=['places','partners','groups'].map(tab=>{const e=new Element();e.dataset.tab=tab;return e;});const savedStorage=new Map();const mapClicks=[];const icons=[];const els=new Map();const dummy=()=>new Proxy({},{get:(t,p)=>p==='getBounds'?()=>({isValid:()=>true}):()=>dummy()});const mapViews=[],mapFits=[];const testMap=new Proxy(dummy(),{get(target,key){if(key==='setView')return (...args)=>{mapViews.push(args);return testMap;};if(key==='fitBounds')return (...args)=>{mapFits.push(args);return testMap;};if(key==='getSize')return ()=>({x:900,y:550});if(key==='options')return mapOptions;return target[key];}});globalThis.L={map:(id,options)=>{assert.equal(options.zoomAnimation,false);return testMap;},tileLayer:()=>dummy(),control:leafletControl,DomUtil:{create(tag,className){return className.includes('shanghai-layer-control')?shanghaiControl:className.includes('domestic-layer-control')?domesticControl:placeControl;}},DomEvent:{disableClickPropagation(){},disableScrollPropagation(){}},markerClusterGroup:()=>dummy(),layerGroup:()=>dummy(),marker:()=>{const m=dummy();return new Proxy(m,{get:(t,p)=>p==='on'?(event,cb)=>{if(event==='click')mapClicks.push(cb);return m;}:m[p]});},divIcon:o=>{icons.push(o.html);return dummy()},heatLayer:()=>dummy(),geoJSON:()=>dummy(),circleMarker:()=>dummy(),featureGroup:()=>dummy()};globalThis.document={getElementById(id){if(!els.has(id))els.set(id,new Element());if(id==='editform'&&!els.get(id).elements.address)for(const key of ['location','address','lat','lon','datum','country','province','city','type','labels','business_area','valid'])els.get(id).elements[key]=new Element();return els.get(id);},querySelectorAll(selector){return selector==='[data-panel]'?rankTabs:selector==='[data-meta]'?[reloadPlacesButton,reloadCalendarButton]:[];},querySelector(){return null;},elementFromPoint(){return null;},body:new Element()};globalThis.localStorage={getItem:key=>savedStorage.get(key)||null,setItem(key,value){savedStorage.set(key,value);},removeItem(key){savedStorage.delete(key);}};for(const [id,value] of [['datum','wgs84'],['level','place'],['placestate','all']]){els.set(id,new Element());els.get(id).value=value;}
+let mockConfig=null,mockSaveCount=0,chinaRequests=0;globalThis.fetch=async(input,options)=>{if(input==='data/china.json')chinaRequests++;if(input==='api/config'){const {readConfig}=await import('../server/config-store.mjs');mockConfig||=await readConfig(fileURLToPath(fixtures));if(options?.method==='POST'){const body=JSON.parse(options.body);mockConfig={...mockConfig,blacklist:body.blacklist,eventRules:body.blacklist.filter(r=>r.type==='event'),placeRules:body.blacklist.filter(r=>r.type==='place'),version:'mock-'+(++mockSaveCount)};}return {ok:true,json:async()=>structuredClone(mockConfig)};}if(input==='api/places'){const text=await fs.readFile(new URL('place.csv',fixtures),'utf8');return {ok:true,json:async()=>({...parseCSV(text),version:'test-version',file:'place.csv'})};}if(input==='api/calendar')return {ok:true,text:async()=>calendarContent};const file=new URL('../'+input,import.meta.url);const text=await fs.readFile(file,'utf8');return {ok:true,text:async()=>text,json:async()=>JSON.parse(text)};};
 await import('../app.js');
 const el=id=>document.getElementById(id);
 const readFixture=globalThis.fetch;
@@ -39,6 +41,8 @@ try{
 await reloadPlacesButton.onclick();
 assert.equal(el('source-places-state').textContent,'已读取');
 assert.equal(el('data-source-alert').hidden,true);
+assert.equal(el('calendar-source-count').textContent,'8 条');
+assert.equal(el('theme-current').textContent,'苔绿');
 el('rank-by-area').checked=false;
 el('rank-by-group').checked=false;
 const waitForPanels=()=>new Promise(resolve=>setTimeout(resolve,140));
@@ -64,12 +68,18 @@ dateButton.onclick();
 assert.match(ev.innerHTML,/event-day is-filtered/);
 assert.equal(el('timeline-date-conditions').innerHTML,'');
 assert.equal(el('activefilters').innerHTML,'');
+assert.ok(el('filter-summary').hidden);
 assert.ok(el('timeline-range-indicator').hidden);
 assert.ok(!el('event-filter-indicator').hidden);
 assert.deepEqual(getTimeRange(),originalDates);
 assert.ok(el('timeline-body').hidden);
-ev.querySelectorAll('[data-clear-event-day]')[0].onclick();
+ev.querySelectorAll('[data-filter-place]')[0].onclick();
+assert.match(el('activefilters').innerHTML,/#icon-place/);
+assert.equal(el('activefilters').querySelectorAll('[data-remove-filter]').length,1);
+ev.querySelectorAll('[data-event-day]')[0].onclick();
 assert.ok(!ev.innerHTML.includes('event-day is-filtered'));
+assert.match(el('activefilters').innerHTML,/#icon-place/);
+el('unselect').onclick();
 rankTabs[0].onclick();
 assert.match(rangeText(),/^\d{4}\/\d{2}\/\d{2}-\d{4}\/\d{2}\/\d{2}$/);
 selectMode(false);
@@ -147,7 +157,7 @@ assert.ok(!html.includes('id="timeline-overview-year"'));
 assert.ok(html.indexOf('id="collapse-timeline"')<html.indexOf('id="collapse-map"'));
 assert.ok(!html.includes('id="brushselection"'));
 assert.ok(overviewBars.innerHTML.includes('data-period='));
-assert.deepEqual(placeInputs.map(input=>input.checked),[false,true]);placeInputs[0].checked=true;placeControl.listeners.change({target:placeInputs[0]});assert.ok(!els.get('provider').disabled);placeInputs[0].checked=false;placeControl.listeners.change({target:placeInputs[0]});placeInputs[1].checked=false;placeControl.listeners.change({target:placeInputs[1]});els.get('level').value='domestic';els.get('level').onchange();domesticControl.listeners.change({target:domesticRadios[1]});els.get('level').value='country';els.get('level').onchange();assert.ok(els.get('provider').disabled);els.get('level').value='place';els.get('level').onchange();assert.ok(!els.get('provider').disabled);assert.ok(html.includes('data-settings-panel="manage"'));assert.ok(!html.includes('id="partner"'));assert.ok(!html.includes('id="region"'));assert.ok(!html.includes('data-panel="pending"'));assert.ok(html.indexOf('id="search"')>html.indexOf('<section class="events">'));assert.ok(html.indexOf('data-settings-panel="filters"')>html.indexOf('data-settings-panel="manage"'));assert.equal(document.getElementById('blacklist-rows').innerHTML,'');els.get('rule-list-details').open=true;els.get('rule-list-details').ontoggle();const rulesPanel=els.get('blacklist-rows');const beforeRules=rulesPanel.querySelectorAll('[data-rule-delete]').length;const toggle=rulesPanel.querySelectorAll('[data-rule-toggle]')[0];assert.ok(toggle);toggle.checked=false;await toggle.onchange();assert.ok(rulesPanel.innerHTML.includes('blacklist-row off'));await rulesPanel.querySelectorAll('[data-rule-delete]')[0].onclick();assert.equal(rulesPanel.querySelectorAll('[data-rule-delete]').length,beforeRules-1);const form=els.get('blacklist-form');for(const k of ['type','match_type','value','reason','enabled'])form.elements[k]=new Element();els.get('add-blacklist').onclick();form.elements.value.value='Synthetic blacklist rule';form.elements.enabled.checked=true;await form.onsubmit({preventDefault(){},target:form});assert.equal(rulesPanel.querySelectorAll('[data-rule-delete]').length,beforeRules);assert.ok(!html.includes('未核验'));assert.ok(!html.includes('id="eventrules"'));els.get('collapse-map').onclick();assert.equal(els.get('map-body').hidden,true);els.get('collapse-map').onclick();assert.equal(els.get('map-body').hidden,false);els.get('collapse-timeline').onclick();assert.equal(els.get('timeline-body').hidden,true);els.get('collapse-timeline').onclick();assert.equal(els.get('timeline-body').hidden,false);els.get('collapse-eventlist').onclick();assert.equal(els.get('eventlist-body').hidden,true);els.get('collapse-eventlist').onclick();assert.equal(els.get('eventlist-body').hidden,false);assert.equal(document.getElementById('theme-options').innerHTML,'');assert.ok(els.get('theme-current').innerHTML);els.get('theme-list-details').open=true;els.get('theme-list-details').ontoggle();const blue=els.get('theme-options').querySelectorAll('[data-theme-choice]').find(x=>x.dataset.themeChoice==='blue');assert.ok(blue);blue.onclick();assert.equal(document.body.attributes['data-theme'],'green');assert.match(els.get('theme-preview').innerHTML,/雾蓝.*日间.*夜间/);els.get('theme-apply').onclick();assert.equal(document.body.attributes['data-theme'],'blue');assert.ok(!els.get('ranking').innerHTML.includes('已有坐标'));assert.ok(!els.get('placelist').innerHTML.includes('历史记录保留'));assert.ok(!html.includes('id="yearlabel"'));assert.ok(!html.includes('id="view-map"'));assert.ok(!html.includes('id="heat"'));assert.ok(!html.includes('id="heatmap"'));assert.ok(!html.includes('id="aggregate"'));assert.ok(html.indexOf('id="level"')<html.indexOf('id="provider"'));assert.ok(html.indexOf('id="provider"')<html.indexOf('id="reset"'));assert.ok(html.indexOf('id="showplaces"')<html.indexOf('id="eventlist-body"'));els.get('toggle-settings').onclick();assert.equal(els.get('settings-drawer').attributes['aria-hidden'],'false');assert.equal(els.get('settings-drawer').inert,false);els.get('toggle-settings').onclick();assert.equal(els.get('settings-drawer').attributes['aria-hidden'],'true');assert.equal(els.get('settings-drawer').inert,true);assert.ok(!html.includes('settings-backdrop'));assert.ok(!els.get('yearbars').innerHTML.includes('bar-matched'));els.get('search').value='fixture-test-nonexistent';els.get('search').oninput();await waitForPanels();assert.ok(els.get('yearbars').innerHTML.includes('bar-matched'));els.get('unselect').onclick();const values=[...els.get('yearbars').innerHTML.matchAll(/data-total="(\d+)" data-matched="(\d+)"/g)];assert.ok(values.length>0);assert.ok(values.every(m=>+m[2]<=+m[1]));console.log(JSON.stringify({rightSettingsDrawer:'passed',filteredTimeline:'passed',sectionDrawers:'passed',themeSwitch:'passed',compactLists:'passed',blacklistUI:'passed',appRuntime:'passed',yearRange:'passed',monthRange:'passed',leapYear:'passed',compactEvents:'passed',placeManagement:'passed',histogramDrag:'passed',adminLevels:'passed',timeOnlyNotes:'passed',entityFilters:'passed',columnVisibility:'passed',fittedMonthBars:'passed',sharedRankEntityFilters:'passed',keywordSummary:'passed',drawerLayout:'passed',mapCriteria:'passed',multipleCriteria:'passed',searchScopes:'passed'}));
+assert.deepEqual(placeInputs.map(input=>input.checked),[false,true]);placeInputs[0].checked=true;placeControl.listeners.change({target:placeInputs[0]});assert.ok(!els.get('provider').disabled);placeInputs[0].checked=false;placeControl.listeners.change({target:placeInputs[0]});placeInputs[1].checked=false;placeControl.listeners.change({target:placeInputs[1]});els.get('level').value='domestic';els.get('level').onchange();domesticControl.listeners.change({target:domesticRadios[1]});els.get('level').value='country';els.get('level').onchange();assert.ok(els.get('provider').disabled);els.get('level').value='place';els.get('level').onchange();assert.ok(!els.get('provider').disabled);assert.ok(!html.includes('data-settings-panel="manage"'));assert.ok(!html.includes('id="partner"'));assert.ok(!html.includes('id="region"'));assert.ok(!html.includes('data-panel="pending"'));assert.ok(html.indexOf('id="search"')>html.indexOf('<section class="events">'));assert.ok(!html.includes('data-settings-panel="filters"'));assert.equal(document.getElementById('blacklist-rows').innerHTML,'');els.get('rule-list-details').open=true;els.get('rule-list-details').ontoggle();const rulesPanel=els.get('blacklist-rows');const beforeRules=rulesPanel.querySelectorAll('[data-rule-delete]').length;const toggle=rulesPanel.querySelectorAll('[data-rule-toggle]')[0];assert.ok(toggle);toggle.checked=false;await toggle.onchange();assert.ok(rulesPanel.innerHTML.includes('blacklist-row off'));await rulesPanel.querySelectorAll('[data-rule-delete]')[0].onclick();assert.equal(rulesPanel.querySelectorAll('[data-rule-delete]').length,beforeRules-1);const form=els.get('blacklist-form');for(const k of ['type','match_type','value','reason','enabled'])form.elements[k]=new Element();els.get('add-blacklist').onclick();form.elements.value.value='Synthetic blacklist rule';form.elements.enabled.checked=true;await form.onsubmit({preventDefault(){},target:form});assert.equal(rulesPanel.querySelectorAll('[data-rule-delete]').length,beforeRules);assert.ok(!html.includes('未核验'));assert.ok(!html.includes('id="eventrules"'));els.get('collapse-map').onclick();assert.equal(els.get('map-body').hidden,true);els.get('collapse-map').onclick();assert.equal(els.get('map-body').hidden,false);els.get('collapse-timeline').onclick();assert.equal(els.get('timeline-body').hidden,true);els.get('collapse-timeline').onclick();assert.equal(els.get('timeline-body').hidden,false);els.get('collapse-eventlist').onclick();assert.equal(els.get('eventlist-body').hidden,true);els.get('collapse-eventlist').onclick();assert.equal(els.get('eventlist-body').hidden,false);assert.equal(document.getElementById('theme-options').innerHTML,'');assert.ok(html.indexOf('id="merge-same-day"')<html.indexOf('data-content="appearance"'));els.get('theme-list-details').open=true;els.get('theme-list-details').ontoggle();const blue=els.get('theme-options').querySelectorAll('[data-theme-choice]').find(x=>x.dataset.themeChoice==='blue');assert.ok(blue);blue.onclick();assert.equal(document.body.attributes['data-theme'],'blue');assert.match(els.get('theme-preview').innerHTML,/日间配色.*夜间配色/);assert.ok(!els.get('ranking').innerHTML.includes('已有坐标'));assert.ok(!els.get('placelist').innerHTML.includes('历史记录保留'));assert.ok(!html.includes('id="yearlabel"'));assert.ok(!html.includes('id="view-map"'));assert.ok(!html.includes('id="heat"'));assert.ok(!html.includes('id="heatmap"'));assert.ok(!html.includes('id="aggregate"'));assert.ok(html.indexOf('id="level"')<html.indexOf('id="reset"'));assert.match(html,/<div id="place-basemap-control" hidden>.*?<select id="provider"/);assert.ok(html.indexOf('id="showplaces"')<html.indexOf('id="eventlist-body"'));els.get('toggle-settings').onclick();assert.equal(els.get('settings-drawer').attributes['aria-hidden'],'false');assert.equal(els.get('settings-drawer').inert,false);els.get('toggle-settings').onclick();assert.equal(els.get('settings-drawer').attributes['aria-hidden'],'true');assert.equal(els.get('settings-drawer').inert,true);assert.ok(!html.includes('settings-backdrop'));assert.ok(!els.get('yearbars').innerHTML.includes('bar-matched'));els.get('search').value='fixture-test-nonexistent';els.get('search').oninput();await waitForPanels();assert.ok(els.get('yearbars').innerHTML.includes('bar-matched'));els.get('unselect').onclick();const values=[...els.get('yearbars').innerHTML.matchAll(/data-total="(\d+)" data-matched="(\d+)"/g)];assert.ok(values.length>0);assert.ok(values.every(m=>+m[2]<=+m[1]));console.log(JSON.stringify({rightSettingsDrawer:'passed',filteredTimeline:'passed',sectionDrawers:'passed',themeSwitch:'passed',compactLists:'passed',blacklistUI:'passed',appRuntime:'passed',yearRange:'passed',monthRange:'passed',leapYear:'passed',compactEvents:'passed',placeManagement:'passed',histogramDrag:'passed',adminLevels:'passed',timeOnlyNotes:'passed',entityFilters:'passed',columnVisibility:'passed',fittedMonthBars:'passed',sharedRankEntityFilters:'passed',keywordSummary:'passed',drawerLayout:'passed',mapCriteria:'passed',multipleCriteria:'passed',searchScopes:'passed'}));
 
 // Verify actual rank buttons in each tab without changing active criteria or frequencies.
 el('timeline-range').onclick();el('timeline-all').onclick();el('timeline-range-form').onsubmit({preventDefault(){}});assert.ok(el('timeline-range-indicator').hidden);els.get('unselect').onclick();
@@ -173,6 +183,8 @@ for(const id of ['annual-map','annual-shanghai-map']){
  document.getElementById(id).getContext=()=>annualContext;
 }
 document.getElementById('annual-close').focus=()=>{};
+const annualMonthButtons=Array.from({length:12},()=>new Element());
+el('annual-months').querySelectorAll=selector=>selector==='[data-annual-month]'?annualMonthButtons:[];
 await document.getElementById('annual').onclick();
 const annualBody=document.getElementById('annual-body').innerHTML;
 assert.ok(annualBody.includes('id="annual-shanghai-map"'));
@@ -180,14 +192,26 @@ assert.equal((annualBody.match(/class="annual-stat\b/g)||[]).length,5);
 assert.match(annualBody,/<small[^>]*>\(\d+\)<\/small>/);
 assert.ok(!/常同行同伴|地点类型|最长连续天数/.test(annualBody));
 assert.ok(annualBody.includes('<span>地点</span>'));
-assert.equal((annualBody.match(/class="annual-mbar"[^>]+><strong>\d+<\/strong>/g)||[]).length,12);
-assert.ok(annualBody.includes('常去地点 Top 5'));
+assert.equal((annualBody.match(/class="annual-mbar"[^>]+><strong[^>]*>\d+<\/strong>/g)||[]).length,12);
+const annualMonthHeading=el('annual-month-heading');
+const annualMonthPlaces=el('annual-month-places');
+assert.match(annualMonthHeading.innerHTML,/全年常去地点 Top 5/);
+const june=annualMonthButtons[5];
+june.onpointerenter({pointerType:'mouse'});
+assert.equal(annualMonthHeading.innerHTML,'6 月足迹');
+assert.equal(june.attributes['aria-pressed'],'false');
+june.onclick();
+el('annual-months').onpointerleave();
+assert.equal(annualMonthHeading.innerHTML,'6 月足迹');
+assert.equal(june.attributes['aria-pressed'],'true');
+june.onclick();
+assert.match(annualMonthHeading.innerHTML,/全年常去地点 Top 5/);
 assert.ok(annualBody.includes('<span>地铁费用</span>'));
 assert.ok(annualBody.includes('全国足迹：'));
 assert.match(annualBody,/上海足迹：<span><strong>\d+<\/strong> 个地点/);
 assert.match(annualBody,/全国足迹：<span>(?:<strong>\d+<\/strong> 个国家\/地区 · )?<strong>\d+<\/strong> 个省份 · <strong>\d+<\/strong> 个城市/);
 assert.ok(!annualBody.includes('指定事件范围总结'));
-assert.ok((annualBody.match(/class="annual-row"/g)||[]).length<=5);
+assert.ok((annualMonthPlaces.innerHTML.match(/class="annual-row"/g)||[]).length<=5);
 assert.equal(document.getElementById('annual-export').disabled,false);
 const annualExpense=document.getElementById('annual-metro-expense');
 const editExpense=document.getElementById('annual-metro-edit');
@@ -208,8 +232,8 @@ for(const [i,stamp] of ['20251230T235900','20251231T000000','20260101T235959','2
  calendar.push('BEGIN:VEVENT','UID:range-'+i,'DTSTAMP:20260101T000000Z','DTSTART:'+stamp,'SUMMARY:范围测试','END:VEVENT');
 }
 calendar.push('END:VCALENDAR');
-await document.getElementById('ics').onchange({target:{files:[{text:async()=>calendar.join('\r\n')+'\r\n',lastModified:1}],value:''}});
-document.getElementById('calendar-preview-only').onclick();
+calendarContent=calendar.join('\r\n')+'\r\n';
+await reloadCalendarButton.onclick();
 const previousDates=getTimeRange();
 selectMode(true);
 editTimeRange('2025-12-31','2026-01-01');
@@ -332,8 +356,8 @@ const tripCalendar=[
  'DTSTART:20260404T103000','DTEND:20260406T223000','SUMMARY:合成之旅','LOCATION:未分配测试地点',
  'DESCRIPTION:Day 1\\nPlace: 测试公园旧称\\nDay 2\\nPlace: 测试博物馆乙','END:VEVENT','END:VCALENDAR','',
 ].join('\r\n');
-await el('ics').onchange({target:{files:[{text:async()=>tripCalendar,lastModified:1}],value:''}});
-el('calendar-preview-only').onclick();
+calendarContent=tripCalendar;
+await reloadCalendarButton.onclick();
 editTimeRange('2026-04-04','2026-04-06');
 const tripList=el('events');
 assert.deepEqual(tripList.querySelectorAll('[data-filter-place]').map(el=>el.dataset.filterPlace),['测试博物馆乙','测试公园甲']);
@@ -341,6 +365,12 @@ assert.equal(tripList.querySelectorAll('[data-event-detail]').length,3);
 tripList.querySelectorAll('[data-filter-place]')[1].onclick();
 assert.deepEqual(tripList.querySelectorAll('[data-event-day]').map(el=>el.dataset.eventDay),['2026-04-04']);
 assert.equal(el('map-title').textContent,'地点 · 1');
+el('unselect').onclick();
+tripList.querySelectorAll('[data-event-day]').find(button=>button.dataset.eventDay==='2026-04-05').onclick();
+assert.equal(el('eventtitle').textContent,'事件 · 1');
+assert.equal(el('map-title').textContent,'地点 · 1');
+assert.equal(tripList.querySelectorAll('[data-filter-place]')[0].dataset.filterPlace,'测试博物馆乙');
+assert.equal(el('activefilters').innerHTML,'');
 el('unselect').onclick();
 el('search').value='未分配测试地点';
 el('search').oninput();

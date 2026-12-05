@@ -37,7 +37,7 @@ result(sample('逛吃逛吃'),'购物','事件标题');
 result(sample('包饺子大赛'),'餐饮','事件标题');
 result(sample('示例乐队 ASIA TOUR'),'现场音乐','事件标题');
 result(sample('脱口秀：示例专场'),'脱口秀','事件标题');
-assert.equal(activityIcon(classifyActivity(sample('校园脱口秀'),lookup)?.label),'activity-microphone');
+assert.equal(activityIcon(classifyActivity(sample('校园脱口秀'),lookup)?.label),'activity-talk');
 result(sample('周末游乐园'),'游乐园','事件标题');
 result(sample('湖边露营'),'露营','事件标题');
 result(sample('打台球'),'运动','事件标题');

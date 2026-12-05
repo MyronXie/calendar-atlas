@@ -145,6 +145,12 @@ assert.equal(innerDots.filter(p=>p.name==='中心点位').length,2);
 assert.ok(shanghaiInnerRing.fills.includes(palettes.purple.highlight));
 assert.ok(shanghaiInnerRing.fills.includes(palettes.purple.accent));
 assert.ok(!shanghaiInnerRing.texts.some(t=>t.text==='中心点位'));
+const clusteredDots=drawShanghaiMap(recordingCanvas(),boundaries,landmarks,[
+  ...places,...['附近甲','附近乙'].map(name=>({...places.find(p=>p.name==='中心点位'),name})),
+],{aggregate:true,topPlaces:new Set(['中心点位'])});
+assert.equal(clusteredDots.filter(p=>p.name==='中心点位').length,2);
+assert.ok(clusteredDots.some(p=>p.names?.includes('附近甲')&&p.names.includes('附近乙')));
+assert.ok(!clusteredDots.some(p=>p.names?.includes('中心点位')));
 
 const poster = recordingCanvas();
 const report = {

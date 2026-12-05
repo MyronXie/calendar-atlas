@@ -1,5 +1,5 @@
 param(
-  [ValidateSet('Menu','Start','Stop','Status')][string]$Action='Menu'
+  [ValidateSet('Menu','Start','Stop','Status','Preview')][string]$Action='Menu'
 )
 
 $ErrorActionPreference='Stop'
@@ -27,15 +27,39 @@ function Get-AtlasProcess {
 
 if($Action -eq 'Menu'){
   Write-Host 'Calendar Atlas'
-  Write-Host '[1] Open or start   [2] Stop   [3] Status   [0] Exit'
+  Write-Host '[1] Open or start   [2] Stop   [3] Status   [4] Mobile LAN preview   [0] Exit'
   switch(Read-Host 'Choose an action'){
     '1' {$Action='Start'}
     '2' {$Action='Stop'}
     '3' {$Action='Status'}
+    '4' {$Action='Preview'}
     '0' {return}
-    default {throw 'Select 1, 2, 3 or 0.'}
+    default {throw 'Select 1, 2, 3, 4 or 0.'}
   }
   $atlasInteractive=$true
+}
+
+if($Action -eq 'Preview'){
+  $previewPort=8790
+  if(Get-NetTCPConnection -LocalPort $previewPort -State Listen -ErrorAction SilentlyContinue){
+    throw "Port $previewPort is already in use. Stop the previous preview before building again."
+  }
+  $atlasNode=(Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+  if(-not $atlasNode){throw 'Install Node.js 22 or newer and add it to PATH.'}
+  & $atlasNode (Join-Path $atlasRoot 'tools\build-mobile.mjs') --data-less
+  if($LASTEXITCODE -ne 0){throw 'The mobile preview build failed.'}
+  Write-Host 'Open one of these addresses on your phone on the same trusted network:'
+  Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred | Where-Object {
+    $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*'
+  } | ForEach-Object {Write-Host ('  http://{0}:{1}/  ({2})' -f $_.IPAddress,$previewPort,$_.InterfaceAlias)}
+  Write-Host 'Press Ctrl+C to stop. The preview contains no bundled calendar, places or configuration.'
+  $atlasPortBefore=$env:PORT
+  try{
+    $env:PORT=[string]$previewPort
+    & $atlasNode (Join-Path $atlasRoot 'mobile\serve.mjs')
+    if($LASTEXITCODE -ne 0){throw 'The mobile preview server stopped with an error.'}
+  }finally{$env:PORT=$atlasPortBefore}
+  return
 }
 
 $atlasProcess=Get-AtlasProcess
