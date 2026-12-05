@@ -409,6 +409,7 @@ function renderDateConditions(criteria,addedIds){
  }
  return added;
 }
+const timeStats=$('timeline-stats');
 function renderTimeStats(events,scoped,matched,from,to){
  const split=$('split-trip-days').checked;
  const summaries=new Map();
@@ -420,22 +421,26 @@ function renderTimeStats(events,scoped,matched,from,to){
   return summaries.get(records);
  };
  const totals=summarize(events),dates=scoped?summarize(scoped):null,matches=matched?summarize(matched):null;
- const stats=$('timeline-stats');
+ const stats=timeStats;
+ const focusedStat=document.activeElement?.dataset.statIndex;
+ if(hintOwner&&stats.contains?.(hintOwner))hideFloatingHint();
  const weights=[];
  const separator='<span aria-hidden="true"> / </span>';
- const distribution=[matches?'筛选命中':null,dates?'日期条件':null,'范围总数'].filter(Boolean).join(' / ');
  stats.innerHTML=totals.map(([label,total],i)=>{
   const hit=matches?.[i][1],dated=dates?.[i][1];
   const count=(matches?'<strong class="timeline-stat-hit">'+hit+'</strong>'+separator:'')
-   +(dates?'<span class="timeline-stat-dates">'+dated+'</span>'+separator:'')+total;
-  const description=matches||dates?' aria-label="'+(matches?'命中 '+hit+'，':'')+(dates?'日期条件 '+dated+'，':'')+'共 '+total+'"':'';
+   +(dates?(matches?'<span class="timeline-stat-extra">':'')+'<span class="timeline-stat-dates">'+dated+'</span>'+separator+(matches?'</span>':''):'')+total;
   const digits=[total,hit,dated].filter(n=>n!==undefined).map(String).join('/').length;
   weights.push('minmax(0,'+Math.max(5,digits)+'fr)');
-  return '<div title="'+distribution+'"><dt>'+label+'：</dt><dd'+description+'>'
-   +'<span class="timeline-stat-number">'+count+'</span></dd></div>';
+  const icon=['event','calendar-day','place','person'][i];
+  return '<div class="timeline-stat-cell"><dt aria-label="'+label+'">'+entityIcon(icon)+'<span>'+label+'：</span></dt><dd>'
+   +'<button type="button" class="timeline-stat-button" data-stat-index="'+i+'" data-total="'+total+'" '
+   +timelineHintAttributes(label,total,hit??null,dated??null)+'>'
+   +'<span class="timeline-stat-number" aria-hidden="true">'+count+'</span></button></dd></div>';
  }).join('');
  stats.style.setProperty('--timeline-stat-columns',weights.join(' '));
  fitTimeStatValues();
+ if(focusedStat!==undefined)stats.querySelector('[data-stat-index="'+focusedStat+'"]')?.focus({preventScroll:true});
 }
 let focusUnit='month';
 const frequencyBars=$('day-frequency-bars');
@@ -524,10 +529,15 @@ function fitFrequencyChart(){
  frequencyBars.style.setProperty('--count-column',String(Math.max(1,(width-gap*(count-1))/count)));
 }
 function fitTimeStatValues(){
- const stats=$('timeline-stats');
+ const stats=timeStats;
  if(!stats.clientWidth)return;
  const values=[...stats.querySelectorAll('.timeline-stat-number')];
+ const extras=values.map(value=>value.querySelector('.timeline-stat-extra'));
  for(const value of values)value.style.fontSize='';
+ for(const extra of extras)if(extra)extra.hidden=false;
+ const available=values.map(value=>value.parentElement.clientWidth);
+ const fullWidths=values.map(value=>value.getBoundingClientRect().width);
+ for(const [i,extra] of extras.entries())if(extra)extra.hidden=fullWidths[i]>available[i];
  const sizes=values.map(value=>{
   const width=value.getBoundingClientRect().width,available=value.parentElement.clientWidth;
   return width>available?Math.floor(parseFloat(getComputedStyle(value).fontSize)*available/width*10)/10:null;
@@ -578,7 +588,7 @@ function renderRank(){
   const action=hidden?'恢复排行':'不参与排名';
   const icon=field==='activities'?activityIcon(name):null;
   return '<div class="rankrow'+(hidden?' rank-demoted':index<3?' rank-leading':'')+(selected?' selected':'')+'">'
-   +'<button type="button" class="num" data-rank-toggle="'+E(name)+'" title="'+action
+   +'<button type="button" class="num"'+(!hidden&&index<3?' data-medal="'+(index+1)+'"':'')+' data-rank-toggle="'+E(name)+'" title="'+action
    +'" aria-label="'+E(name+'，'+(hidden?'不参与排名，':'第 '+(index+1)+' 名，')+action)
    +'" aria-pressed="'+hidden+'">'+(hidden?hiddenIcon:index+1)+'</button>'
    +'<button type="button" class="rank-filter" data-rank-name="'+E(name)+'" aria-pressed="'+selected
@@ -709,11 +719,15 @@ $('events-back-top').onclick=()=>{
 function eventClock(date){
  return String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0');
 }
+function displayEventNote(note){
+ return searchableEventNote(note).replace(/【\s*(?:\d{4}(?:年|[/.\-]))?\d{1,2}(?:月|[/.\-])\d{1,2}日?(?:\s*[（(]?(?:周|星期)[一二三四五六日天][）)]?)?\s*】/g,'')
+  .replace(/^[ \t]+$/gm,'').replace(/\n{3,}/g,'\n\n').trim();
+}
 function showEventDetails(event){
  const dialog=$('event-detail-dialog');
  const activity=eventActivity(event);
  const source=activity?[activity.source,activity.place].filter(Boolean).join(' · '):'';
- const note=searchableEventNote(event.note);
+ const note=displayEventNote(event.note);
  const day=dateInputValue(event.start);
  const endDay=event.end>event.start?dateInputValue(event.end):day;
  const time=event.allDay?day+' · 全天':day+' '+eventClock(event.start)
@@ -727,6 +741,9 @@ function showEventDetails(event){
   ['备注',note],
  ];
  $('event-detail-title').textContent=event.title;
+ const tripButton=$('event-detail-trip');
+ tripButton.hidden=!isTrip(event);
+ tripButton.onclick=tripButton.hidden?null:()=>{dialog.close();void openTrips(event);};
  $('event-detail-data').innerHTML=rows.filter(([,value])=>value)
   .map(([label,value])=>'<dt>'+E(label)+'</dt><dd>'+E(value)+'</dd>').join('');
  $('event-detail-filter').onclick=()=>{
@@ -784,9 +801,8 @@ function renderEvents(){
   const activityMarker=icon?'<button type="button" class="event-activity-marker'+(filterHighlights('activity',activity.label)?' filter-highlight':'')
    +'" data-filter-activity="'+E(activity.label)+'" title="'+E(activity.label)+'" aria-label="'+E('筛选活动：'+activity.label)
    +'" aria-pressed="'+activitySelected+'">'+entityIcon(icon,'event-activity-icon')+'</button>':'';
-  const trip=isTrip(event)?'<button type="button" class="event-action event-trip" data-trip-event="'+i+'" aria-label="查看行程详细" title="查看行程详细">'+entityIcon('trip')+'</button>':'';
   // 备注关键词命中：只检查说明性文字（忽略 Partner/Place 行），命中时高亮显示
-  const noteText=searchableEventNote(event.note);
+  const noteText=displayEventNote(event.note);
   const noteMatches=noteText?appliedCriteria.filter(c=>c.kind==='keyword'&&matchesCriterionText(c,'note',noteText)):[];
   let noteHtml='';
   if(noteMatches.length){
@@ -802,7 +818,7 @@ function renderEvents(){
   return heading+'<article class="event"><div class="eventrow"><div class="event-time" title="'+E(timeLabel)
    +'"><time datetime="'+(allDay?day:start.toISOString())+'">'+time+'</time>'+endTime+'</div>'
    +'<div class="event-details"><div class="eventname">'+activityMarker+'<button type="button" class="eventtitle" data-event-detail="'+i
-   +'" aria-haspopup="dialog" aria-controls="event-detail-dialog">'+eventTitleText(event.title)+'</button>'+trip+'</div>'
+   +'" aria-haspopup="dialog" aria-controls="event-detail-dialog">'+eventTitleText(event.title)+'</button></div>'
    +eventEntities(places,'place',i,showPlaces,expandedEventPlaces.has(key),matchedPlaces)
    +eventEntities(event.partners,'person',i,showPeople)
    +noteHtml
@@ -848,7 +864,6 @@ function renderEvents(){
   activeCriteria=[];$('search').value='';refresh();fitPoints();$('search').focus?.();
  });
  container.querySelector('[data-change-event-range]')?.addEventListener('click',()=>$('timeline-range').click());
- container.querySelectorAll('[data-trip-event]').forEach(el=>el.onclick=()=>openTrips(rows[+el.dataset.tripEvent].event));
  scheduleEventLayout();
  scheduleEventJump();
 }
@@ -1336,11 +1351,7 @@ function setupSlidingTabs(controls,onSelect){
  const buttons=[...controls];
  const nav=buttons[0]?.parentElement;
  nav?.style.setProperty('--tab-count',String(buttons.length));
- const indicate=index=>{
-  nav?.style.setProperty('--active-tab',String(index));
-  nav?.style.setProperty('--active-tab-column',String(index%2));
-  nav?.style.setProperty('--active-tab-row',String(Math.floor(index/2)));
- };
+ const indicate=index=>nav?.style.setProperty('--active-tab',String(index));
  let activeIndex=Math.max(0,buttons.findIndex(button=>button.classList.contains?.('active')));
  let animation;
  buttons.forEach((button,index)=>button.setAttribute('aria-pressed',String(index===activeIndex)));
@@ -1873,7 +1884,7 @@ for(const id of ['timeline-range-indicator','event-filter-indicator']){
  };
 }
 document.addEventListener?.('pointerdown',event=>{
- if(hintOwner&&!hintOwner.contains(event.target))hideFloatingHint();
+ if(hintOwner&&!hintOwner.contains(event.target)&&statButtonAt(event.target)!==hintOwner)hideFloatingHint();
 },true);
 document.addEventListener?.('scroll',event=>{
  if(event.target===dayGrid&&hintOwner===document.activeElement&&hintOwner?.dataset.day){
@@ -1931,7 +1942,7 @@ function enableTimelineHold(chart){
   if(gesture||handled!=null)event.preventDefault();
  });
 }
-function enableOverviewCountTap(chart,selector){
+function enableOverviewCountTap(chart,selector,scrub=false){
  let tap;
  const moved=event=>Math.hypot(event.clientX-tap.x,event.clientY-tap.y)>8;
  chart.addEventListener('pointerdown',event=>{
@@ -1940,24 +1951,43 @@ function enableOverviewCountTap(chart,selector){
    ?{item,id:event.pointerId,x:event.clientX,y:event.clientY}:null;
  });
  chart.addEventListener('pointermove',event=>{
-  if(tap?.id===event.pointerId&&moved(event))tap=null;
+  if(tap?.id!==event.pointerId)return;
+  if(!tap.scrubbing){
+   if(!moved(event))return;
+   if(!scrub||Math.abs(event.clientY-tap.y)>=Math.abs(event.clientX-tap.x)){tap=null;return;}
+   tap.scrubbing=true;
+  }
+  const item=document.elementFromPoint(event.clientX,event.clientY)?.closest(selector);
+  if(item&&chart.contains(item)&&item!==hintOwner)showTimelineHint(item,true);
  });
- chart.addEventListener('pointercancel',()=>{tap=null;});
+ chart.addEventListener('pointercancel',()=>{
+  if(tap?.scrubbing&&hintOwner&&chart.contains(hintOwner))hideFloatingHint();
+  tap=null;
+ });
  chart.addEventListener('pointerup',event=>{
   if(!tap||tap.id!==event.pointerId)return;
-  const {item}=tap, stationary=!moved(event);
+  const {item,scrubbing}=tap, stationary=!moved(event);
   tap=null;
-  if(!stationary)return;
+  if(!stationary||scrubbing)return;
   if(hintOwner===item)hideFloatingHint();
  else showTimelineHint(item,true);
  });
 }
-enableOverviewCountTap(overviewBars,'.yearbar');
+enableOverviewCountTap(overviewBars,'.yearbar',true);
 enableOverviewCountTap(dayGrid,'.timeline-day-cell');
-for(const chart of [overviewBars,frequencyBars,dayGrid]){
+function statButtonAt(target){
+ return target.closest?.('.timeline-stat-cell')?.querySelector('[data-stat-index]');
+}
+timeStats.addEventListener('click',event=>{
+ const item=statButtonAt(event.target);
+ if(!item)return;
+ if(hintOwner===item&&hintLocked)hideFloatingHint();
+ else showTimelineHint(item,true);
+});
+for(const chart of [overviewBars,frequencyBars,dayGrid,timeStats]){
  chart.addEventListener('pointermove',event=>{
   if(event.pointerType!=='mouse'||event.buttons)return;
-  const item=event.target.closest('[data-timeline-hint]');
+  const item=chart===timeStats?statButtonAt(event.target):event.target.closest('[data-timeline-hint]');
   if(item&&item!==hintOwner)showTimelineHint(item,false,chart!==dayGrid);
   else if(!item&&hintOwner&&chart.contains(hintOwner)&&!hintLocked)hideFloatingHint();
  });
