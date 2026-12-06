@@ -1,0 +1,91 @@
+// Report/PNG preview dialog: renders a canvas, shows it, then saves as PNG.
+// Extracted from app.js; createReportPreview() owns its own request state.
+export function createReportPreview({$,clearTripExportMap}){
+ const reportPreviewDialog=$('report-preview-dialog'),reportPreviewImage=$('report-preview-image');
+ const reportPreviewSave=$('report-preview-save'),reportPreviewStatus=$('report-preview-status');
+ let reportPreviewRequest=0,preparedReport;
+ async function encodePng(image){
+  const png=await new Promise(resolve=>image.toBlob(resolve,'image/png'));
+  if(!png)throw Error('PNG 编码失败');
+  return png;
+ }
+ function downloadImage(png,filename,dialog){
+  const url=URL.createObjectURL(png);
+  const link=document.createElement('a');
+  link.download=filename+'.png';
+  link.href=url;
+  // A native modal makes the surrounding page inert.
+  dialog.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+ }
+ function openReportPreview(title,trip=false){
+  $('report-preview-title').textContent=title;
+  $('trip-share-options').hidden=!trip;
+  reportPreviewDialog.showModal();
+ }
+ async function prepareReportPreview(render,errorMessage){
+  const request=++reportPreviewRequest;
+  const current=()=>reportPreviewDialog.open&&request===reportPreviewRequest;
+  preparedReport=null;
+  reportPreviewSave.disabled=true;
+  reportPreviewStatus.textContent='正在生成预览…';
+  reportPreviewImage.setAttribute('aria-busy','true');
+  if(!reportPreviewImage.querySelector('canvas')){
+   reportPreviewImage.innerHTML='<div class="loading-placeholder preview-placeholder" aria-hidden="true"></div>';
+  }
+  reportPreviewImage.hidden=false;
+  try{
+   if(typeof requestAnimationFrame==='function')await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+   if(!current())return;
+   const result=await render(current);
+   if(!current())return;
+   result.canvas.setAttribute('role','img');
+   result.canvas.setAttribute('aria-label',result.label);
+   reportPreviewImage.replaceChildren(result.canvas);
+   reportPreviewImage.scrollTop=0;
+   reportPreviewImage.hidden=false;
+   preparedReport=result;
+   reportPreviewSave.disabled=false;
+   reportPreviewStatus.textContent=result.notice||'';
+  }catch{
+   if(!current())return;
+   reportPreviewImage.replaceChildren();
+   reportPreviewImage.hidden=true;
+   reportPreviewStatus.textContent=errorMessage();
+  }finally{
+   if(current())reportPreviewImage.setAttribute('aria-busy','false');
+  }
+ }
+ $('report-preview-close').onclick=()=>reportPreviewDialog.close();
+ reportPreviewDialog.onclose=()=>{
+  if(reportPreviewDialog.open)return;
+  ++reportPreviewRequest;
+  preparedReport=null;
+  clearTripExportMap();
+  reportPreviewImage.replaceChildren();
+  reportPreviewImage.hidden=true;
+  reportPreviewImage.setAttribute('aria-busy','false');
+  reportPreviewSave.disabled=true;
+  reportPreviewStatus.textContent='';
+ };
+ reportPreviewSave.onclick=async()=>{
+  const prepared=preparedReport;
+  if(!prepared)return;
+  const current=()=>reportPreviewDialog.open&&preparedReport===prepared;
+  reportPreviewSave.disabled=true;
+  reportPreviewStatus.textContent='正在生成 PNG…';
+  try{
+   const png=await encodePng(prepared.canvas);
+   if(!current())return;
+   downloadImage(png,prepared.filename,reportPreviewDialog);
+   reportPreviewStatus.textContent='已生成 PNG。请在浏览器的下载列表查看。';
+  }catch{
+   if(current())reportPreviewStatus.textContent='浏览器未能保存 PNG。请关闭其他页面后重试，或用桌面浏览器导出。';
+  }finally{
+   if(current())reportPreviewSave.disabled=false;
+  }
+ };
+ return {openReportPreview,prepareReportPreview};
+}

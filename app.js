@@ -2,7 +2,7 @@ import {annualLegend,cityKey,drawAnnualImage,drawAnnualMap,drawShanghaiMap,layou
 import {basemaps,darkBasemap} from './lib/basemaps.js';
 import {periodCounts,addMatches,barHeights,timelineCountLayout,monthlyColumns,frequencyBuckets,dateBucket,dateBucketLabel,dateConditionGroups,dateBucketGroups,heatmapMonths} from './lib/timeline.js';
 import {palettes,nightPalettes,resolveTheme,coordinateLabel,highlightLabelColor} from './lib/appearance.js';
-import {criterion,toggleCriterion,createEventMatcher,matchesCriterionText,matchesCriterionDate,searchableEventNote,searchCriterion,criterionDisplay,eventParts,eventCriteria,rankSections,toggleRankHidden} from './lib/filters.js';
+import {criterion,toggleCriterion,createEventMatcher,matchesCriterionText,matchesCriterionDate,searchableEventNote,searchCriterion,criterionDisplay,eventParts,eventCriteria,rankSections,toggleRankHidden,setFuzzyMatcher} from './lib/filters.js';
 import {placeTypes,placeIndex,regionFromAddress,splitLabels} from './lib/place-categories.js';
 import {parseCalendarData,calendarEventYears,expand,details,escape as E,validCoord,setPlaceResolver} from './lib/core.js';
 import {applyRules,normalizePlace,isPlaceExcluded} from './lib/organize.js';
@@ -10,6 +10,32 @@ import {gcjToWgs,shortRegionName,geometryPolygons,containsPoint} from './lib/geo
 import {eventListDays,isTrip,occurrenceCounts,occurrenceDays,tripDates,tripDateRange,tripDetails,tripPlace,tripSelectLabel,tripShareFilename} from './lib/travel.js';
 import {compact as normalize,search as searchName} from './lib/place-name.js';
 import {activityIcon, classifyActivity} from './lib/activity.js';
+import {createRangePicker} from './ui/range-picker.js';
+import {createToast} from './ui/toast.js';
+import {emptyState} from './ui/empty.js';
+import {countUpAll} from './ui/count-up.js';
+import {createReportPreview} from './ui/report-preview.js';
+import {store,reviewMapOptions,placeLayerOptions,shanghaiLayerOptions,collapsedSections,rankHidden} from './ui/state.js';
+import {createCommandPalette} from './ui/command-palette.js';
+import {createEventDetail} from './ui/event-detail.js';
+import {createThemeOptions} from './ui/theme-options.js';
+import {createShortcuts} from './ui/shortcuts.js';
+import {createRankDrawer} from './ui/rank.js';
+import {feature as topoFeature} from './vendor/topojson-client.mjs';
+import {ensureFuzzy,isReady,matchText} from './ui/fuzzy.js';
+import {createAnnualData} from './ui/annual-data.js';
+import {tripColors,tripDayLabel,tripTabLabel,tripDayColor,tripDayBadge,tripDayKey} from './ui/trip-format.js';
+import {createTrips} from './ui/trips.js';
+import {createEventRows} from './ui/event-rows.js';
+import {createEventsView} from './ui/events.js';
+import {createTimeStats} from './ui/time-stats.js';
+import {createFocusChart} from './ui/focus-chart.js';
+import {countryNames,countryNamesByEnglish} from './lib/country-names.js';
+import {createOverviewChart} from './ui/overview-chart.js';
+import {createDayHeatmap} from './ui/day-heatmap.js';
+import {createMapIcons} from './ui/map-icons.js';
+import {createLayerMenuFactory} from './ui/map-layer-menu.js';
+import {createMapPlace} from './ui/map-place.js';
 const sourceTimeIds = {calendar:'cal-version', places:'place-version', blacklist:'blacklist-version'};
 const mobileSource=document.documentElement?.dataset?.mobileSource;
 if(globalThis.matchMedia?.('(pointer: coarse)').matches||globalThis.navigator?.maxTouchPoints>0){
@@ -30,26 +56,24 @@ const importTypes={
  places:{accept:'.csv,text/csv',route:'places'},
  blacklist:{accept:'.json,application/json',route:'config'},
 };
-const reviewMapOptions={focusVisitedCities:false,includeSouthChinaSea:true,includeChongming:true,innerRing:false,aggregateShanghai:false};
-const placeLayerOptions={heatmap:false,aggregate:true};
-const shanghaiLayerOptions={boundaries:true,roads:true,metro:false,landmarks:false,aggregate:false};
 try{
- const saved=JSON.parse(localStorage.getItem('atlas-review-map-options'));
+ const saved=JSON.parse(store.get('atlas-review-map-options'));
  for(const key of Object.keys(reviewMapOptions)){
   if(typeof saved?.[key]==='boolean')reviewMapOptions[key]=saved[key];
  }
 }catch{}
 try{
- const saved=JSON.parse(localStorage.getItem('atlas-shanghai-layers'));
+ const saved=JSON.parse(store.get('atlas-shanghai-layers'));
  for(const key of Object.keys(shanghaiLayerOptions)){
   if(typeof saved?.[key]==='boolean')shanghaiLayerOptions[key]=saved[key];
  }
 }catch{}
 const managementPageSize=20;
-const $=id=>document.getElementById(id);let currentTheme=resolveTheme(localStorage.getItem('atlas-theme'));const nightQuery=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: dark)'):null;let nightPref=(()=>{const saved=localStorage.getItem('atlas-night-pref');if(saved==='auto'||saved==='day'||saved==='night')return saved;const legacy=localStorage.getItem('atlas-night');return legacy==='1'?'night':legacy==='0'?'day':'auto';})();let nightMode=nightPref==='auto'?(nightQuery?nightQuery.matches:false):nightPref==='night';const colors=()=> (nightMode?nightPalettes:palettes)[currentTheme];const collapsedSections={map:true,timeline:true,eventlist:false};let activeCriteria=[];let searchOpen=false;let rankHidden={places:[],partners:[],groups:[],activities:[],areas:[]};try{const saved=JSON.parse(localStorage.getItem('atlas-rank-hidden-v1'));for(const k of Object.keys(rankHidden))if(Array.isArray(saved?.[k]))rankHidden[k]=saved[k].filter(n=>typeof n==='string');}catch{}let source=[],filtered=[],world,china,cities=[],tab='activities',limit=50,points=[];
+const $=id=>document.getElementById(id);let currentTheme=resolveTheme(store.get('atlas-theme'));const nightQuery=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: dark)'):null;let nightPref=(()=>{const saved=store.get('atlas-night-pref');if(saved==='auto'||saved==='day'||saved==='night')return saved;const legacy=store.get('atlas-night');return legacy==='1'?'night':legacy==='0'?'day':'auto';})();let nightMode=nightPref==='auto'?(nightQuery?nightQuery.matches:false):nightPref==='night';const colors=()=> (nightMode?nightPalettes:palettes)[currentTheme];let activeCriteria=[];let searchOpen=false;try{const saved=JSON.parse(store.get('atlas-rank-hidden-v1'));for(const k of Object.keys(rankHidden))if(Array.isArray(saved?.[k]))rankHidden[k]=saved[k].filter(n=>typeof n==='string');}catch{}let source=[],filtered=[],world,china,cities=[],tab='activities',limit=50,points=[];
+const toast=createToast({$});
 const countOptionIds=['merge-same-day','split-trip-days','recurring'];
 try{
- const saved=JSON.parse(localStorage.getItem('atlas-count-options'));
+ const saved=JSON.parse(store.get('atlas-count-options'));
  for(const id of countOptionIds)if(typeof saved?.[id]==='boolean')$(id).checked=saved[id];
 }catch{}
 let countedRows,filteredView,panelRefreshTimer,eventRows=[];
@@ -58,7 +82,9 @@ const cityBoundaryParts=new Map();
 let allCityBorders=false,cityIndexRequest,cityBoundaries=null,cityBoundaryRequest,boundaryLayer=null,overviewLayers=[],regionLabels=[],overviewLevel='',timelineKey='',timelineEvents=[];
 let highlightCityProvinces=false;
 // Leaflet 1.7 can restore an animated zoom's old target after setView resets the map.
-const map=L.map('map',{preferCanvas:true,zoomAnimation:false}).setView([32,108],4);let tiles=null;let csvVersion='',editingVersion='',placeLimit=managementPageSize,activePanel='data',settingsOpen=false;let markerLayer=null,heatLayer=null,placeToggles=null,reference={places:[]},rules={},configVersion='',blacklistBusy=false,blacklistEditing=-1,blacklistEditVersion='',baseCoords=new Map(),yearMin=2000,yearMax=2026,pickMode=false;
+// Leaflet 1.9 prepends a flag glyph to its attribution prefix; keep only the credit text.
+if(globalThis.L?.Control?.Attribution?.prototype?.options)globalThis.L.Control.Attribution.prototype.options.prefix='<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>';
+const map=L.map('map',{preferCanvas:true,zoomAnimation:false}).setView([32,108],4);let tiles=null;let csvVersion='',editingVersion='',placeLimit=managementPageSize,activePanel='data',settingsOpen=false;let placeToggles=null,reference={places:[]},rules={},configVersion='',blacklistBusy=false,blacklistEditing=-1,blacklistEditVersion='',baseCoords=new Map(),yearMin=2000,yearMax=2026,pickMode=false;
 const observesMapSize=typeof ResizeObserver==='function';
 if(observesMapSize)new ResizeObserver(([{contentRect}])=>{
  if(contentRect.width&&contentRect.height)map.invalidateSize({animate:false});
@@ -71,14 +97,19 @@ map.createPane(shanghaiClusterPane);
 const basemapOptions=Object.entries(basemaps).map(([key,{label}])=>'<option value="'+key+'">'+E(label)+'</option>').join('');
 const placeBasemaps={...basemaps,mella:darkBasemap};
 $('provider').innerHTML=basemapOptions+'<option value="mella">'+E(darkBasemap.label)+'</option>';
-const savedProvider=localStorage.getItem('atlas-provider-v2');
+const savedProvider=store.get('atlas-provider-v2');
 let dayPlaceProvider=Object.hasOwn(placeBasemaps,savedProvider)?savedProvider:'qh360';
 let nightPlaceProvider='mella';
 $('provider').value=nightMode?nightPlaceProvider:dayPlaceProvider;
 const aliases={'China':'中国','Japan':'日本','South Korea':'韩国','United Kingdom':'英国','United States of America':'美国','France':'法国','Germany':'德国','Italy':'意大利','Spain':'西班牙','Thailand':'泰国','Singapore':'新加坡','Malaysia':'马来西亚','Australia':'澳大利亚','Canada':'加拿大','Indonesia':'印度尼西亚','Vietnam':'越南','New Zealand':'新西兰','Switzerland':'瑞士','Netherlands':'荷兰','Portugal':'葡萄牙','Russia':'俄罗斯','India':'印度','United Arab Emirates':'阿联酋','Philippines':'菲律宾','Cambodia':'柬埔寨','Nepal':'尼泊尔'};
+// Deterministic country canonicalisation. Intl.DisplayNames differs by browser/OS
+// (e.g. CN => "中国" on Chrome but "中国大陆" on iOS), which broke country polygon
+// matching between desktop and mobile. Keep a stable mapping instead.
+const COUNTRY_CANON={'中国大陆':'中国','中国内地':'中国','香港':'中国香港','中国香港':'中国香港','澳门':'中国澳门','中国澳门':'中国澳门','台湾':'中国台湾','中国台湾':'中国台湾','Hong Kong':'中国香港','Macau':'中国澳门','Macao':'中国澳门','Taiwan':'中国台湾'};
+const canonCountry=name=>{const s=String(name??'').trim();return COUNTRY_CANON[s]||s;};
 let gaz=[];
-function setupGaz(){gaz=[];for(const f of world?.features||[]){const p=f.properties;const name=p.name||p.ADMIN||p.NAME;const coords=geometryPolygons(f.geometry).flat(2);let xs=coords.map(p=>p[0]),ys=coords.map(p=>p[1]);gaz.push({terms:[name,aliases[name]].filter(Boolean),country:aliases[name]||name,lat:(Math.min(...ys)+Math.max(...ys))/2,lon:(Math.min(...xs)+Math.max(...xs))/2,precision:'country'});}for(const f of china?.features||[]){const p=f.properties;gaz.push({terms:[p.name,p.name.replace(/省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区/g,'')],country:'中国',province:p.name,city:['北京市','上海市','天津市','重庆市','香港特别行政区','澳门特别行政区'].includes(p.name)?p.name:'',lat:p.center?.[1],lon:p.center?.[0],precision:'province'});}for(const p of cities){gaz.push({terms:[p.name,p.name.replace(/市$/,'')],country:'中国',province:p.province,city:p.name,lat:p.center[1],lon:p.center[0],precision:'city'});}gaz=gaz.filter(p=>validCoord(p));}
-const savedDatum=localStorage.getItem('atlas-datum-v2');
+function setupGaz(){gaz=[];for(const f of world?.features||[]){const p=f.properties;const name=p.name||p.ADMIN||p.NAME;const coords=geometryPolygons(f.geometry).flat(2);let xs=coords.map(p=>p[0]),ys=coords.map(p=>p[1]);gaz.push({terms:[name,aliases[name]].filter(Boolean),country:zhCountry(p),lat:(Math.min(...ys)+Math.max(...ys))/2,lon:(Math.min(...xs)+Math.max(...xs))/2,precision:'country'});}for(const f of china?.features||[]){const p=f.properties;gaz.push({terms:[p.name,p.name.replace(/省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区/g,'')],country:'中国',province:p.name,city:['北京市','上海市','天津市','重庆市','香港特别行政区','澳门特别行政区'].includes(p.name)?p.name:'',lat:p.center?.[1],lon:p.center?.[0],precision:'province'});}for(const p of cities){gaz.push({terms:[p.name,p.name.replace(/市$/,'')],country:'中国',province:p.province,city:p.name,lat:p.center[1],lon:p.center[0],precision:'city'});}gaz=gaz.filter(p=>validCoord(p));}
+const savedDatum=store.get('atlas-datum-v2');
 const defaultPlaceDatum=['wgs84','gcj02','bd09'].includes(savedDatum)?savedDatum:'gcj02';
 function locate(name){const m=name.match(/(?:geo:)?(-?\d{1,2}\.\d{3,})\s*[,，;]\s*(-?\d{1,3}\.\d{3,})/i);if(m&&validCoord({lat:m[1],lon:m[2]}))return {...inferRegion(+m[1],+m[2]),lat:+m[1],lon:+m[2],precision:'exact'};const key=normalizePlace(name);const base=baseCoords.get(key);if(base){if(!validCoord(base)){const approx=lookup([base.city,base.province,base.country].filter(Boolean).join(' '))||lookup(name);return approx?{...approx,...Object.fromEntries(['country','province','city'].filter(k=>base[k]).map(k=>[k,base[k]]))}:null;}let p={lat:Number(base.lat),lon:Number(base.lon),precision:'exact'};[p.lat,p.lon]=toWgs(p.lat,p.lon,base.datum||defaultPlaceDatum);const inferred=base.country&&base.province&&base.city?{}:inferRegion(p.lat,p.lon);return {...inferred,...Object.fromEntries(['country','province','city'].filter(k=>base[k]).map(k=>[k,base[k]])),...p};}return lookup(name);}
 function lookup(name){const s=normalize(name);let hits=gaz.filter(p=>p.terms.some(t=>{if(!t||t.length<2)return false;const term=normalize(t);if(s===term)return true;const official=/省$|市$|区$|县$|自治区$|特别行政区$/.test(t);return official&&s.startsWith(term);}));hits.sort((a,b)=>({city:3,province:2,country:1}[b.precision]-{city:3,province:2,country:1}[a.precision]));if(!hits.length)return null;const best=hits[0],peers=hits.filter(x=>x.precision===best.precision);if(peers.length>1){const qualified=peers.filter(x=>x.province&&s.includes(normalize(x.province.replace(/省|市/g,''))));if(qualified.length!==1)return null;return qualified[0];}return best;}
@@ -171,7 +202,9 @@ function refresh({timeline=true,deferPanels=false}={}){
  filteredView={events:result.events,scoped:dates.length?scoped:null,matched:others.length||dayFilter?filtered:null,from,to,matchedDays};
  eventRows.sort((a,b)=>b.day-a.day||Number(b.allDay)-Number(a.allDay)||b.start-a.start);
  limit=50;
- $('status').textContent=result.errors||result.capped?'部分重复事件无法完整展开，请缩小时间范围。':'';
+ const statusMessage=result.errors||result.capped?'部分重复事件无法完整展开，请缩小时间范围。':'';
+ if(statusMessage)toast.show(statusMessage,{tone:'error'});
+ $('status').textContent='';
  const currentIds=new Set(activeCriteria.map(c=>c.id));
  const addedIds=new Set([...currentIds].filter(id=>!previousFilterIds.has(id)));
  previousFilterIds=currentIds;
@@ -201,193 +234,15 @@ function currentCountedRows(){
   ?[...occurrenceDays(filtered,filteredView.from,filteredView.to,$('split-trip-days').checked,true,filteredView.matchedDays)]:[];
  return countedRows;
 }
-const rangeDialog=$('timeline-range-dialog');
-const rangeFields=[$('from'),$('to')];
-const rangeDays=$('range-days');
-const rangeYears=$('range-years'),rangeMonthLabel=$('range-month-label');
-const rangePrev=$('range-month-prev'),rangeNext=$('range-month-next');
-const rangeYearPageSize=12;
-let rangeMonth='',rangeAnchor='',rangeYearPage=0;
-let rangeYearSource,rangeYearBounds,rangeAnimation;
-function setRangeCalendarLevel(choosingYear){
- rangeYears.hidden=!choosingYear;
- rangeDays.hidden=$('range-weekdays').hidden=choosingYear;
- rangeMonthLabel.setAttribute('aria-expanded',String(choosingYear));
- for(const [button,direction] of [[rangePrev,'上'],[rangeNext,'下']]){
-  button.setAttribute('aria-label',choosingYear?direction+'一组年份':direction+'个月');
- }
-}
-function paintRangeDays(candidate=''){
- const [start,end]=rangeFields.map(field=>field.value);
- const [first,last]=rangeAnchor?[rangeAnchor,candidate||rangeAnchor].sort():[start,end];
- const valid=Boolean(first&&last&&first<=last);
- for(const button of rangeDays.querySelectorAll('[data-range-day]')){
-  const date=button.dataset.rangeDay;
-  button.toggleAttribute('data-in-range',valid&&date>=first&&date<=last);
-  button.toggleAttribute('data-start',valid&&date===first);
-  button.toggleAttribute('data-end',valid&&date===last);
-  button.setAttribute('aria-pressed',String(Boolean(start&&end&&date>=start&&date<=end)));
- }
-}
-function renderRangeMonth(date,focus=false){
- const year=Number(date.slice(0,4)),[firstYear,lastYear]=rangeYearBounds;
- const visibleYear=Math.min(lastYear,Math.max(firstYear,year));
- if(visibleYear!==year)date=String(visibleYear).padStart(4,'0')+date.slice(4,7)+'-01';
- rangeMonth=date.slice(0,7);
- setRangeCalendarLevel(false);
- const month=Number(rangeMonth.slice(5));
- const first=new Date(rangeMonth+'-01T00:00:00Z');
- const next=new Date(first);
- next.setUTCMonth(next.getUTCMonth()+1);
- const length=(next-first)/86400000;
- const label=visibleYear+'年'+month+'月';
- rangeMonthLabel.textContent=label;
- rangeMonthLabel.setAttribute('aria-label',label+'，选择年份');
- rangePrev.disabled=visibleYear===firstYear&&month===1;
- rangeNext.disabled=visibleYear===lastYear&&month===12;
- const inset=(first.getUTCDay()+6)%7;
- rangeDays.innerHTML='<span aria-hidden="true"></span>'.repeat(inset)
-  +Array.from({length},(_,index)=>{
-   const day=index+1,key=rangeMonth+'-'+String(day).padStart(2,'0');
-   return '<button type="button" data-range-day="'+key+'" tabindex="'+(key===date?'0':'-1')
-    +'" aria-label="'+visibleYear+'年'+month+'月'+day+'日">'+day+'</button>';
-  }).join('');
- paintRangeDays(focus?date:'');
- if(focus)rangeDays.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
-}
-function renderRangeYears(page){
- rangeYearPage=page;
- setRangeCalendarLevel(true);
- const [firstYear,lastYear]=rangeYearBounds;
- const first=firstYear+page*rangeYearPageSize,last=Math.min(lastYear,first+rangeYearPageSize-1);
- const current=Number(rangeMonth.slice(0,4));
- const label=first===last?first+'年':first+'–'+last+'年';
- rangeMonthLabel.textContent=label;
- rangeMonthLabel.setAttribute('aria-label',label+'，返回月历');
- rangePrev.disabled=first===firstYear;
- rangeNext.disabled=last===lastYear;
- rangeYears.innerHTML=Array.from({length:last-first+1},(_,index)=>{
-  const year=first+index;
-  return '<button type="button" data-range-year="'+year+'" aria-pressed="'+(year===current)+'">'+year+'年</button>';
- }).join('');
-}
-rangeMonthLabel.onclick=()=>{
- if(!rangeYears.hidden){
-  renderRangeMonth(rangeMonth+'-01');
-  rangeAnimation=slideView(rangeDays,-8,rangeAnimation);
-  return;
- }
- const current=Number(rangeMonth.slice(0,4));
- renderRangeYears(Math.floor((current-rangeYearBounds[0])/rangeYearPageSize));
- rangeAnimation=slideView(rangeYears,8,rangeAnimation);
- rangeYears.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
-};
-rangeYears.onclick=event=>{
- const year=event.target.closest('[data-range-year]')?.dataset.rangeYear;
- if(!year)return;
- renderRangeMonth(year.padStart(4,'0')+rangeMonth.slice(4)+'-01',true);
- rangeAnimation=slideView(rangeDays,-8,rangeAnimation);
-};
-function resetRangeDraft(){
- rangeAnchor='';
- $('range-draft-status').hidden=true;
-}
-function stepRangeMonth(offset){
- if(!rangeYears.hidden){
-  renderRangeYears(rangeYearPage+offset);
-  rangeAnimation=slideView(rangeYears,offset*8,rangeAnimation);
-  return;
- }
- const month=new Date(rangeMonth+'-01T00:00:00Z');
- month.setUTCMonth(month.getUTCMonth()+offset);
- renderRangeMonth(month.toISOString().slice(0,10));
- rangeAnimation=slideView(rangeDays,offset*8,rangeAnimation);
-}
-function rangeDayFromEvent(event){
- return event.target.closest('[data-range-day]')?.dataset.rangeDay;
-}
-rangePrev.onclick=()=>stepRangeMonth(-1);
-rangeNext.onclick=()=>stepRangeMonth(1);
-rangeDays.onclick=event=>{
- const day=rangeDayFromEvent(event);
- if(!day)return;
- if(rangeAnchor){
-  fillRangeFields([rangeAnchor,day].sort(),day);
-  rangeDays.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
- }else{
-  rangeAnchor=day;
-  const status=$('range-draft-status');
-  status.textContent='已选 '+day.replaceAll('-','/')+'，请选择另一端日期。';
-  status.hidden=false;
-  paintRangeDays();
- }
-};
-rangeDays.onpointerover=event=>{
- if(rangeAnchor&&event.pointerType==='mouse')paintRangeDays(rangeDayFromEvent(event));
-};
-rangeDays.onpointerleave=()=>{if(rangeAnchor)paintRangeDays();};
-rangeDays.addEventListener('focusin',event=>{
- const day=rangeDayFromEvent(event);
- if(!day)return;
- const previous=rangeDays.querySelector('[tabindex="0"]');
- if(previous&&previous!==event.target)previous.tabIndex=-1;
- event.target.tabIndex=0;
- if(rangeAnchor)paintRangeDays(day);
+const rangePicker=createRangePicker({
+ $,
+ getSource:()=>source,
+ getSelectedRange:()=>selectedRange,
+ calendarEventYears,
+ applyRange:setTimeRange,
+ slideView,
 });
-rangeDays.onkeydown=event=>{
- const day=rangeDayFromEvent(event),offset={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[event.key];
- if(!day||!offset||event.altKey||event.ctrlKey||event.metaKey)return;
- event.preventDefault();
- const next=new Date(day+'T00:00:00Z');
- next.setUTCDate(next.getUTCDate()+offset);
- if(next.getUTCFullYear()<rangeYearBounds[0]||next.getUTCFullYear()>rangeYearBounds[1])return;
- const key=next.toISOString().slice(0,10);
- if(key.slice(0,7)!==rangeMonth)renderRangeMonth(key,true);
- else rangeDays.querySelector('[data-range-day="'+key+'"]')?.focus({preventScroll:true});
-};
-function showRangeError(invalid){
- const error=$('timeline-range-error');
- error.hidden=!invalid;
- error.textContent=invalid?'起始日期须早于或等于终止日期。':'';
- for(const field of rangeFields)field.setAttribute('aria-invalid',String(invalid));
-}
-function fillRangeFields(range,visibleDate=range[1]){
- [rangeFields[0].value,rangeFields[1].value]=range;
- resetRangeDraft();
- showRangeError(false);
- renderRangeMonth(visibleDate);
-}
-$('timeline-range').onclick=()=>{
- if(!selectedRange.length)return;
- if(rangeYearSource!==source){
-  rangeYearBounds=calendarEventYears(source);
-  rangeYearSource=source;
- }
- fillRangeFields(selectedRange);
- rangeDialog.showModal();
- $('timeline-range-cancel').focus?.({preventScroll:true});
-};
-$('timeline-range-cancel').onclick=()=>rangeDialog.close();
-for(const field of rangeFields)field.oninput=()=>{
- resetRangeDraft();
- showRangeError(false);
- if(/^\d{4}-\d{2}-\d{2}$/.test(field.value))renderRangeMonth(field.value);
- else paintRangeDays();
-};
-$('timeline-range-form').onsubmit=event=>{
- event.preventDefault();
- if(rangeAnchor){
-  (rangeYears.hidden?rangeDays.querySelector('[tabindex="0"]'):rangeMonthLabel)?.focus({preventScroll:true});
-  return;
- }
- const [start,end]=rangeFields.map(field=>field.value);
- if(!start||!end||new Date(start)>new Date(end)){
-  showRangeError(true);
-  return;
- }
- rangeDialog.close();
- setTimeRange(start,end);
-};
+const {fillRangeFields}=rangePicker;
 
 function activityStats(events,rows,places=new Set(rows.flatMap(row=>row.places))){
  return [
@@ -423,139 +278,24 @@ function renderDateConditions(criteria,addedIds){
  return added;
 }
 const timeStats=$('timeline-stats');
-function renderTimeStats(events,scoped,matched,from,to){
- const split=$('split-trip-days').checked;
- const summaries=new Map();
- const summarize=records=>{
-  if(!summaries.has(records)){
-   const days=occurrenceDays(records,from,to,split,false,records===matched?filteredView.matchedDays:null);
-   summaries.set(records,activityStats(records,[...days]));
-  }
-  return summaries.get(records);
- };
- const totals=summarize(events),dates=scoped?summarize(scoped):null,matches=matched?summarize(matched):null;
- const stats=timeStats;
- const focusedStat=document.activeElement?.dataset.statIndex;
- if(hintOwner&&stats.contains?.(hintOwner))hideFloatingHint();
- const weights=[];
- const separator='<span aria-hidden="true"> / </span>';
- stats.innerHTML=totals.map(([label,total],i)=>{
-  const hit=matches?.[i][1],dated=dates?.[i][1];
-  const count=(matches?'<strong class="timeline-stat-hit">'+hit+'</strong>'+separator:'')
-   +(dates?(matches?'<span class="timeline-stat-extra">':'')+'<span class="timeline-stat-dates">'+dated+'</span>'+separator+(matches?'</span>':''):'')+total;
-  const digits=[total,hit,dated].filter(n=>n!==undefined).map(String).join('/').length;
-  weights.push('minmax(0,'+Math.max(5,digits)+'fr)');
-  const icon=['event','calendar-day','place','person'][i];
-  return '<div class="timeline-stat-cell"><dt aria-label="'+label+'">'+entityIcon(icon)+'<span>'+label+'：</span></dt><dd>'
-   +'<button type="button" class="timeline-stat-button" data-stat-index="'+i+'" data-total="'+total+'" '
-   +timelineHintAttributes(label,total,hit??null,dated??null)+'>'
-   +'<span class="timeline-stat-number" aria-hidden="true">'+count+'</span></button></dd></div>';
- }).join('');
- stats.style.setProperty('--timeline-stat-columns',weights.join(' '));
- fitTimeStatValues();
- if(focusedStat!==undefined)stats.querySelector('[data-stat-index="'+focusedStat+'"]')?.focus({preventScroll:true});
-}
-let focusUnit='month';
+const timeStatsUi=createTimeStats({
+ $,entityIcon:(...args)=>entityIcon(...args),occurrenceDays,activityStats,timelineHintAttributes,hideFloatingHint,
+ getHintOwner:()=>hintOwner,getFilteredView:()=>filteredView,
+});
+const renderTimeStats=(events,scoped,matched,from,to)=>timeStatsUi.renderTimeStats(events,scoped,matched,from,to);
+const fitTimeStatValues=()=>timeStatsUi.fitTimeStatValues();
 const frequencyBars=$('day-frequency-bars');
-const frequencyButtons=document.querySelectorAll('[data-frequency]');
-const dateCriterion=(unit,value)=>criterion('time',String(value),{scope:unit,label:dateBucketLabel(value,unit)});
-function renderFocusChart(){
- if(collapsedSections.timeline||!filteredView)return;
- const {events,scoped,matched,from,to}=filteredView;
- const rows=frequencyBuckets(events,scoped,matched,focusUnit,from,to);
- const bars=frequencyBars;
- if(hintOwner&&bars.contains?.(hintOwner))hideFloatingHint();
- const peak=Math.max(1,...rows.map(row=>row.total));
- const current=dateCriterion(focusUnit,dateBucket(new Date(),focusUnit));
- $('timeline-current').title='选择'+current.label;
- bars.innerHTML=rows.map(row=>{
-  const {value,label,title,total,scoped,matched:hit}=row;
-  const active=activeCriteria.some(c=>c.id===dateCriterion(focusUnit,value).id);
-  const counts=timelineHintAttributes(title,total,matched?hit:null,filteredView.scoped?scoped:null);
-  const shortLabel=focusUnit==='year'?'&#39;'+label.slice(-2):label;
-  return '<button type="button" class="yearbar frequency-bar'+(active?' selected':'')+'" data-frequency-bucket="'+value
-   +'" data-total="'+total+'" data-scoped="'+scoped+'" data-matched="'+hit+'" aria-pressed="'+active+'" '+counts+'>'
-   +timelineBar({total,inRange:total,scoped:filteredView.scoped?scoped:null,matched:matched?hit:null,peak,label,shortLabel})+'</button>';
- }).join('');
- for(const bar of bars.querySelectorAll('[data-frequency-bucket]'))bar.onclick=()=>{
-  const value=Number(bar.dataset.frequencyBucket);
-  applyCriterion(dateCriterion(focusUnit,value));
-  bars.querySelector('[data-frequency-bucket="'+value+'"]')?.focus({preventScroll:true});
- };
- renderDateGroups(rows.length);
- fitFrequencyChart();
-}
+const focusChart=createFocusChart({
+ $,getFilteredView:()=>filteredView,getActiveCriteria:()=>activeCriteria,setActiveCriteria:value=>{activeCriteria=value;},
+ applyCriterion,refresh,timelineBar,timelineHintAttributes,hideFloatingHint,getHintOwner:()=>hintOwner,setupSlidingTabs,getSelectedRange:()=>selectedRange,
+});
+const renderFocusChart=()=>focusChart.renderFocusChart();
+const fitFrequencyChart=()=>focusChart.fitFrequencyChart();
+const dateCriterion=focusChart.dateCriterion;
+const getFocusUnit=()=>focusChart.getFocusUnit();
 function toggleTimelineButton(button,active){
  button.classList.toggle('active',active);
  button.setAttribute('aria-pressed',String(active));
-}
-setupSlidingTabs(frequencyButtons,button=>{
- focusUnit=button.dataset.frequency;
- renderFocusChart();
- return frequencyBars;
-});
-$('timeline-current').onclick=()=>{
- if(!selectedRange.length)return;
- activeCriteria=activeCriteria.filter(c=>c.kind!=='time'||c.scope!==focusUnit);
- activeCriteria.push(dateCriterion(focusUnit,dateBucket(new Date(),focusUnit)));
- refresh();
-};
-function clearDateConditions(){
- activeCriteria=activeCriteria.filter(c=>c.kind!=='time');
- refresh();
-}
-$('timeline-clear-dates').onclick=clearDateConditions;
-function renderDateGroups(slots){
- const bar=$('focus-date-groups'),unit=focusUnit;
- const groups=dateBucketGroups(unit);
- bar.hidden=!groups.length;
- if(bar.hidden)return;
- bar.style.setProperty('--frequency-slots',slots);
- const selected=new Set(activeCriteria.filter(c=>c.kind==='time'&&c.scope===unit).map(c=>Number(c.value)));
- const parts=groups.flatMap(group=>group.ranges.map(([start,end])=>({group,start,end}))).sort((a,b)=>a.start-b.start);
- const offset=unit==='hour'||unit==='weekday'?1:0;
- bar.innerHTML=parts.map(({group,start,end})=>{
-  const active=group.values.every(value=>selected.has(value));
-  const edge=hour=>String(hour).padStart(2,'0')+':00';
-  const [first,last]=group.ranges;
-  const label=group.label+(unit==='hour'?' '+edge((last||first)[0])+'–'+edge(first[1]):'');
-  return '<button type="button" style="grid-column:'+(start+offset)+' / '+(end+offset)+'" data-date-part="'+start
-   +'" title="'+label+'" aria-label="'+label+'" aria-pressed="'+active+'">'+group.label+'</button>';
- }).join('');
- for(const button of bar.querySelectorAll('[data-date-part]'))button.onclick=()=>{
-  const part=parts.find(item=>item.start===Number(button.dataset.datePart));
-  const criteria=part.group.values.map(value=>dateCriterion(unit,value));
-  const ids=new Set(criteria.map(c=>c.id));
-  const remove=part.group.values.every(value=>selected.has(value));
-  activeCriteria=activeCriteria.filter(c=>!ids.has(c.id));
-  if(!remove)activeCriteria.push(...criteria);
-  refresh();
-  bar.querySelector('[data-date-part="'+part.start+'"]')?.focus({preventScroll:true});
- };
-}
-function fitFrequencyChart(){
- const {clientWidth:width,childElementCount:count}=frequencyBars;
- if(!width||!count)return;
- const compact=(width-4*(count-1))/count<29;
- frequencyBars.classList.toggle('compact-years',compact);
- const gap=compact?1:4;
- frequencyBars.style.setProperty('--count-column',String(Math.max(1,(width-gap*(count-1))/count)));
-}
-function fitTimeStatValues(){
- const stats=timeStats;
- if(!stats.clientWidth)return;
- const values=[...stats.querySelectorAll('.timeline-stat-number')];
- const extras=values.map(value=>value.querySelector('.timeline-stat-extra'));
- for(const value of values)value.style.fontSize='';
- for(const extra of extras)if(extra)extra.hidden=false;
- const available=values.map(value=>value.parentElement.clientWidth);
- const fullWidths=values.map(value=>value.getBoundingClientRect().width);
- for(const [i,extra] of extras.entries())if(extra)extra.hidden=fullWidths[i]>available[i];
- const sizes=values.map(value=>{
-  const width=value.getBoundingClientRect().width,available=value.parentElement.clientWidth;
-  return width>available?Math.floor(parseFloat(getComputedStyle(value).fontSize)*available/width*10)/10:null;
- });
- for(const [i,size] of sizes.entries())if(size!==null)values[i].style.fontSize=size+'px';
 }
 if(typeof ResizeObserver==='function'){
  new ResizeObserver(fitTimeStatValues).observe($('timeline-stats'));
@@ -588,92 +328,31 @@ function counts(field){
 function applyCriterion(c){activeCriteria=toggleCriterion(activeCriteria,c);refresh();fitPoints();}
 function setEntityFilter(field,name){applyCriterion(criterion(rankKinds[field],name));}
 function setMapFilter(p){const level=mapLevel();const names=['place','shanghai'].includes(level)?[...p.names]:[...new Set(source.flatMap(e=>details(e).places))].filter(n=>{const a=pos(n);return a&&(level==='city'?[a.country,a.province,a.city].join('|')===p.regionKey:a[level]===p.name);});applyCriterion(names.length===1?criterion('place',names[0]):criterion('placeGroup',p.name,{values:names}));}
-function renderRank(){
- $('rank-place-options').hidden=tab!=='places';
- $('rank-companion-options').hidden=tab!=='partners';
- const field=tab==='places'&&$('rank-by-area').checked?'areas'
-  :tab==='partners'&&$('rank-by-group').checked?'groups':tab;
- const kind=rankKinds[field],all=counts(field),sections=rankSections(all,rankHidden[field]),max=sections.visible[0]?.[1]||all[0]?.[1]||1;
- const ranking=$('ranking');
- const hiddenIcon='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="m3 3 18 18"/></svg>';
- const row=([name,count],index,hidden)=>{
-  const selected=activeCriteria.some(c=>c.id===criterion(kind,name).id);
-  const action=hidden?'恢复排行':'不参与排名';
-  const icon=field==='activities'?activityIcon(name):null;
-  return '<div class="rankrow'+(hidden?' rank-demoted':index<3?' rank-leading':'')+(selected?' selected':'')+'">'
-   +'<button type="button" class="num"'+(!hidden&&index<3?' data-medal="'+(index+1)+'"':'')+' data-rank-toggle="'+E(name)+'" title="'+action
-   +'" aria-label="'+E(name+'，'+(hidden?'不参与排名，':'第 '+(index+1)+' 名，')+action)
-   +'" aria-pressed="'+hidden+'">'+(hidden?hiddenIcon:index+1)+'</button>'
-   +'<button type="button" class="rank-filter" data-rank-name="'+E(name)+'" aria-pressed="'+selected
-   +'"><span class="rank-label"><span class="rank-name">'+(icon?entityIcon(icon,'rank-activity-icon'):'')+E(name)
-   +'</span><span class="rank-track" aria-hidden="true"><span style="width:'+Math.min(100,100*count/max)+'%"></span></span></span><b>'
-   +count+'</b></button></div>';
- };
- ranking.innerHTML=all.length?sections.visible.map((r,i)=>row(r,i,false)).join('')
-  +(sections.hidden.length?'<div class="rank-divider">不参与排名</div>'+sections.hidden.map((r,i)=>row(r,i,true)).join(''):'')
-  :'<div class="empty">'+(field==='areas'?'此范围内没有已标注商圈的到访。'
-   :field==='activities'?'此范围内没有识别到活动类型。':'此范围内没有记录')+'</div>';
- for(const button of ranking.querySelectorAll('[data-rank-name]')){
-  button.onclick=()=>{
-   setEntityFilter(field,button.dataset.rankName);
-   if((field==='activities'||field==='areas')&&narrowDrawers?.matches)drawer(false);
-  };
- }
- for(const button of ranking.querySelectorAll('[data-rank-toggle]')){
-  button.onclick=()=>{
-   const name=button.dataset.rankToggle,restoreFocus=document.activeElement===button;
-   rankHidden[field]=toggleRankHidden(rankHidden[field],name);
-   try{localStorage.setItem('atlas-rank-hidden-v1',JSON.stringify(rankHidden));}catch{}
-   renderRank();
-   if(restoreFocus)[...ranking.querySelectorAll('[data-rank-toggle]')].find(item=>item.dataset.rankToggle===name)?.focus({preventScroll:true});
-  };
- }
-}
+const rankDrawer=createRankDrawer({
+ $,E,entityIcon:(...args)=>entityIcon(...args),activityIcon,emptyState,countUpAll,store,criterion,counts,rankKinds,rankSections,toggleRankHidden,
+ getTab:()=>tab,
+ getRankHidden:()=>rankHidden,
+ getActiveCriteria:()=>activeCriteria,
+ isNarrow:()=>Boolean(narrowDrawers?.matches),
+ setEntityFilter:(field,name)=>setEntityFilter(field,name),
+ closeDrawer:()=>drawer(false),
+});
+const renderRank=()=>rankDrawer.render();
 $('rank-by-area').onchange=$('rank-by-group').onchange=renderRank;
 const expandedEventPlaces=new Set();
 const eventKey=event=>(event.uid||event.title)+'|'+event.start.toISOString();
 const eventColumns={places:true,people:true};
 const filterHighlights=(kind,value)=>appliedCriteria.some(c=>matchesCriterionText(c,kind,value));
-function eventTitleText(title){
- const {group,name}=eventParts(title);
- const mark=(kind,value,text)=>filterHighlights(kind,value)?'<mark class="filter-highlight">'+E(text)+'</mark>':E(text);
- if(!group)return mark('event',name,title);
- const separator=title.search(/[\]】]/)+1;
- return mark('group',group,title.slice(0,separator))+mark('event',name,title.slice(separator));
-}
 const entityIcon=(kind,extraClass='')=>'<svg class="entity-icon '+extraClass+'" width="16" height="16" aria-hidden="true"><use href="#icon-'+kind+'"/></svg>';
-function filterChip(attribute,label,value,icon=''){
- return '<button type="button" '+attribute+' aria-label="'+E(label)+'">'
-  +(icon?entityIcon(icon):'')+'<strong>'+E(value)+'</strong>'+entityIcon('dialog-close','filter-chip-dismiss')+'</button>';
-}
-function highlightNote(text,values){
- const alternatives=[...new Set(values)].filter(Boolean).sort((a,b)=>b.length-a.length)
-  .map(value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
- if(!alternatives.length)return E(text);
- let html='',start=0;
- for(const match of text.matchAll(new RegExp(alternatives.join('|'),'gi'))){
-  html+=E(text.slice(start,match.index))+'<mark class="filter-highlight">'+E(match[0])+'</mark>';
-  start=match.index+match[0].length;
- }
- return html+E(text.slice(start));
-}
-function eventEntities(names,kind,index,visible,expanded=false,matchedNames=null){
- const isPlace=kind==='place';
- const wrapper='evententities '+(isPlace?'eventplaces':'eventpeople')+(expanded?' is-expanded':'');
- const hidden=visible?'':' hidden';
- if(!names.length)return '<div class="'+wrapper+'"'+hidden+'></div>';
- const links=names.map(name=>{
-  const matched=Boolean(matchedNames&&matchedNames.has(name));
-  return '<button class="entitylink'+(matched||filterHighlights(kind,name)?' filter-highlight':'')+'" data-filter-'+kind+'="'+E(name)+'" aria-pressed="'
-   +activeCriteria.some(c=>c.id===criterion(kind,name).id)+'"'+(matched?' data-place-match="1"':'')+'>'+E(name)+'</button>';
- }).join('');
- const listId=isPlace?' id="eventplaces-'+index+'"':'';
- const icon=entityIcon(kind,'event-entity-icon');
- const more=isPlace&&names.length>1?'<button type="button" class="event-action event-places-more" data-place-toggle="'+index
-  +'" aria-controls="eventplaces-'+index+'" aria-expanded="'+expanded+'" aria-label="'+(expanded?'收起地点':'展开更多地点')
-  +'" title="'+(expanded?'收起地点':'展开更多地点')+'"'+(expanded?'':' hidden')+'>'+(expanded?entityIcon('chevron'):'+1')+'</button>':'';
- return '<div class="'+wrapper+'"'+hidden+'>'+icon+'<div class="event-entity-list"'+listId+'>'+links+'</div>'+more+'</div>';
-}
+const eventRowsUi=createEventRows({
+ E,entityIcon,eventParts,criterion,matchesCriterionDate,
+ filterHighlights,
+ getAppliedCriteria:()=>appliedCriteria,
+});
+const eventTitleText=eventRowsUi.eventTitleText;
+const filterChip=eventRowsUi.filterChip;
+const highlightNote=eventRowsUi.highlightNote;
+const eventEntities=eventRowsUi.eventEntities;
 let eventLayoutFrame=0;
 function scheduleEventLayout(){
  if(eventLayoutFrame||typeof requestAnimationFrame!=='function')return;
@@ -751,195 +430,28 @@ function displayEventNote(note){
  return searchableEventNote(note).replace(/【\s*(?:\d{4}(?:年|[/.\-]))?\d{1,2}(?:月|[/.\-])\d{1,2}日?(?:\s*[（(]?(?:周|星期)[一二三四五六日天][）)]?)?\s*】/g,'')
   .replace(/^[ \t]+$/gm,'').replace(/\n{3,}/g,'\n\n').trim();
 }
-let eventDetailTrigger,eventDetailAnimation;
-function showEventDetails(event,trigger){
- const dialog=$('event-detail-dialog');
- eventDetailTrigger=trigger;
- const origin=trigger?.getBoundingClientRect();
- const activity=eventActivity(event);
- const source=activity?[activity.source,activity.place].filter(Boolean).join(' · '):'';
- const note=displayEventNote(event.note);
- const day=dateInputValue(event.start);
- const endDay=event.end>event.start?dateInputValue(event.end):day;
- const time=event.allDay?day+' · 全天':day+' '+eventClock(event.start)
-  +(event.end>event.start?' 至 '+(endDay===day?'':endDay+' ')+eventClock(event.end):'');
- const rows=[
-  ['时间',time],
-  ['活动类型',activity?activity.label+'（'+source+'）':'未识别'],
-  ['地点',event.places.join('、')],
-  ['商圈', [...new Set(rankValues(event,'businessArea'))].join('、')],
-  ['同伴',event.partners.join('、')],
-  ['备注',note],
- ];
- $('event-detail-title').textContent=event.title;
- const tripButton=$('event-detail-trip');
- tripButton.hidden=!isTrip(event);
- tripButton.onclick=tripButton.hidden?null:()=>{eventDetailTrigger=null;dialog.close();void openTrips(event);};
- $('event-detail-data').innerHTML=rows.filter(([,value])=>value)
-  .map(([label,value])=>'<dt>'+E(label)+'</dt><dd>'+E(value)+'</dd>').join('');
- $('event-detail-filter').onclick=()=>{
-  eventDetailTrigger=null;
-  dialog.close();
-  activeCriteria=eventCriteria(activeCriteria,event.title);
-  refresh();
-  fitPoints();
-  $('search').focus?.({preventScroll:true});
- };
- dialog.showModal();
- eventDetailAnimation?.cancel();
- if(origin&&dialog.animate&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
-  const target=dialog.getBoundingClientRect();
-  const x=origin.left+origin.width/2-target.left-target.width/2;
-  const y=origin.top+origin.height/2-target.top-target.height/2;
-  eventDetailAnimation=dialog.animate([{transform:'translate('+x*.16+'px,'+y*.16+'px) scale(.96)',opacity:.45},
-   {transform:'none',opacity:1}],{duration:175,easing:'ease-out'});
- }
-}
-$('event-detail-close').onclick=()=>$('event-detail-dialog').close();
-$('event-detail-dialog').onclose=()=>{
- if($('event-detail-dialog').open)return;
- eventDetailAnimation?.cancel();
- eventDetailAnimation=null;
- if(eventDetailTrigger?.isConnected)eventDetailTrigger.focus({preventScroll:true});
- eventDetailTrigger=null;
-};
+const eventDetail=createEventDetail({$,E,eventActivity,displayEventNote,dateInputValue,eventClock,isTrip,openTrips:(...args)=>trips.openTrips(...args),eventCriteria,getCriteria:()=>activeCriteria,setCriteria:value=>{activeCriteria=value;},refresh,fitPoints,rankValues});
+const showEventDetails=(event,trigger)=>eventDetail.show(event,trigger);
+
 const eventRowKey=row=>eventKey(row.event)+'|'+row.day.toISOString();
-function dateField(date,unit,value,allDay=false){
- return appliedCriteria.some(c=>c.scope===unit&&matchesCriterionDate(c,date,allDay))
-  ?'<mark class="date-filter-highlight">'+value+'</mark>':value;
-}
-function eventDayHeading(day,selected){
- const date=new Date(day+'T00:00:00');
- const [year,month,number]=day.split('-');
- const label=date.toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'});
- const time=dateField(date,'year',year)+'/'+dateField(date,'month',month)+'/'+dateField(date,'date',number)
-  +'（'+dateField(date,'weekday','日一二三四五六'[date.getDay()])+'）';
- const clear=selected?'<button type="button" class="event-day-clear" data-clear-event-day="'+day+'" aria-label="清除'+label+'筛选">'
-  +entityIcon('dialog-close')+'</button>':'';
- return '<h3 class="event-day'+(selected?' is-filtered':'')+'"><button type="button" class="event-day-select" data-event-day="'+day
-  +'" aria-pressed="'+selected+'" aria-label="'+label+'筛选">'+(selected?entityIcon('filter'):'')+'<time datetime="'+day+'">'
-  +time+'</time></button>'+clear+'</h3>';
-}
-function renderEvents(selectedDays=new Set(appliedCriteria.filter(c=>c.kind==='eventDay').map(c=>c.value))){
- const rows=eventRows,container=$('events');
- $('eventtitle').textContent='事件 · '+filtered.length;
- // 有地点/人物筛选且对应列被收起时，临时展开该列，保证匹配到的名称可见
- const forcePlaces=appliedCriteria.some(c=>['place','placeGroup','placeType','businessArea'].includes(c.kind)||c.kind==='keyword'&&c.scope==='place');
- const forcePeople=appliedCriteria.some(c=>c.kind==='person'||c.kind==='keyword'&&c.scope==='person');
- const showPlaces=eventColumns.places||forcePlaces,showPeople=eventColumns.people||forcePeople;
- container.classList.toggle('hide-places',!showPlaces);
- container.classList.toggle('hide-people',!showPeople);
- let previousDay='';
- container.innerHTML=rows.slice(0,limit).map(({event,start,end,allDay,places},i)=>{
-  const key=eventRowKey(rows[i]);
-  const day=dateInputValue(start);
-  const heading=day===previousDay?'':eventDayHeading(day,selectedDays.has(day));
-  previousDay=day;
-  const startClock=eventClock(start);
-  const hasEnd=!allDay&&end>start;
-  const endClock=hasEnd?eventClock(end):'';
-  const time=allDay?'全天':dateField(start,'hour',startClock,allDay);
-  const timeLabel=allDay?day+' 全天':day+' '+startClock+(hasEnd?' 至 '+endClock:'');
-  const endTime=hasEnd?'<time class="event-time-end" datetime="'+end.toISOString()+'">'+endClock+'</time>':'';
-  const activity=eventActivity(event);
-  const icon=activityIcon(activity?.label);
-  const activitySelected=activity&&activeCriteria.some(c=>c.id===criterion('activity',activity.label).id);
-  const activityMarker=icon?'<button type="button" class="event-activity-marker'+(filterHighlights('activity',activity.label)?' filter-highlight':'')
-   +'" data-filter-activity="'+E(activity.label)+'" title="'+E(activity.label)+'" aria-label="'+E('筛选活动：'+activity.label)
-   +'" aria-pressed="'+activitySelected+'">'+entityIcon(icon,'event-activity-icon')+'</button>':'';
-  // 备注关键词命中：只检查说明性文字（忽略 Partner/Place 行），命中时高亮显示
-  const noteText=displayEventNote(event.note);
-  const noteMatches=noteText?appliedCriteria.filter(c=>c.kind==='keyword'&&matchesCriterionText(c,'note',noteText)):[];
-  let noteHtml='';
-  if(noteMatches.length){
-   const note=highlightNote(noteText,noteMatches.map(c=>c.value));
-   noteHtml='<div class="event-note">'+entityIcon('note','event-entity-icon')+'<span>'+note+'</span></div>';
-  }
-  // 地点命中（含关键字）：先标记，是否展开由布局测量决定，已能完整显示则不展开
-  const matchedPlaces=new Set(places.filter(name=>appliedCriteria.some(c=>
-   (c.kind==='place'||c.kind==='placeGroup')&&matchesCriterionText(c,'place',name)
-   ||c.kind==='placeType'&&placeType(name)===c.value
-   ||c.kind==='businessArea'&&searchName(businessArea(name))===searchName(c.value)
-   ||c.kind==='keyword'&&matchesCriterionText(c,'place',name))));
-  return heading+'<article class="event"><div class="eventrow"><div class="event-time" title="'+E(timeLabel)
-   +'"><time datetime="'+(allDay?day:start.toISOString())+'">'+time+'</time>'+endTime+'</div>'
-   +'<div class="event-details"><div class="eventname">'+activityMarker+'<button type="button" class="eventtitle" data-event-detail="'+i
-   +'" aria-haspopup="dialog" aria-controls="event-detail-dialog">'+eventTitleText(event.title)+'</button></div>'
-   +eventEntities(places,'place',i,showPlaces,expandedEventPlaces.has(key),matchedPlaces)
-   +eventEntities(event.partners,'person',i,showPeople)
-   +noteHtml
-   +'</div></div></article>';
- }).join('')||([...selectedDays].map(day=>eventDayHeading(day,true)).join('')+(appliedCriteria.length
-  ?'<div class="empty">当前筛选无事件 <button type="button" data-reset-event-filters>清除全部筛选</button></div>'
-  :'<div class="empty">这个时段无事件 <button type="button" data-change-event-range>修改时间范围</button></div>'));
- $('more').hidden=rows.length<=limit;
- container.querySelectorAll('[data-place-toggle]').forEach(button=>button.onclick=()=>{
-  const key=eventRowKey(rows[+button.dataset.placeToggle]),expanded=!expandedEventPlaces.has(key);
-  if(expanded)expandedEventPlaces.add(key);
-  else expandedEventPlaces.delete(key);
-  button.closest('.eventplaces').classList.toggle('is-expanded',expanded);
-  button.title=expanded?'收起地点':'展开地点';
-  button.setAttribute('aria-expanded',String(expanded));
-  button.setAttribute('aria-label',expanded?'收起地点':'展开地点');
-  scheduleEventLayout();
- });
- function toggleDay(day){
-  applyCriterion(criterion('eventDay',day));
-  (container.querySelector('[data-event-day="'+day+'"]')||$('unselect')).focus?.({preventScroll:true});
- }
- container.querySelectorAll('[data-event-day]').forEach(button=>button.onclick=()=>toggleDay(button.dataset.eventDay));
- container.querySelectorAll('[data-clear-event-day]').forEach(button=>button.onclick=()=>toggleDay(button.dataset.clearEventDay));
- for(const [kind,field] of [['place','places'],['person','partners']]){
-  const key=kind==='place'?'filterPlace':'filterPerson';
-  container.querySelectorAll('[data-filter-'+kind+']').forEach(el=>el.onclick=()=>setEntityFilter(field,el.dataset[key]));
- }
- container.querySelectorAll('[data-event-detail]').forEach(el=>el.onclick=()=>showEventDetails(rows[+el.dataset.eventDetail].event,el));
- container.querySelectorAll('[data-filter-activity]').forEach(button=>button.onclick=()=>{
-  setEntityFilter('activities',button.dataset.filterActivity);
-  $('search').focus?.({preventScroll:true});
- });
- container.querySelector('[data-reset-event-filters]')?.addEventListener('click',()=>{
-  activeCriteria=[];$('search').value='';refresh();fitPoints();$('unselect').focus?.({preventScroll:true});
- });
- container.querySelector('[data-change-event-range]')?.addEventListener('click',()=>$('timeline-range').click());
- scheduleEventLayout();
- scheduleEventJump();
-}
-function renderFilterChips(addedIds){
- const container=$('activefilters');
- const showsChip=c=>c.kind!=='time'&&c.kind!=='eventDay';
- const eventCriteria=appliedCriteria.filter(c=>c.kind!=='time');
- updateFilterHint('event-filter-indicator',eventCriteria.map(c=>criterionDisplay(c).value));
- const chip=(c,attribute)=>{
-  const {label,icon,value}=criterionDisplay(c);
-  const glyph=c.kind==='activity'?activityIcon(c.value)||icon:icon;
-  const action=attribute==='data-remove-draft'?'清除预览：':'移除'+label+'筛选：';
-  return filterChip(attribute,action+value,glyph?value:label+'：'+value,glyph);
- };
- container.innerHTML=activeCriteria.map((c,i)=>showsChip(c)?chip(c,'data-remove-filter="'+i+'"'):'').join('')
-  +(draftCriterion&&!activeCriteria.some(c=>c.id===draftCriterion.id)?chip(draftCriterion,'data-remove-draft'):'');
- $('filter-summary').hidden=!container.innerHTML&&$('timeline-date-conditions').hidden;
- const added=[];
- for(const button of container.querySelectorAll('[data-remove-filter]')){
-  const index=+button.dataset.removeFilter;
-  if(addedIds.has(activeCriteria[index].id))added.push(button);
-  button.onclick=()=>{
-   activeCriteria.splice(index,1);
-   refresh();
-   fitPoints();
-   (container.querySelector('[data-remove-filter="'+index+'"]')||container.querySelector('button')||$('unselect')).focus?.({preventScroll:true});
-  };
- }
- container.querySelector('[data-remove-draft]')?.addEventListener('click',()=>{$('search').value='';refresh();$('unselect').focus?.({preventScroll:true});});
- return added;
-}
+const dateField=eventRowsUi.dateField;
+const eventDayHeading=eventRowsUi.eventDayHeading;
+const eventsView=createEventsView({
+ $,E,entityIcon,emptyState,eventTitleText,filterChip,highlightNote,eventEntities,dateField,eventDayHeading,eventRowKey,eventClock,dateInputValue,
+ eventActivity,activityIcon,criterion,matchesCriterionText,placeType,businessArea,searchName,displayEventNote,filterHighlights,
+ updateFilterHint,criterionDisplay,scheduleEventLayout,scheduleEventJump,applyCriterion,setEntityFilter,refresh,fitPoints,showEventDetails,
+ getEventRows:()=>eventRows,getFiltered:()=>filtered,getAppliedCriteria:()=>appliedCriteria,setActiveCriteria:value=>{activeCriteria=value;},getActiveCriteria:()=>activeCriteria,
+ getEventColumns:()=>eventColumns,getLimit:()=>limit,getDraftCriterion:()=>draftCriterion,getExpandedEventPlaces:()=>expandedEventPlaces,
+});
+const renderEvents=(selectedDays)=>eventsView.renderEvents(selectedDays);
+const renderFilterChips=(addedIds)=>eventsView.renderFilterChips(addedIds);
 
 let regionAuto={};
 function fillAddressRegions(){const f=$('editform'),address=f.elements.address.value;if(!address.trim())return;let fallback={};if(world&&china&&validCoord({lat:f.elements.lat.value,lon:f.elements.lon.value})){const [lat,lon]=toWgs(+f.elements.lat.value,+f.elements.lon.value,f.elements.datum.value);fallback=inferRegion(lat,lon);}const inferred=regionFromAddress(address,cities,china?.features.map(f=>f.properties.name)||[],fallback);for(const k of ['country','province','city']){const value=inferred[k]||'';if(!f.elements[k].value||f.elements[k].value===regionAuto[k])f.elements[k].value=value;regionAuto[k]=value;}}
 const isClosed=v=>String(v||'').toLowerCase()==='no';
 function edit(name=''){editingVersion=csvVersion;regionAuto={};$('editerror').textContent='';const original=baseCoords.get(normalizePlace(name));const p=original||{};const form=$('editform');for(const k of ['address','country','province','city','lat','lon','type','labels','business_area'])form.elements[k].value=p[k]||(k==='type'?'other':'');form.elements.location.value=original?.location||name;form.elements.location.readOnly=Boolean(name);form.elements.valid.value=isClosed(p.valid)?'no':'';form.dataset.origValid=p.valid||'';form.elements.datum.value=p.datum||(original&&validCoord(p)&&isMainland(+p.lat,+p.lon)?defaultPlaceDatum:'wgs84');fillAddressRegions();$('editor').showModal();}
 async function readCSV(){const response=await fetch('api/places',{cache:'no-store'});await requireSourceResponse(response);const data=await response.json();csvVersion=data.version;reference.places=data.places;setupReference();return data;}
-async function writeCSV(updates,version=csvVersion){const r=await fetch('api/places',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Write':'1'},body:JSON.stringify({version,updates})});const data=await r.json();if(!r.ok)throw Error(data.error||'CSV 保存失败');csvVersion=data.version;reference.places=data.places;setupReference();refresh();reportSource('places');updateDataTimes(['places']);}
+async function writeCSV(updates,version=csvVersion){const r=await fetch('api/places',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Write':'1'},body:JSON.stringify({version,updates})});const data=await r.json();if(!r.ok)throw Error(data.error||'CSV 保存失败');csvVersion=data.version;reference.places=data.places;setupReference();refresh();reportSource('places');updateDataTimes(['places']);toast.show('地点已保存');}
 for(const key of ['address','lat','lon','datum'])$('editform').elements[key].addEventListener('change',fillAddressRegions);$('editform').elements.address.addEventListener('input',fillAddressRegions);for(const key of ['country','province','city'])$('editform').elements[key].addEventListener('input',()=>{regionAuto[key]=null;});
 $('editform').onsubmit=async e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target));if(p.valid!=='no'){const ov=e.target.dataset.origValid||'';p.valid=(ov&&ov!=='no')?ov:'';}$('saveplace').disabled=true;$('editerror').textContent='';try{await writeCSV([p],editingVersion);$('editor').close();}catch(err){$('editerror').textContent=err.message;}finally{$('saveplace').disabled=false;}};
 $('cancel').onclick=()=>$('editor').close();
@@ -1203,136 +715,43 @@ document.addEventListener?.('pointerout',event=>{
 document.addEventListener?.('pointerdown',hideHoverTip);
 document.addEventListener?.('scroll',hideHoverTip,true);
 document.addEventListener?.('keydown',event=>{if(event.key==='Escape')hideHoverTip();});
-let heatLibraryRequest;
-function drawHeat(circles){
- if(typeof L.heatLayer==='function'){
-  heatLayer=L.heatLayer(circles,{radius:28,blur:22,maxZoom:16,minOpacity:.25}).addTo(map);
-  return;
- }
- if(heatLibraryRequest)return;
- const script=document.createElement('script');
- script.src='vendor/leaflet-heat.js';
- heatLibraryRequest=new Promise((resolve,reject)=>{
-  script.onload=()=>typeof L.heatLayer==='function'?resolve():reject(Error('热力图组件不可用'));
-  script.onerror=reject;
- });
- heatLibraryRequest.then(()=>{
-  heatLibraryRequest=null;
-  if(mapLevel()==='place'&&placeLayerOptions.heatmap)draw();
- }).catch(()=>{
-  heatLibraryRequest=null;
-  script.remove();
-  if(mapLevel()==='place'&&placeLayerOptions.heatmap)$('mapnotice').textContent='热力图加载失败，可重新开启重试';
- });
- document.head.append(script);
-}
-const placeMarkers=new Map();
-let clusteredPlaces;
-const placeTypeIcons={
- food:'activity-food',fun:'activity-ticket',art:'activity-building',shop:'activity-shopping',
- out:'activity-compass',sport:'activity-run',trans:'activity-travel',stay:'lodging',edu:'learning',home:'home',
-};
-const placeLabelIcons={
- 电影院:'activity-film',电影:'activity-film',剧场:'activity-stage',桌游:'activity-dice',电玩:'activity-gamepad',
- 公园:'activity-compass',博物馆:'activity-building',美术馆:'activity-picture',游泳:'activity-wave',
- 车站:'station',机场:'activity-travel',
-};
-function placeMarkerGlyph(name){
- const row=baseCoords.get(normalizePlace(name));
- const label=splitLabels(row?.labels).find(value=>Object.hasOwn(placeLabelIcons,value));
- if(label)return placeLabelIcons[label];
- return Object.hasOwn(placeTypeIcons,row?.type)?placeTypeIcons[row.type]:'place';
-}
-function placeClusterIcon(cluster){
- const count=cluster.getChildCount();
- const size=count>=100?44:count>=10?38:32;
- return L.divIcon({className:'place-cluster',iconSize:[size,size],html:'<span aria-label="'+count+' 个地点">'+count+'</span>'});
-}
-const placeClusterOptions={maxClusterRadius:45,showCoverageOnHover:false,zoomToBoundsOnClick:false,spiderfyOnMaxZoom:false,iconCreateFunction:placeClusterIcon};
-function visitClusters(options){
- const group=L.markerClusterGroup(options);
- group.on('clusterclick',event=>{
-  const cluster=event.layer,original=event.originalEvent;
-  stopVisitEvent(original);
-  if(original&&isMapTouch(original)&&touchPreview?.layer!==cluster){
-   const members=cluster.getAllChildMarkers().map(marker=>markerNames.get(marker)).filter(Boolean);
-   const remaining=members.length-8;
-   touchPreview={layer:cluster};
-   showMapHint(mapPointHint,$('map'),original,[cluster.getChildCount()+' 个地点 · 再点展开',...members.slice(0,8),
-    remaining>0?'另有 '+remaining+' 个地点':''].filter(Boolean).join('\n'));
-   return;
-  }
-  clearTouchPreview();
-  if(map.getZoom()>=map.getMaxZoom())cluster.spiderfy();
-  else cluster.zoomToBounds();
- });
- return group;
-}
-function placeVisitIcon(glyph,precision='exact'){
- return L.divIcon({className:'visit-marker '+(precision==='exact'?'exact':'approx'),
-  html:'<span class="visit-marker-face">'+entityIcon(glyph)+'</span>',iconSize:[28,28],iconAnchor:[14,14]});
-}
-function updatePlaceMarkerSize(){
- const zoom=map.getZoom();
- $('map').dataset.markerSize=typeof zoom!=='number'?'standard':zoom<=7?'wide':zoom>12?'detail':'standard';
- // At Shanghai's latitude, 100 CSS pixels spans under 500 metres from zoom 15.
- $('map').dataset.shanghaiDetail=String(typeof zoom==='number'&&zoom>=15);
-}
+// Quick search: press "/" outside inputs to jump to the event search box.
+document.addEventListener?.('keydown',event=>{
+ if(event.defaultPrevented||event.metaKey||event.ctrlKey||event.altKey||document.querySelector('dialog[open]'))return;
+ const target=event.target;
+ const typing=target&&(target.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target.tagName));
+ if(event.key==='/'&&!typing){event.preventDefault();$('search').focus?.();}
+});
+// Arrow keys shift the selected time range by one month (outside inputs, dialogs and maps).
+document.addEventListener?.('keydown',event=>{
+ if(event.defaultPrevented||event.metaKey||event.ctrlKey||event.altKey)return;
+ if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+ if(document.querySelector('dialog[open]'))return;
+ const target=event.target;
+ if(target&&(target.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target.tagName)))return;
+ if(target?.closest?.('#map,#ranking,#drawer,#settings-drawer'))return;
+ if(!selectedRange.length)return;
+ event.preventDefault();
+ const offset=event.key==='ArrowLeft'?-1:1;
+ const shift=value=>{const date=new Date(value+'T00:00:00');date.setMonth(date.getMonth()+offset);return dateInputValue(date);};
+ setTimeRange(shift(selectedRange[0]),shift(selectedRange[1]));
+});
+const mapIcons=createMapIcons({$,map,entityIcon,getBaseCoords:()=>baseCoords,normalizePlace,splitLabels});
+const placeMarkerGlyph=mapIcons.placeMarkerGlyph;
+const placeClusterIcon=mapIcons.placeClusterIcon;
+const placeVisitIcon=mapIcons.placeVisitIcon;
+const updatePlaceMarkerSize=mapIcons.updatePlaceMarkerSize;
 map.on('zoomend',updatePlaceMarkerSize);
 updatePlaceMarkerSize();
-function drawPlaceMarkers(heat){
- const {aggregate}=placeLayerOptions;
- const overlap=aggregate&&placeMarkers.size
-  ?points.reduce((count,point)=>count+Number(placeMarkers.has(point.regionKey)),0):0;
- const largeChange=aggregate&&placeMarkers.size&&
-  points.length+placeMarkers.size-2*overlap>Math.max(100,Math.min(points.length,placeMarkers.size)/2);
- if(!markerLayer||aggregate!==clusteredPlaces||largeChange){
-  // Bulk range changes are cheaper to cluster off the map.
-  if(markerLayer)map.removeLayer(markerLayer);
-  markerLayer=aggregate?visitClusters(placeClusterOptions):L.layerGroup();
-  placeMarkers.clear();
-  clusteredPlaces=aggregate;
- }
- const gcj=Boolean(activePlaceBasemap?.gcj02);
- const visible=new Set(), additions=[], removals=[], circles=[];
- for(const point of points){
-  if(!validCoord(point))continue;
-  const key=point.regionKey;
-  let record=placeMarkers.get(key);
-  const coord=record?.gcj===gcj&&record.point.lat===point.lat&&record.point.lon===point.lon
-   ?record.coord:displayPoint(point.lat,point.lon);
-  const glyph=placeMarkerGlyph(point.name);
-  if(!record){
-   const marker=L.marker(coord,{icon:placeVisitIcon(glyph,point.precision)});
-   markerNames.set(marker,point.name);
-   record={marker,point};
-   record.updateTooltip=bindMapVisit(marker,point.name+' · '+point.count+' 次',()=>setMapFilter(record.point),()=>record.point);
-   placeMarkers.set(key,record);
-   additions.push(marker);
-  }else{
-   if(coord[0]!==record.coord[0]||coord[1]!==record.coord[1])record.marker.setLatLng(coord);
-   if(glyph!==record.glyph||point.precision!==record.point.precision)record.marker.setIcon(placeVisitIcon(glyph,point.precision));
-   if(point.count!==record.point.count)record.updateTooltip(point.name+' · '+point.count+' 次');
-  }
-  Object.assign(record,{point,coord,glyph,gcj});
-  visible.add(key);
-  if(heat)circles.push([...coord,Math.min(1,Math.log2(point.count+1)/5)]);
- }
- for(const [key,record] of placeMarkers){
-  if(visible.has(key))continue;
-  removals.push(record.marker);
-  placeMarkers.delete(key);
- }
- if(aggregate){
-  if(removals.length)markerLayer.removeLayers(removals);
-  if(additions.length)markerLayer.addLayers(additions);
- }else{
-  for(const marker of removals)markerLayer.removeLayer(marker);
-  for(const marker of additions)markerLayer.addLayer(marker);
- }
- if(heat)drawHeat(circles);
- if(!map.hasLayer(markerLayer))markerLayer.addTo(map);
-}
+const mapPlace=createMapPlace({
+ $,L,map,mapPointHint,markerNames,getPoints:()=>points,getPlaceLayerOptions:()=>placeLayerOptions,getActivePlaceBasemap:()=>activePlaceBasemap,
+ displayPoint,validCoord,bindMapVisit,setMapFilter,placeMarkerGlyph,placeClusterIcon,placeVisitIcon,
+ getTouchPreview:()=>touchPreview,setTouchPreview:value=>{touchPreview=value;},clearTouchPreview,showMapHint,isMapTouch,stopVisitEvent,
+ getMapLevel:()=>mapLevel(),redraw:()=>draw(),
+});
+const drawPlaceMarkers=(heat)=>mapPlace.drawPlaceMarkers(heat);
+const visitClusters=mapPlace.visitClusters;
+const placeClusterOptions=mapPlace.placeClusterOptions;
 function draw(){if($('map-body').hidden)return;clearTouchPreview();shanghaiLayerControl.hidden=mapLevel()!=='shanghai';
  domesticLayerControl.hidden=!isDomesticLevel(mapLevel());
  domesticLayerControl.querySelector('summary').textContent=domesticLevel==='city'?'图层 · 城市':'图层 · 省份';
@@ -1348,7 +767,6 @@ function draw(){if($('map-body').hidden)return;clearTouchPreview();shanghaiLayer
  if(!tiles||!map.hasLayer(tiles)||activePlaceBasemap!==preferredPlaceBasemap()||activePlaceNightMode!==nightMode)setProvider(false);
  $('provider').disabled=false;
  $('provider').style.display='';
- if(heatLayer)map.removeLayer(heatLayer);
  drawPlaceMarkers(placeLayerOptions.heatmap);
 }
 let restoreSettingsAfterPick=false;
@@ -1396,6 +814,17 @@ $('level').onchange=()=>{
 $('exclude').onchange=refresh;
 function previewSearch(event){if(!event?.isComposing)refresh({deferPanels:true});}
 $('search').oninput=$('search').oncompositionend=$('searchscope').onchange=previewSearch;
+let fuzzyRequested=false;
+function activateFuzzySearch(){
+ if(fuzzyRequested||isReady())return;
+ fuzzyRequested=true;
+ ensureFuzzy().then(()=>{
+  setFuzzyMatcher((kind,value,c)=>matchText(value,c.value));
+  refresh();
+ }).catch(()=>{fuzzyRequested=false;});
+}
+$('search').addEventListener?.('input',activateFuzzySearch);
+$('search').addEventListener?.('focus',activateFuzzySearch);
 $('searchform').onsubmit=event=>{
  event.preventDefault();
  if(event.isComposing)return;
@@ -1477,7 +906,7 @@ setupSlidingTabs(document.querySelectorAll('[data-settings-panel]'),button=>{
  return panels.find(panel=>!panel.hidden);
 });
 try{
- const pref=JSON.parse(localStorage.getItem('atlas-event-columns')||'{}');
+ const pref=JSON.parse(store.get('atlas-event-columns')||'{}');
  for(const key of Object.keys(eventColumns))eventColumns[key]=pref[key]!==false;
 }catch{}
 for(const [id,key] of [['showplaces','places'],['showpeople','people']]){
@@ -1486,12 +915,12 @@ for(const [id,key] of [['showplaces','places'],['showpeople','people']]){
  button.onclick=()=>{
   eventColumns[key]=!eventColumns[key];
   button.setAttribute('aria-pressed',String(eventColumns[key]));
-  try{localStorage.setItem('atlas-event-columns',JSON.stringify(eventColumns));}catch{}
+  try{store.set('atlas-event-columns',JSON.stringify(eventColumns));}catch{}
   renderEvents();
  };
 }
 const showSearchButton=$('showsearch');
-try{searchOpen=localStorage.getItem('atlas-event-search')==='1';}catch{}
+try{searchOpen=store.get('atlas-event-search')==='1';}catch{}
 function applySearchVisibility(){
  const collapsed=Boolean(collapsedSections.eventlist);
  const visible=!collapsed&&(searchOpen||activeCriteria.length>0);
@@ -1501,7 +930,7 @@ function applySearchVisibility(){
 }
 showSearchButton.onclick=()=>{
  searchOpen=!searchOpen;
- try{localStorage.setItem('atlas-event-search',searchOpen?'1':'0');}catch{}
+ try{store.set('atlas-event-search',searchOpen?'1':'0');}catch{}
  applySearchVisibility();
  if(searchOpen)$('search').focus?.({preventScroll:true});
 };
@@ -1521,7 +950,7 @@ async function readConfigFiles(){const response=await fetch('api/config',{cache:
 let blacklistLimit=managementPageSize;
 function renderBlacklist(){const all=rules.blacklist||[],type=$('blacklist-type').value||'all',q=$('blacklist-search').value.toLowerCase();$('blacklist-summary').textContent=all.length+' 条';if(!$('rule-list-details').open)return;const visible=all.map((r,i)=>({r,i})).filter(({r})=>(type==='all'||r.type===type)&&(!q||[r.value,r.reason,r.type].join(' ').toLowerCase().includes(q)));$('blacklist-more').hidden=visible.length<=blacklistLimit;
  $('blacklist-rows').innerHTML=visible.slice(0,blacklistLimit).map(({r,i})=>'<div class="blacklist-row '+(r.enabled==='0'?'off':'')+'"><label class="check"><input type="checkbox" data-rule-toggle="'+i+'" '+(r.enabled!=='0'?'checked':'')+(blacklistBusy||mobileSource?' disabled':'')+' aria-label="启用此规则"><span class="rule-type">'+(r.type==='event'?'事件':'地点')+'</span></label><div class="rule-body"><b>'+E(r.value)+'</b><small>'+({contains:'包含关键词',exact:'完整名称',uid:'事件 UID'}[r.match_type]||r.match_type)+'</small></div><div class="rule-actions"><button data-rule-edit="'+i+'" '+(blacklistBusy||mobileSource?'disabled':'')+' title="编辑规则" aria-label="编辑规则">'+entityIcon('edit')+'</button><button data-rule-delete="'+i+'" '+(blacklistBusy||mobileSource?'disabled':'')+' title="删除规则" aria-label="删除规则">'+entityIcon('trash')+'</button></div></div>').join('')||'<div class="empty">没有匹配规则</div>';$('blacklist-rows').querySelectorAll('[data-rule-toggle]').forEach(el=>el.onchange=async()=>{const rows=structuredClone(rules.blacklist);rows[+el.dataset.ruleToggle].enabled=el.checked?'1':'0';await persistBlacklist(rows);});$('blacklist-rows').querySelectorAll('[data-rule-edit]').forEach(el=>el.onclick=()=>editBlacklist(+el.dataset.ruleEdit));$('blacklist-rows').querySelectorAll('[data-rule-delete]').forEach(el=>el.onclick=async()=>{const rows=rules.blacklist.filter((r,i)=>i!==+el.dataset.ruleDelete);await persistBlacklist(rows);});}
-async function persistBlacklist(rows,version=configVersion){if(blacklistBusy)return false;blacklistBusy=true;$('blacklist-error').textContent='';renderBlacklist();try{const response=await fetch('api/config',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Write':'1'},body:JSON.stringify({version,blacklist:rows})});const d=await response.json();if(!response.ok)throw Error(d.error||'黑名单保存失败');rules=d;configVersion=d.version;timelineKey='';refresh();reportSource('blacklist');updateDataTimes(['blacklist']);return true;}catch(e){$('blacklist-error').textContent=e.message;return false;}finally{blacklistBusy=false;renderBlacklist();}}
+async function persistBlacklist(rows,version=configVersion){if(blacklistBusy)return false;blacklistBusy=true;$('blacklist-error').textContent='';renderBlacklist();try{const response=await fetch('api/config',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Write':'1'},body:JSON.stringify({version,blacklist:rows})});const d=await response.json();if(!response.ok)throw Error(d.error||'黑名单保存失败');rules=d;configVersion=d.version;timelineKey='';refresh();reportSource('blacklist');updateDataTimes(['blacklist']);toast.show('规则已保存');return true;}catch(e){$('blacklist-error').textContent=e.message;return false;}finally{blacklistBusy=false;renderBlacklist();}}
 function editBlacklist(index=-1){blacklistEditing=index;blacklistEditVersion=configVersion;const r=rules.blacklist?.[index]||{type:$('blacklist-type').value==='place'?'place':'event',enabled:'1',match_type:'contains',value:'',reason:''};const f=$('blacklist-form');for(const k of ['type','match_type','value','reason'])f.elements[k].value=r[k]||'';f.elements.enabled.checked=r.enabled!=='0';$('blacklist-editor-title').textContent=index<0?'新增规则':'编辑规则';$('blacklist-form-error').textContent='';$('blacklist-editor').showModal();}
 $('blacklist-form').onsubmit=async e=>{e.preventDefault();const f=e.target;const r={type:f.elements.type.value,enabled:f.elements.enabled.checked?'1':'0',match_type:f.elements.match_type.value,value:f.elements.value.value,reason:f.elements.reason.value};if(r.type==='place'&&r.match_type==='uid'){$('blacklist-form-error').textContent='UID 仅适用于事件';return;}$('save-blacklist').disabled=true;try{const rows=structuredClone(rules.blacklist||[]);if(blacklistEditing<0)rows.push(r);else rows[blacklistEditing]=r;if(await persistBlacklist(rows,blacklistEditVersion))$('blacklist-editor').close();else $('blacklist-form-error').textContent=$('blacklist-error').textContent;}finally{$('save-blacklist').disabled=false;}};
 $('cancel-blacklist').onclick=()=>$('blacklist-editor').close();$('add-blacklist').onclick=()=>editBlacklist();$('blacklist-type').onchange=$('blacklist-search').oninput=()=>{blacklistLimit=managementPageSize;renderBlacklist();};
@@ -1560,7 +989,7 @@ function timelineMonthBounds(){
  return [Number.isFinite(first)?first:yearMin*12,Number.isFinite(last)?last:yearMax*12+11];
 }
 for(const id of countOptionIds)$(id).onchange=()=>{
- try{localStorage.setItem('atlas-count-options',JSON.stringify(Object.fromEntries(countOptionIds.map(id=>[id,$(id).checked]))));}catch{}
+ try{store.set('atlas-count-options',JSON.stringify(Object.fromEntries(countOptionIds.map(id=>[id,$(id).checked]))));}catch{}
  if(!source.length)return;
  if(id==='split-trip-days')timelineYearsDirty=true;
  refresh({timeline:id!=='merge-same-day'});
@@ -1577,7 +1006,7 @@ function heightPreference(id,{min,max,fallback,apply}){
  const input=$(id),label=$(id+'-label'),handle=$(id+'-handle'),key='atlas-'+id;
  handle.setAttribute('aria-valuemin',String(min));
  handle.setAttribute('aria-valuemax',String(max));
- let stored=Number(localStorage.getItem(key));
+ let stored=Number(store.get(key));
  if(!Number.isFinite(stored)||stored<min||stored>max)stored=0;
  const update=(value,customized)=>{
   input.value=String(value);
@@ -1589,7 +1018,7 @@ function heightPreference(id,{min,max,fallback,apply}){
  input.oninput=()=>update(Number(input.value),true);
  input.onchange=()=>{
   stored=Number(input.value);
-  localStorage.setItem(key,String(stored));
+  store.set(key,String(stored));
  };
  setupPanelHeightHandle(handle,input);
  return ()=>{if(!stored)update(fallback(),false);};
@@ -1685,127 +1114,23 @@ function timelineBar({total,inRange,scoped,matched,peak,label,shortLabel}){
   +(total?count(total,'barcount',layout.total)+count(scoped,'bar-date-count',layout.dated)+count(matched,'bar-match-count',layout.hit):'')
   +'</span>'+(label?'<span class="bar-label"><span class="year-full">'+label+'</span><span class="year-short" aria-hidden="true">'+shortLabel+'</span></span>':'');
 }
-const monthIndex=date=>Number(date.slice(0,4))*12+Number(date.slice(5,7))-1;
-const monthLabel=index=>Math.floor(index/12)+'-'+String(index%12+1).padStart(2,'0');
 const overviewBars=$('yearbars');
 const dayGrid=$('timeline-day-grid');
 let focusedOverviewDay='';
-let overviewBounds;
-let monthlyOverview;
-function renderDailyOverview(){
- const lastYear=timelineEvents.reduce((last,event)=>
-  Math.max(last,(event.end>event.start?new Date(+event.end-1):event.start).getFullYear()),yearMax);
- const days=new Map();
- const from=new Date(yearMin,0,1),to=new Date(lastYear,11,31,23,59,59,999);
- function record(day,field){
-  const date=dateInputValue(day);
-  if(!days.has(date))days.set(date,{total:0,inRange:0,scoped:0,matched:0});
-  days.get(date)[field]++;
- }
- function count(records,field,start=from,finish=to){
-  if(start>finish)return;
-  for(const event of records)for(const row of eventListDays(event,start,finish))record(row.day,field);
- }
- const {events,scoped,matched}=filteredView;
- const rangeStart=new Date(Math.max(+from,+filteredView.from)),rangeEnd=new Date(Math.min(+to,+filteredView.to));
- count(timelineEvents,'total');
- count(events,'inRange',rangeStart,rangeEnd);
- if(scoped)count(scoped,'scoped',rangeStart,rangeEnd);
- if(matched)for(const row of eventRows)if(row.day>=from&&row.day<=to)record(row.day,'matched');
- const range=selectedRange;
- const grid=dayGrid;
- const restoreFocus=grid.contains?.(document.activeElement);
- if(hintOwner&&grid.contains?.(hintOwner))hideFloatingHint();
- const firstDay=dateInputValue(from),lastDay=dateInputValue(to);
- const preferredDay=focusedOverviewDay||dateInputValue(new Date());
- focusedOverviewDay=preferredDay<firstDay?firstDay:preferredDay>lastDay?lastDay:preferredDay;
- const atLatest=!grid.childElementCount||grid.scrollLeft>=grid.scrollWidth-grid.clientWidth-1;
- const cell=date=>{
-  const {total=0,inRange=0,scoped:dateCount=0,matched:matchCount=0}=days.get(date)||{};
-  const level=matchCount?'match':dateCount?'scope':inRange?(scoped?'range-dim':'range'):'base';
-  const strength=Math.min(matchCount||dateCount||inRange||total,4);
-  const counts=timelineHintAttributes(date.replaceAll('-','/'),total,matched?matchCount:null,scoped?dateCount:null);
-  return '<span class="timeline-day-cell" data-day="'+date+'" data-layer="'+level+'" data-strength="'+strength
-   +'" data-total="'+total+'" tabindex="'+(date===focusedOverviewDay?'0':'-1')
-   +'" role="img" '+counts+'></span>';
- };
- grid.innerHTML=Array.from({length:lastYear-yearMin+1},(_,index)=>{
-  const year=yearMin+index;
-  const selected=year>=Number(range[0].slice(0,4))&&year<=Number(range[1].slice(0,4));
-  return '<section class="timeline-heat-year" data-heat-year="'+year+'" aria-label="'+year+'年">'
-   +'<div class="timeline-heat-months">'+heatmapMonths(year).map(({month,days:calendarDays})=>
-    '<div class="timeline-heat-month" data-heat-month="'+month+'">'+calendarDays.map(cell).join('')+'</div>'
-   ).join('')+'</div>'
-   +'<h3'+(selected?' class="selected-year"':'')+'>'+year+'</h3></section>';
- }).join('');
- if(restoreFocus)grid.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
- else if(atLatest)grid.scrollLeft=grid.scrollWidth;
-}
-function renderOverviewChart(){
- if(collapsedSections.timeline||focusView()||!filteredView)return;
- ensureTimeline();
- const daily=overviewUnit==='day';
- $('timeline-overview-scroll').hidden=daily;
- $('timeline-day-chart').hidden=!daily;
- if(daily){
-  renderDailyOverview();
-  return;
- }
- const monthBounds=timelineMonthBounds();
- const min=Math.floor(monthBounds[0]/12)*12;
- const max=Math.floor(monthBounds[1]/12)*12+11;
- overviewBounds=[min,max];
- const [a,b]=selectedRange.map(monthIndex);
- const periods=periodCounts(timelineEvents,true,min,max);
- addMatches(periods,filteredView.events,true,min,'inRange');
- const hasDates=Boolean(filteredView.scoped);
- if(hasDates)addMatches(periods,filteredView.scoped,true,min,'scoped');
- const hasMatches=Boolean(filteredView.matched);
- if(hasMatches)addMatches(periods,filteredView.matched,true,min);
- const peak=Math.max(1,...periods.map(p=>p.total));
- const totals=periodCounts(timelineEvents,false,Math.floor(min/12),Math.floor(max/12));
- monthlyOverview={totals:new Map(totals.map(row=>[row.index,row.total])),peak:Math.max(0,...totals.map(row=>row.total))};
- if(hintOwner&&overviewBars.contains?.(hintOwner))hideFloatingHint();
- overviewBars.innerHTML=periods.map(({index,total,inRange=0,scoped=0,matched})=>{
-  const date=monthLabel(index);
-  const hit=hasMatches?matched:null;
-  const selected=index>=a&&index<=b;
-  const dates=hasDates?scoped:null;
-  const counts=timelineHintAttributes(date,total,hit,dates);
-  return '<div tabindex="0" role="img" class="yearbar '+(selected?'selected ':'')+(index>min&&index%12===0?'year-start':'')
-   +'" data-period="'+index+'" data-total="'+total+'" data-matched="'+(hit??0)+'" '+counts+'>'
-   +timelineBar({total,inRange,scoped:dates,matched:hit,peak})+'</div>';
- }).join('');
- fitOverviewChart();
-}
-function fitOverviewChart(){
- if(overviewUnit==='day')return;
- // Leave one pixel inside the clipping edge, including at fractional split-pane widths.
- const width=overviewBars.getBoundingClientRect().width-1;
- if(width<=0||!overviewBounds)return;
- const [min,max]=overviewBounds;
- const track=$('timeline-track');
- const {columnWidth,yearGap,groups}=monthlyColumns(width,min,max);
- track.style.setProperty('--month-width',columnWidth+'px');
- track.style.setProperty('--count-column',String(columnWidth));
- track.style.setProperty('--month-year-gap',yearGap+'px');
- track.classList.toggle('readable-counts',columnWidth>=18);
- const [a,b]=selectedRange.map(monthIndex);
- const annualPlotHeight=overviewBars.clientHeight-16;
- $('timeline-year-bands').innerHTML=groups.map(({year,left,width:span})=>{
-  const total=monthlyOverview.totals.get(year)||0;
-  const height=barHeights(total,total,monthlyOverview.peak,annualPlotHeight).total;
-  return '<div class="timeline-year-band" data-year-total="'+total+'" style="left:'+left+'px;width:'+span+'px;height:'+height
-   +'px"><span class="timeline-year-count">'+total+'</span></div>';
- }).join('');
- $('timeline-month-axis').innerHTML=groups.map(({year,start,end,left,width:span})=>{
-  const total=monthlyOverview.totals.get(year)||0;
-  const selected=a<end&&b>=start;
-  const label=span>=38?year:'&#39;'+String(year).slice(-2);
-  return '<span data-axis-year="'+year+'" data-year-total="'+total+'" class="'+(selected?'selected-year':'')
-   +'" title="'+year+'年 · '+total+' 条事件" style="left:'+(left+span/2)+'px;width:'+span+'px">'+label+'</span>';
- }).join('');
-}
+const dayHeatmap=createDayHeatmap({
+ $,getTimelineEvents:()=>timelineEvents,getYearBounds:()=>({yearMin,yearMax}),getFilteredView:()=>filteredView,getEventRows:()=>eventRows,
+ getSelectedRange:()=>selectedRange,getFocusedDay:()=>focusedOverviewDay,setFocusedDay:value=>{focusedOverviewDay=value;},
+ dayGrid,timelineHintAttributes,hideFloatingHint,getHintOwner:()=>hintOwner,dateInputValue,
+});
+const renderDailyOverview=()=>dayHeatmap.renderDailyOverview();
+const overviewChartUi=createOverviewChart({
+ $,getFilteredView:()=>filteredView,isFocus:()=>focusView(),ensureTimeline,timelineMonthBounds,
+ getSelectedRange:()=>selectedRange,getTimelineEvents:()=>timelineEvents,overviewBars,
+ timelineHintAttributes,timelineBar,hideFloatingHint,getHintOwner:()=>hintOwner,
+ renderDailyOverview,getOverviewUnit:()=>overviewUnit,
+});
+const renderOverviewChart=()=>overviewChartUi.renderOverviewChart();
+const fitOverviewChart=()=>overviewChartUi.fitOverviewChart();
 if(typeof ResizeObserver==='function')new ResizeObserver(fitOverviewChart).observe(overviewBars);
 function setTimeRange(start,end){
  selectedRange=[start,end];
@@ -2181,7 +1506,7 @@ frequencyBars.onpointerup=event=>{
  const end=frequencyIndexAt(event.clientX,gesture.bars);
  const ids=new Set(activeCriteria.map(item=>item.id));
  const additions=gesture.bars.slice(Math.min(gesture.start,end),Math.max(gesture.start,end)+1)
-  .map(bar=>dateCriterion(focusUnit,Number(bar.dataset.frequencyBucket))).filter(item=>!ids.has(item.id));
+  .map(bar=>dateCriterion(getFocusUnit(),Number(bar.dataset.frequencyBucket))).filter(item=>!ids.has(item.id));
  if(additions.length){
   activeCriteria.push(...additions);
   refresh();
@@ -2199,7 +1524,7 @@ frequencyBars.addEventListener('click',event=>{
  event.stopPropagation();
 },true);
 
-function inferRegion(lat,lon){const contains=f=>containsPoint(geometryPolygons(f.geometry),lon,lat);const province=china?.features.find(contains);if(province){const p=province.properties;const city=(cityBoundaries||cityBoundaryParts.get(String(p.adcode).slice(0,2)))?.features.find(f=>f.properties.province===p.name&&contains(f));return {country:'中国',province:p.name,city:city?.properties.name||(['北京市','上海市','天津市','重庆市'].includes(p.name)?p.name:'')};}if(!world)return {};const f=world.features.find(contains);if(f){const name=f.properties.name||f.properties.ADMIN||f.properties.NAME;return {country:aliases[name]||name};}return {};}
+function inferRegion(lat,lon){const contains=f=>containsPoint(geometryPolygons(f.geometry),lon,lat);const province=china?.features.find(contains);if(province){const p=province.properties;const city=(cityBoundaries||cityBoundaryParts.get(String(p.adcode).slice(0,2)))?.features.find(f=>f.properties.province===p.name&&contains(f));return {country:'中国',province:p.name,city:city?.properties.name||(['北京市','上海市','天津市','重庆市'].includes(p.name)?p.name:'')};}if(!world)return {};const f=world.features.find(contains);if(f){return {country:zhCountry(f.properties)};}return {};}
 
 function toWgs(lat,lon,datum){if(datum==='bd09'){const x=lon-.0065,y=lat-.006,z=Math.sqrt(x*x+y*y)-.00002*Math.sin(y*Math.PI*3000/180),theta=Math.atan2(y,x)-.000003*Math.cos(x*Math.PI*3000/180);lat=z*Math.sin(theta);lon=z*Math.cos(theta);datum='gcj02';}return datum==='gcj02'&&isMainland(lat,lon)?gcjToWgs(lat,lon):[lat,lon];}
 function wgsToGcj(lat,lon){
@@ -2310,7 +1635,7 @@ function renderProvinceLabels(size){
  }
 }
 const CAPITALS={'北京市':'北京市','天津市':'天津市','河北省':'石家庄市','山西省':'太原市','内蒙古自治区':'呼和浩特市','辽宁省':'沈阳市','吉林省':'长春市','黑龙江省':'哈尔滨市','上海市':'上海市','江苏省':'南京市','浙江省':'杭州市','安徽省':'合肥市','福建省':'福州市','江西省':'南昌市','山东省':'济南市','河南省':'郑州市','湖北省':'武汉市','湖南省':'长沙市','广东省':'广州市','广西壮族自治区':'南宁市','海南省':'海口市','重庆市':'重庆市','四川省':'成都市','贵州省':'贵阳市','云南省':'昆明市','西藏自治区':'拉萨市','陕西省':'西安市','甘肃省':'兰州市','青海省':'西宁市','宁夏回族自治区':'银川市','新疆维吾尔自治区':'乌鲁木齐市','台湾省':'台北市','香港特别行政区':'香港','澳门特别行政区':'澳门'};const MUNI=['北京市','上海市','天津市','重庆市'];
-let _regionNames=null;function zhCountry(pr){if(!pr)return '';const code=pr['ISO3166-1-Alpha-2']||pr.ISO_A2;try{if(code){_regionNames=_regionNames||new Intl.DisplayNames(['zh-CN'],{type:'region'});const n=_regionNames.of(String(code));if(n&&n!==code)return n;}}catch{}const raw=pr.name||pr.ADMIN||pr.NAME;return aliases[raw]||raw||'';}
+let _regionNames=null;function zhCountry(pr){if(!pr)return '';const code=String(pr['ISO3166-1-Alpha-2']||pr.ISO_A2||'').toUpperCase();if(countryNames[code])return countryNames[code];const raw=pr.name||pr.ADMIN||pr.NAME;return canonCountry(aliases[raw]||countryNamesByEnglish[raw]||raw||'');}
 const _labelPtCache=new WeakMap();
 function labelPoint(f){if(f&&_labelPtCache.has(f))return _labelPtCache.get(f);let res=null;try{const polys=geometryPolygons(f.geometry);if(!polys.length)return null;let best=null,bestA=-1;for(const poly of polys){const r=poly[0];if(!r||!r.length)continue;let minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9;for(const pt of r){if(pt[0]<minx)minx=pt[0];if(pt[0]>maxx)maxx=pt[0];if(pt[1]<miny)miny=pt[1];if(pt[1]>maxy)maxy=pt[1];}const a=(maxx-minx)*(maxy-miny);if(a>bestA){bestA=a;best={poly,minx,maxx,miny,maxy};}}if(!best)return null;const outer=best.poly[0];const inside=(x,y)=>containsPoint([best.poly],x,y);let a=0,cx=0,cy=0;for(let i=0,j=outer.length-1;i<outer.length;j=i++){const x1=outer[j][0],y1=outer[j][1],x2=outer[i][0],y2=outer[i][1],cr=x1*y2-x2*y1;a+=cr;cx+=(x1+x2)*cr;cy+=(y1+y2)*cr;}const px=a?cx/(3*a):(best.minx+best.maxx)/2,py=a?cy/(3*a):(best.miny+best.maxy)/2;if(inside(px,py))res=[py,px];else{let best2=null,bd=Infinity;const N=24;for(let ix=0;ix<N;ix++)for(let iy=0;iy<N;iy++){const x=best.minx+(best.maxx-best.minx)*(ix+0.5)/N,y=best.miny+(best.maxy-best.miny)*(iy+0.5)/N;if(!inside(x,y))continue;const d=(x-px)*(x-px)+(y-py)*(y-py);if(d<bd){bd=d;best2=[y,x];}}res=best2||[py,px];}}catch{}if(f)_labelPtCache.set(f,res);return res;}
 function renderRegionLabels(){if(typeof window==='undefined')return;syncShanghaiStations();clearRegionLabels();const level=mapLevel();if(level==='place'||level==='country'&&!world||level==='shanghai'&&!cityBoundaries)return;const size=map.getSize();if(level==='province'){renderProvinceLabels(size);return;}const src=level==='shanghai'?(shanghaiLayerOptions.boundaries?shanghaiDistricts(cityBoundaries):[]):level==='country'?world.features:cityFeatures();const lit=new Set((typeof points!=='undefined'?points:[]).filter(p=>p&&p.count>0).map(p=>p.name));const capName=f=>{const pr=f.properties||{};return CAPITALS[pr.province]===pr.name||MUNI.includes(pr.name);};let entries=src.map(f=>{const pr=f.properties||{};const raw=level==='country'?(pr.name||pr.ADMIN||pr.NAME):pr.name;const name=level==='country'?zhCountry(pr):raw;if(!name)return null;return {f,name,lit:lit.has(name)||lit.has(raw),cap:level==='city'&&capName(f),adcode:pr.adcode||0};}).filter(Boolean);const fnames=new Set(src.map(f=>f.properties.name));if(level==='city'){for(const q of (typeof points!=='undefined'?points:[])){if(!q||!q.count||!q.name||fnames.has(q.name)||!validCoord(q))continue;entries.push({f:null,name:q.name,pt:[+q.lat,+q.lon],lit:true,cap:false,adcode:0});}}const sp=n=>n==='南昌市'||n==='南昌';entries.sort((a,b)=>{if(a.lit!==b.lit)return a.lit?-1:1;if(level==='city'){const sa=sp(a.name),sb=sp(b.name);if(a.lit){if(sa!==sb)return sa?-1:1;if(a.cap!==b.cap)return a.cap?-1:1;return a.adcode-b.adcode;}if(a.cap!==b.cap)return a.cap?-1:1;return a.adcode-b.adcode;}return 0;});if(level==='city')entries=entries.filter(e=>e.lit);const placed=[];for(const en of entries){const{f,name}=en;let c=f?labelPoint(f):en.pt;let bounds=null;if(level==='shanghai'){if(c)c=gcjToWgs(...c);}else try{bounds=L.geoJSON(f).getBounds();}catch{}if(!c&&bounds&&bounds.isValid())c=bounds.getCenter();if(!c)continue;const pt=map.latLngToContainerPoint(c);if(pt.x<0||pt.y<0||pt.x>size.x||pt.y>size.y)continue;const allowSmall=level==='shanghai'||en.lit||en.cap||/香港|澳门/.test(name);if(!allowSmall&&bounds&&bounds.isValid()){const nw=map.latLngToContainerPoint(bounds.getNorthWest()),se=map.latLngToContainerPoint(bounds.getSouthEast());if(Math.abs(se.x-nw.x)<20||Math.abs(se.y-nw.y)<11)continue;}const text=shortRegionName(name);const font=level==='shanghai'?13:12,w=text.length*(font+1)+8;if(placed.some(p=>Math.abs(p.x-pt.x)<(p.w+w)/2&&Math.abs(p.y-pt.y)<16))continue;placed.push({x:pt.x,y:pt.y,w});const cls='region-label'+(en.lit&&level==='city'?' visited-label':!en.lit?' unlit':'');const mk=L.marker(c,{pane:regionLabelPane,icon:L.divIcon({className:cls,html:E(text),iconSize:[w,font+4],iconAnchor:[w/2,(font+4)/2]}),interactive:false,keyboard:false}).addTo(map);regionLabels.push(mk);}if(level==='shanghai')renderShanghaiFeatureLabels(placed,size);}
@@ -2321,8 +1646,7 @@ function drawOverview(){
  const level=mapLevel();
  const showCityOutlines=level==='city'&&allCityBorders&&cityBoundaries;
  if(tiles)map.removeLayer(tiles);
- if(markerLayer)map.removeLayer(markerLayer);
- if(heatLayer)map.removeLayer(heatLayer);
+ mapPlace.clearMarkers();
  clearOverview(showCityOutlines?cityOutlineLayer:null);
  $('provider').disabled=true;
  $('provider').style.display='none';
@@ -2368,7 +1692,7 @@ function drawOverview(){
  for(const p of points){
   const f=sourceFeatures.find(f=>{
    const prop=f.properties,name=prop.name||prop.ADMIN||prop.NAME;
-   if(level==='country')return zhCountry(prop)===p.name;
+   if(level==='country')return canonCountry(zhCountry(prop))===canonCountry(p.name);
    if(level==='city')return name===p.name&&(!p.province||prop.province===p.province);
    return name===p.name;
   });
@@ -2409,7 +1733,7 @@ $('provider').onchange=()=>{
  if(nightMode)nightPlaceProvider=key;
  else{
   dayPlaceProvider=key;
-  localStorage.setItem('atlas-provider-v2',key);
+  store.set('atlas-provider-v2',key);
  }
  darkTilesFailed=false;
  setProvider();
@@ -2541,8 +1865,27 @@ function renderPlaces(){
    +'<b>'+E(name)+'</b>'
    +(isClosed(row?.valid)?'<span class="closed-badge" title="已停业" aria-label="已停业">'+entityIcon('lock')+'</span>':'')
    +'<span class="place-coordinates">'+E(coordinates)+'</span></'+tag+'>';
- }).join('')||'<div class="empty">无匹配地点</div>';
+ }).join('')||emptyState({icon:'place',text:'无匹配地点'});
  list.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>edit(button.dataset.edit));
+ list.querySelectorAll('.place-coordinates').forEach(span=>{
+  const value=span.textContent.trim();
+  if(!value)return;
+  span.title='点击复制坐标';
+  span.style.cursor='pointer';
+  span.onclick=async event=>{
+   event.preventDefault();
+   event.stopPropagation();
+   try{
+    if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(value);
+    else{
+     const area=document.createElement('textarea');
+     area.value=value;area.style.position='fixed';area.style.opacity='0';
+     document.body.append(area);area.select();document.execCommand('copy');area.remove();
+    }
+    toast.show('坐标已复制');
+   }catch{toast.show('复制失败',{tone:'error'});}
+  };
+ });
  $('placemore').hidden=visible.length<=placeLimit;
 }
 $('placesearch').oninput=$('placestate').onchange=()=>{placeLimit=managementPageSize;renderPlaces();};$('placemore').onclick=()=>{placeLimit+=managementPageSize;renderPlaces();};
@@ -2568,61 +1911,35 @@ function applyTheme(key){
  }
  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme.canvas);
  document.body.setAttribute('data-theme',currentTheme);
- localStorage.setItem('atlas-theme',currentTheme);
+ store.set('atlas-theme',currentTheme);
  if(!collapsedSections.map)draw();
 }
-function renderThemeOptions(){
- const options=$('theme-options');
- options.innerHTML=['green','blue','purple','slate'].map(key=>{
-  const {name,accent}=colorsForMode(key);
-  return '<button type="button" data-theme-choice="'+key+'" aria-pressed="'+(key===currentTheme)+'">'+
-   '<span class="theme-main-swatch" style="background:'+accent+'" aria-hidden="true"></span>'+E(name)+'</button>';
- }).join('');
- for(const button of options.querySelectorAll('[data-theme-choice]'))button.onclick=()=>{
-  applyTheme(button.dataset.themeChoice);
-  for(const option of options.querySelectorAll('[data-theme-choice]')){
-   option.setAttribute('aria-pressed',String(option===button));
-  }
-  renderThemePreview(currentTheme);
- };
- renderThemePreview(currentTheme);
-}
-function renderThemePreview(key){
- const preview=$('theme-preview');
- const modes=[['auto',nightMode,'refresh','跟随系统'],['day',false,'sun','日间配色'],['night',true,'moon','夜间配色']];
- preview.innerHTML=modes.map(([mode,night,icon,label])=>{
-  const theme=(night?nightPalettes:palettes)[key];
-  const active=mode==='auto'?nightPref==='auto':nightPref===mode;
-  const swatches=mode==='auto'?'':'<span class="theme-swatches" aria-hidden="true">'+[theme.canvas,theme.soft,theme.accent,theme.highlight].map(color=>
-    '<i style="background:'+color+'"></i>').join('')+'</span>';
-  return '<button type="button" class="theme-preview-card'+(mode==='auto'?' is-auto':'')+'" data-color-choice="'+mode+
-   '" title="'+label+'" aria-label="'+label+'" aria-pressed="'+active+'">'+entityIcon(icon)+swatches+'</button>';
- }).join('');
- for(const button of preview.querySelectorAll('[data-color-choice]'))button.onclick=()=>{
-  if(button.dataset.colorChoice===nightPref)return;
-  setNightPreference(button.dataset.colorChoice);
- };
-}
-function colorsForMode(key,night=nightMode){return (night?nightPalettes:palettes)[key];}
+const themeOptions=createThemeOptions({
+ $,E,entityIcon,palettes,nightPalettes,
+ getTheme:()=>currentTheme,
+ onPickTheme:key=>applyTheme(key),
+ getNightMode:()=>nightMode,
+ getNightPref:()=>nightPref,
+ onPickNight:pref=>setNightPreference(pref),
+});
+const renderThemeOptions=()=>themeOptions.renderThemeOptions();
+const renderThemePreview=key=>themeOptions.renderThemePreview(key);
+const syncModeUi=()=>themeOptions.syncModeUi();
+const colorsForMode=(key,night)=>themeOptions.colorsForMode(key,night);
+
 function preferredNight(){return nightPref==='auto'?(nightQuery?nightQuery.matches:false):nightPref==='night';}
-function syncModeUi(){
- for(const choice of $('theme-options').querySelectorAll('[data-theme-choice]')){
-  const swatch=choice.querySelector('.theme-main-swatch');
-  if(swatch)swatch.style.background=colorsForMode(choice.dataset.themeChoice).accent;
- }
-}
 function applyNightMode(){
  nightMode=preferredNight();
  darkTilesFailed=false;
  if(nightMode)nightPlaceProvider='mella';
- localStorage.setItem('atlas-night',nightMode?'1':'0');
+ store.set('atlas-night',nightMode?'1':'0');
  applyTheme(currentTheme);
  syncModeUi();
  renderThemePreview(currentTheme);
 }
 function setNightPreference(pref){
  nightPref=['auto','day','night'].includes(pref)?pref:'auto';
- localStorage.setItem('atlas-night-pref',nightPref);
+ store.set('atlas-night-pref',nightPref);
  applyNightMode();
 }
 if(nightQuery){
@@ -2898,13 +2215,7 @@ async function updateSource(key,button,file){
   for(const control of controls)control.disabled=false;
  }
 }
-let sourceToastTimer;
-function showSourceToast(message){
- const toast=$('app-toast');
- clearTimeout(sourceToastTimer);
- toast.textContent=message;
- sourceToastTimer=setTimeout(()=>{toast.textContent='';},3200);
-}
+function showSourceToast(message){toast.show(message);}
 for(const button of document.querySelectorAll('[data-meta]')){
  button.onclick=()=>updateSource(button.dataset.meta,button);
 }
@@ -2947,8 +2258,9 @@ async function fetchJsonWithProgress(url,label){
 }
 async function loadCityBoundaries(){
  if(cityBoundaries)return;
- cityBoundaryRequest??=fetchJsonWithProgress('data/city-boundaries.json','城市边界').then(async data=>{
-  cityBoundaries=data;
+ cityBoundaryRequest??=fetchJsonWithProgress('data/city-boundaries.topo.json','城市边界').then(async data=>{
+  const decoded=data?.type==='Topology'?topoFeature(data,data.objects.boundaries):data;
+  cityBoundaries=decoded;
   cities=cityBoundaries.features.map(f=>f.properties).filter(p=>p.center);
   setupGaz();
   cache.clear();
@@ -2980,8 +2292,8 @@ async function loadMainMap(){
   $('mapnotice').textContent='正在加载地图…';
  }
  try{
-  if(level==='country'&&!world)worldRequest??=fetchJsonWithProgress('data/world.json','国家边界').then(data=>{
-   world=data;
+  if(level==='country'&&!world)worldRequest??=fetchJsonWithProgress('data/world.topo.json','国家边界').then(data=>{
+   world=data?.type==='Topology'?topoFeature(data,data.objects.world):data;
    setupGaz();
    cache.clear();
   }).finally(()=>{worldRequest=null;});
@@ -3036,46 +2348,21 @@ function loadVisitedCityBoundaries(){
   if(mapLevel()==='city')$('mapnotice').textContent=error.message;
  });
 }
-function annualYears(){
- const now=new Date().getFullYear();
- ensureTimelineYears();
- return source.length?{min:yearMin,max:Math.max(now,yearMax)}:{min:now,max:now};
-}
 let annualAvailableYears=[];
-function renderAnnualYearSelect(year,custom){
- const select=$('annual-year-select');
- select.innerHTML='<option value="range">跨年统计</option>'+
-  annualAvailableYears.map(value=>'<option value="'+value+'">'+value+'年</option>').join('');
- select.value=custom?'range':String(year);
-}
-function reviewEvents(from,to,includeOverlapping=false){
- ensureTimelineYears();
- const inRange=event=>event.start<=to&&(event.start>=from||includeOverlapping&&event.end>from);
- if(from>=new Date(yearMin,0,1)&&to<new Date(yearMax+1,0,1)){
-  ensureTimeline();
-  return timelineEvents.filter(inRange);
- }
- const events=expand(source,from,to,$('recurring').checked).events;
- return applyRules(events,rules,$('exclude').checked).events.filter(inRange);
-}
-let tripEvents=[],tripMap,tripMarkers,tripRoutes,tripLayerControl,tripShareData,tripTileLayer;
-const tripHiddenPlaces=new Map();
-let tripExportView;
-const tripExportSize=420;
-let tripLinesEnabled=true;
-const tripColors=['#3d664e','#315987','#874939','#695087','#856020','#2e6a71'];
-function tripProviderKey(){
- const stored=localStorage.getItem('atlas-trip-provider');
- return Object.hasOwn(basemaps,stored)?stored:'osm';
-}
-function setTripProvider(key){
- if(!Object.hasOwn(basemaps,key))key='osm';
- localStorage.setItem('atlas-trip-provider',key);
- if(!tripMap)return;
- if(tripTileLayer)tripMap.removeLayer(tripTileLayer);
- const {url,options}=basemaps[key];
- tripTileLayer=L.tileLayer(url,{maxZoom:18,...options}).addTo(tripMap);
-}
+const annualData=createAnnualData({
+ $,ensureTimelineYears,ensureTimeline,expand,applyRules,
+ getSource:()=>source,getTimelineEvents:()=>timelineEvents,getYearBounds:()=>({yearMin,yearMax}),getRules:()=>rules,
+ getChina:()=>china,getCityBoundaries:()=>cityBoundaries,getBaseCoords:()=>baseCoords,pos,getAvailableYears:()=>annualAvailableYears,activityStats,
+});
+const annualYears=()=>annualData.annualYears();
+const renderAnnualYearSelect=(year,custom)=>annualData.renderAnnualYearSelect(year,custom);
+const reviewEvents=(from,to,includeOverlapping)=>annualData.reviewEvents(from,to,includeOverlapping);
+const reviewPeriod=(from,to,custom)=>annualData.reviewPeriod(from,to,custom);
+const previousReviewYear=date=>annualData.previousReviewYear(date);
+const annualVisits=names=>annualData.annualVisits(names);
+const annualStats=period=>annualData.annualStats(period);
+const reviewTopPlaces=places=>annualData.reviewTopPlaces(places);
+
 function setupDesktopTypography(){
  if(mobileSource)return;
  const size=$('ui-font-size');
@@ -3083,340 +2370,36 @@ function setupDesktopTypography(){
   const value=12+i;
   return '<option value="'+value+'">'+value+' px</option>';
  }).join('');
- const savedSize=Number(localStorage.getItem('atlas-ui-font-size'));
+ const savedSize=Number(store.get('atlas-ui-font-size'));
  size.value=Number.isInteger(savedSize)&&savedSize>=12&&savedSize<=18?String(savedSize):'15';
  const apply=()=>{
   document.body.style.setProperty('--app-font-size',size.value+'px');
   scheduleSectionTools();
  };
  size.onchange=()=>{
-  localStorage.setItem('atlas-ui-font-size',size.value);
+  store.set('atlas-ui-font-size',size.value);
   apply();
  };
  apply();
  $('desktop-typography').hidden=false;
 }
-function tripDayLabel(day){
- if(day.number===null)return day.label;
- const [,month,date]=day.label.split('-').map(Number);
- const weekday='日一二三四五六'[new Date(day.label+'T00:00:00Z').getUTCDay()];
- return 'Day '+day.number+'：'+month+'月'+date+'日（'+weekday+'）';
-}
-function tripTabLabel(day){
- if(day.number===null)return E(day.label);
- const [,month,date]=day.label.split('-').map(Number);
- return '<span class="trip-date-long">'+month+'月'+date+'日</span><span class="trip-date-short">'+month+'/'+date+'</span>';
-}
-const tripDayColor=day=>day.number===null?'#6b6761':tripColors[(day.number-1)%tripColors.length];
-function tripDayBadge(number){
- if(number===null)return '?';
- if(number<=20)return String.fromCharCode(0x245f+number);
- if(number<=35)return String.fromCharCode(0x323c+number);
- if(number<=50)return String.fromCharCode(0x328d+number);
- return '('+number+')';
-}
-function updateTripLines(){
- if(!tripRoutes)return;
- if(tripLinesEnabled)tripRoutes.addTo(tripMap);
- else tripMap.removeLayer(tripRoutes);
-}
-function fitTripMap(map,points,padding,maxZoom){
- map.invalidateSize({pan:false,animate:false});
- map.fitBounds(points.map(point=>point.coord),{padding:[padding,padding],maxZoom,animate:false});
-}
-const tripResize=typeof ResizeObserver==='function'?new ResizeObserver(()=>{
- tripMap?.invalidateSize({pan:false,animate:false});
-}):null;
-function addTripRoutes(lines,layer){
- for(const {route,color} of lines){
-  L.polyline(route,{color,weight:3,opacity:.82,dashArray:'7 5',className:'trip-route-line',interactive:false}).addTo(layer);
- }
-}
-function addTripPins(points,layer){
- for(const {coord,badges,labels} of points){
-  const html=[...badges].map(([number,color])=>'<span class="trip-pin-badge" style="background:'+color+'">'+number+'</span>').join('');
-  const width=badges.size*22+(badges.size-1)*2;
-  const names=[...labels];
-  const icon=L.divIcon({className:'trip-pin',html,iconSize:[width,22],iconAnchor:[width/2,11]});
-  const marker=L.marker(coord,{icon,alt:names.join('、')});
-  const hint=$('trip-point-hint'),container=$('trip-map');
-  const show=event=>{
-   if(event.originalEvent)showMapHint(hint,container,event.originalEvent,names.join('\n'));
-  };
-  marker.on('mouseover mousemove',event=>{if(!isMapTouch(event.originalEvent))show(event);});
-  marker.on('mouseout',()=>{hint.hidden=true;});
-  marker.on('click',event=>{stopVisitEvent(event.originalEvent);show(event);});
-  marker.addTo(layer);
- }
-}
-function tripDayKey(day){return day.number===null?day.label:'#'+day.number;}
-function renderTripDays(days,overview,hiddenByDay){
- const list=$('trip-locations');
- const groups=days.map(day=>{
-  const hiddenSet=hiddenByDay.get(tripDayKey(day));
-  return {day,label:tripDayLabel(day),color:tripDayColor(day),locations:day.places.map(name=>{
-   const position=pos(name);
-   return {name,position,located:position?.precision==='exact'&&validCoord(position),hidden:Boolean(hiddenSet&&hiddenSet.has(name))};
-  })};
- });
- list.innerHTML=groups.map(({day,label,color,locations})=>{
-  const stops=locations.map(({name,located,hidden})=>located
-   ?'<li><button type="button" class="trip-place-toggle" title="切换地图显示" data-trip-place="'+E(name)+'" data-trip-day="'+E(tripDayKey(day))+'" aria-pressed="'+(!hidden)
-    +'"><span>'+E(name)+'</span><small aria-hidden="true">已隐藏</small></button></li>'
-   :'<li class="trip-place-unlocated">'+E(name)+' <small>未定位</small></li>').join('');
-  return '<details class="trip-group" open><summary><i style="background:'+color+'" aria-hidden="true"></i>'+E(label)
-   +'</summary>'+(stops?'<ol>'+stops+'</ol>':'<p>暂无地点记录。</p>')+'</details>';
- }).join('');
- list.scrollTop=0;
- list.onclick=event=>{
-  const button=event.target.closest('[data-trip-place]');
-  if(!button)return;
-  const {tripPlace:name,tripDay:dayKey}=button.dataset;
-  let set=hiddenByDay.get(dayKey);
-  if(!set){set=new Set();hiddenByDay.set(dayKey,set);}
-  const hidden=!set.has(name);
-  if(hidden)set.add(name);else set.delete(name);
-  const group=groups.find(item=>tripDayKey(item.day)===dayKey);
-  const location=group?.locations.find(item=>item.name===name);
-  if(location)location.hidden=hidden;
-  for(const control of list.querySelectorAll('[data-trip-place]')){
-   if(control.dataset.tripPlace===name&&control.dataset.tripDay===dayKey)control.setAttribute('aria-pressed',String(!hidden));
-  }
-  renderTripMap(groups,overview,false);
- };
- renderTripMap(groups,overview,true);
-}
-function renderTripMap(groups,overview,refit){
- const canvas=$('trip-map');
- $('trip-point-hint').hidden=true;
- tripMarkers?.clearLayers();
- tripRoutes?.clearLayers();
- const pointsByCoordinate=new Map(),lines=[];
- for(const {day,color,locations} of groups){
-  const route=[];
-  for(const [index,{name,position,located,hidden}] of locations.entries()){
-   if(located&&!hidden){
-    const coord=[position.lat,position.lon],key=coord.join(',');
-    const number=overview?(day.number??'?'):index+1;
-    if(!pointsByCoordinate.has(key))pointsByCoordinate.set(key,{coord,badges:new Map(),labels:new Set()});
-    const point=pointsByCoordinate.get(key);
-    point.badges.set(number,color);
-    point.labels.add(overview?tripDayBadge(day.number)+' '+name:name);
-    route.push(coord);
-   }
-  }
-  if(day.number!==null&&route.length>1)lines.push({route,color,number:day.number});
- }
- const points=[...pointsByCoordinate.values()];
- const shareGroups=groups.map(group=>({...group,locations:group.locations
-  .flatMap((location,index)=>location.hidden?[]:[{...location,number:index+1}])}));
- tripShareData={groups:shareGroups,points,lines,overview};
- updateTripShareControls();
- const hasLocations=groups.some(group=>group.locations.length);
- const hasLocatedStops=groups.some(group=>group.locations.some(location=>location.located));
- canvas.hidden=!points.length;
- $('trip-status').textContent=!hasLocations?'暂无地点记录。':points.length?''
-  :hasLocatedStops?'当前没有显示在地图上的地点。':'暂无已定位的地点。';
- if(!points.length)return;
- const initialize=!tripMap;
- if(initialize){
-  tripMap=L.map('trip-map',{zoomAnimation:false,fadeAnimation:false,scrollWheelZoom:false}).setView(points[0].coord,14);
-  tripMap.on('click dragstart zoomstart',()=>{$('trip-point-hint').hidden=true;});
-  tripResize?.observe(canvas);
-  tripRoutes=L.layerGroup();
-  tripMarkers=L.layerGroup().addTo(tripMap);
-  const layerMenu=L.control({position:'topright'});
-  layerMenu.onAdd=()=>{
-   tripLayerControl=createMapLayerMenu('trip-layer-control',[['routes','连线']],()=>tripLinesEnabled,
-    (_,checked)=>{tripLinesEnabled=checked;},updateTripLines);
-   const basemap=document.createElement('div');
-   basemap.className='map-basemap-control';
-   basemap.innerHTML='<label for="trip-provider">底图</label><select id="trip-provider">'+basemapOptions+'</select>';
-   const select=basemap.querySelector('select');
-   select.value=tripProviderKey();
-   select.onchange=()=>setTripProvider(select.value);
-   tripLayerControl.append(basemap);
-   return tripLayerControl;
-  };
-  layerMenu.addTo(tripMap);
- }
- tripLayerControl.hidden=false;
- const routeOption=tripLayerControl.querySelector('[name="routes"]');
- if(routeOption)routeOption.disabled=!lines.length;
- addTripRoutes(lines,tripRoutes);
- updateTripLines();
- addTripPins(points,tripMarkers);
- if(initialize||refit)fitTripMap(tripMap,points,24,15);
- if(initialize){
-  setTripProvider(tripProviderKey());
- }
-}
-function renderTrip(event){
- const title=$('trip-title'),summary=$('trip-summary'),tabs=$('trip-day-tabs');
- const nav=$('trip-day-nav');
- $('trip-share').hidden=!event;
- title.textContent=event?.title||'旅游行程';
- if(!event){
-  nav.hidden=true;
-  summary.innerHTML='';
-  tabs.innerHTML='';
-  renderTripDays([],true,new Map());
-  $('trip-status').textContent='日历里没有识别到「××之旅」事件。';
-  return;
- }
- const {start,end,days}=tripDetails(event);
- const key=eventKey(event);
- if(!tripHiddenPlaces.has(key))tripHiddenPlaces.set(key,new Map());
- const hiddenByDay=tripHiddenPlaces.get(key);
- summary.innerHTML='<span>'+E(tripDateRange(start,end))+'</span>'
-  +(event.partners.length?'<span class="trip-partners" aria-label="'+E('同伴：'+event.partners.join('、'))+'">'
-   +entityIcon('person')+event.partners.map(name=>'<span>'+E(name)+'</span>').join(' ')+'</span>':'');
- const overview=start!==end;
- nav.hidden=!overview;
- tabs.innerHTML=overview?'<button type="button" data-trip-day="-1" class="active">总览</button>'
-  +days.map((day,i)=>'<button type="button" data-trip-day="'+i+'" aria-label="'+E(tripDayLabel(day))+'">'+tripTabLabel(day)+'</button>').join(''):'';
- nav.scrollLeft=0;
- setupSlidingTabs(tabs.querySelectorAll('[data-trip-day]'),button=>{
-  const index=Number(button.dataset.tripDay);
-  renderTripDays(index===-1?days:[days[index]],index===-1,hiddenByDay);
-  button.scrollIntoView({block:'nearest',inline:'nearest'});
-  return $('trip-locations');
- });
- renderTripDays(days,overview,hiddenByDay);
-}
-function clearTripExportMap(){
- tripExportView?.map.remove();
- tripExportView=null;
-}
-function prepareTripExportMap(data){
- if(tripExportView?.data===data)return tripExportView;
- clearTripExportMap();
- const element=$('trip-export-map');
- element.style.width=element.style.height=tripExportSize+'px';
- const map=L.map(element,{zoomAnimation:false,fadeAnimation:false,zoomControl:false,attributionControl:false,boxZoom:false,
-  scrollWheelZoom:false,doubleClickZoom:false,dragging:false,touchZoom:false,keyboard:false,zoomSnap:.25});
- const {url,options,exportCredit}=basemaps[tripProviderKey()];
- const view={map,data,credit:exportCredit};
- tripExportView=view;
- fitTripMap(map,data.points,28,15);
- view.tiles=L.tileLayer(url,{maxZoom:18,...options,crossOrigin:true}).addTo(map);
- return view;
-}
-async function updateTripShareControls(){
- const data=tripShareData,event=tripEvents[Number($('trip-choice').value)];
- if(!reportPreviewDialog.open||$('trip-share-options').hidden||!data||!event)return;
- const {groups,points,lines,overview}=data;
- const mapOption=$('trip-share-map'),lineOption=$('trip-share-lines');
- const showPlaces=$('trip-share-places').checked;
- mapOption.disabled=!showPlaces||!points.length;
- const showMap=!mapOption.disabled&&mapOption.checked;
- lineOption.disabled=!showMap||!lines.length;
- const routes=!lineOption.disabled&&lineOption.checked?lines:[];
- const partners=$('trip-share-people').checked?event.partners:[];
- await prepareReportPreview(async current=>{
-  if(!showMap)clearTripExportMap();
-  const view=showMap?prepareTripExportMap(data):null;
-  const {drawTripShare,captureTripMap}=await import('./lib/trip-share.js');
-  if(!current())return;
-  if(view)view.capture??=captureTripMap(view.map,view.tiles,view.credit);
-  const mapImage=view?await view.capture:null;
-  if(!current())return;
-  const {start,end}=tripDates(event);
-  const dates=overview?tripDateRange(start,end):groups[0]?.day.label;
-  const {dark:deep,muted,soft,accent}=palettes[currentTheme];
-  const title=tripPlace(event);
-  const canvas=drawTripShare({title,dates,partners,groups,points,lines:routes,overview,showPlaces,showMap,
-   palette:{deep,muted,soft,accent},mapImage});
-  const selected=overview?start:groups[0]?.day.label||start;
-  const filename=tripShareFilename(title,selected,overview?end:selected);
-  return {canvas,filename,label:title+'行程分享图',notice:showMap&&!mapImage?'底图暂不可用，已保留点位。':''};
- },()=>{
-  clearTripExportMap();
-  return showMap?'未能生成带地图的预览。可取消「地图」后重新生成。':
-   '未能生成预览。请关闭导出预览，再从行程重新打开。';
- });
-}
-$('trip-share').onclick=()=>{
- $('trip-share-people').checked=false;
- $('trip-share-lines').checked=tripLinesEnabled;
- openReportPreview('行程 PNG 预览',true);
- updateTripShareControls();
-};
-for(const id of ['trip-share-places','trip-share-map','trip-share-lines','trip-share-people'])$(id).onchange=updateTripShareControls;
-let tripOpenRequest=0;
-async function openTrips(selected){
- const request=++tripOpenRequest;
- ensureTimeline();
- tripEvents=timelineEvents.filter(isTrip);
- let index=selected?tripEvents.findIndex(event=>event.uid===selected.uid&&+event.start===+selected.start):0;
- if(index<0){
-  tripEvents=[selected,...tripEvents];
-  index=0;
- }
- const choice=$('trip-choice');
- choice.hidden=!tripEvents.length;
- choice.innerHTML=tripEvents.map((event,i)=>'<option value="'+i+'">'+E(tripSelectLabel(event))+'</option>').join('');
- choice.value=String(index);
- const dialog=$('trip-dialog');
- rememberFootprintPosition();
- if(!dialog.open)dialog.showModal();
- $('trips').setAttribute('aria-pressed','true');
- if(!china&&tripEvents.length){
-  choice.disabled=true;
-  $('trip-share').hidden=true;
-  $('trip-day-nav').hidden=true;
-  $('trip-status').textContent='正在加载行程地点…';
-  try{await loadChina();}catch{}
-  if(!dialog.open||request!==tripOpenRequest)return;
- }
- choice.disabled=false;
- renderTrip(tripEvents[index]);
-}
-$('trips').onclick=()=>openTrips();
-$('trip-choice').onchange=()=>renderTrip(tripEvents[Number($('trip-choice').value)]);
-$('trip-close').onclick=()=>$('trip-dialog').close();
-$('trip-dialog').onclose=()=>{
- if($('trip-dialog').open)return;
- restoreFootprintPosition();
- $('trips').setAttribute('aria-pressed','false');
- tripHiddenPlaces.clear();
- tripResize?.disconnect();
- if(tripMap)tripMap.remove();
- tripMap=tripMarkers=tripRoutes=tripLayerControl=tripShareData=tripTileLayer=null;
-};
+const trips=createTrips({
+ $,E,entityIcon,basemapOptions,basemaps,store,L,pos,validCoord,showMapHint,isMapTouch,stopVisitEvent,createMapLayerMenu:(...args)=>createMapLayerMenu(...args),setupSlidingTabs,ensureTimeline,loadChina,eventKey,rememberFootprintPosition,restoreFootprintPosition,
+ openReportPreview:(...args)=>openReportPreview(...args),
+ prepareReportPreview:(...args)=>prepareReportPreview(...args),
+ getPalette:()=>palettes[currentTheme],
+ getTimelineEvents:()=>timelineEvents,
+ getChina:()=>china,
+});
+const openTrips=(selected)=>trips.openTrips(selected);
+const renderTrip=(event)=>trips.renderTrip(event);
+const clearTripExportMap=()=>trips.clearTripExportMap();
+const updateTripShareControls=()=>trips.updateTripShareControls();
+
 setupDesktopTypography();
 setupSplitter();
-const reviewDateFormat=date=>date.getFullYear()+'年'+(date.getMonth()+1)+'月'+date.getDate()+'日';
-function reviewPeriod(from,to,custom){
- const start=new Date(from+'T00:00:00'),end=new Date(to+'T23:59:59.999');
- if(!from||!to||isNaN(start)||isNaN(end)||start>end)return null;
- const heading=custom?'跨年统计':start.getFullYear()+' 年度回顾';
- const filename=custom?'跨年统计_'+from+'_'+to:start.getFullYear()+'-年度回顾';
- return {start,end,heading,filename,custom,dates:custom?reviewDateFormat(start)+' – '+reviewDateFormat(end):''};
-}
-function previousReviewYear(date){
- const year=date.getFullYear()-1,month=date.getMonth();
- const day=Math.min(date.getDate(),new Date(year,month+1,0).getDate());
- return new Date(year,month,day,date.getHours(),date.getMinutes(),date.getSeconds(),date.getMilliseconds());
-}
 let shanghaiLandmarks,shanghaiLandmarkRequest,shanghaiBase,shanghaiLayerControl,domesticLayerControl;
-function createMapLayerMenu(className,options,isChecked,onChange,redraw=draw){
- const control=L.DomUtil.create('details','leaflet-control map-layer-control '+className);
- control.hidden=true;
- control.innerHTML='<summary>图层</summary><div>'+options.map(([key,label,group])=>
-  '<label><input type="'+(group?'radio':'checkbox')+'" name="'+(group||key)+'"'+
-  (group?' value="'+key+'"':'')+'> '+label+'</label>').join('')+'</div>';
- const optionKey=input=>input.type==='radio'?input.value:input.name;
- for(const input of control.querySelectorAll('input'))input.checked=isChecked(optionKey(input));
- control.addEventListener('change',event=>{
-  if(event.target.tagName==='SELECT')return;
-  onChange(optionKey(event.target),event.target.checked);
-  redraw();
- });
- L.DomEvent.disableClickPropagation(control);
- L.DomEvent.disableScrollPropagation(control);
- return control;
-}
+const createMapLayerMenu=createLayerMenuFactory({getDraw:()=>draw});
 const placeLayerMenu=L.control({position:'topright'});
 placeLayerMenu.onAdd=()=>{
  placeToggles=createMapLayerMenu('place-layer-control',[['heatmap','热力图'],['aggregate','聚合']],
@@ -3463,7 +2446,7 @@ shanghaiToggles.onAdd=()=>{
   [['metro','轨道交通'],['roads','主要道路'],['boundaries','区行政边界'],['landmarks','主要地标'],['aggregate','聚合地点']],
   name=>shanghaiLayerOptions[name],(name,checked)=>{
    shanghaiLayerOptions[name]=checked;
-   localStorage.setItem('atlas-shanghai-layers',JSON.stringify(shanghaiLayerOptions));
+   store.set('atlas-shanghai-layers',JSON.stringify(shanghaiLayerOptions));
   });
  return shanghaiLayerControl;
 };
@@ -3638,86 +2621,6 @@ function drawShanghaiOverview(){
  renderRegionLabels();
 }
 const provinceCities=new Set(['北京市','上海市','天津市','重庆市','香港特别行政区','澳门特别行政区']);
-function annualVisits(names){
- const visits={countries:new Set(),provinces:new Set(),cities:new Set(),cityPoints:new Map(),shanghaiPoints:[],shanghaiUnlocated:0};
- const provinceNames=china.features.map(f=>f.properties.name).filter(Boolean);
- for(const name of names){
-  const row=baseCoords.get(normalizePlace(name));
-  const position=pos(name);
-  const region={country:row?.country,province:row?.province,city:row?.city,...position};
-  const province=provinceNames.find(n=>n===region.province||shortRegionName(n)===shortRegionName(region.province));
-  const country=normalizePlace(region.country||(province?'中国':''));
-  if(country)visits.countries.add(country);
-  const shanghaiAddress=/^(?:中国\s*)?(?:上海市|上海(?=\s|[^\s]{1,6}区))/.test(row?.address?.trim()||'');
-  const inShanghai=(!region.country||region.country==='中国')&&(province===shanghaiName||
-   !province&&(shortRegionName(region.city)===shortRegionName(shanghaiName)||/^31\d{4}$/.test(row?.adcode||'')||shanghaiAddress));
-  if(inShanghai){
-   if(position?.precision==='exact')visits.shanghaiPoints.push({name,lat:position.lat,lon:position.lon});
-   else visits.shanghaiUnlocated++;
-  }
-  if(!province||region.country&&region.country!=='中国')continue;
-  visits.provinces.add(province);
-  if(!region.city)continue;
-  if(provinceCities.has(province)){
-   visits.cities.add(cityKey(province,province));
-   continue;
-  }
-  const candidates=cityBoundaries.features.filter(f=>f.properties.province===province);
-  const feature=candidates.find(f=>f.properties.name===region.city)
-   ||candidates.find(f=>f.properties.level==='city'&&shortRegionName(f.properties.name)===shortRegionName(region.city));
-  const key=cityKey(province,feature?.properties.name||region.city);
-  if(feature){
-   visits.cities.add(key);
-  }else if(position?.precision==='exact'){
-   visits.cities.add(key);
-   visits.cityPoints.set(key,position);
-  }
- }
- return visits;
-}
-function annualStats(period){
- const {start,end,custom}=period;
- const splitTrips=$('split-trip-days').checked;
- const candidates=reviewEvents(start,end,splitTrips);
- const evs=candidates.filter(event=>event.start>=start);
- const rows=[...occurrenceDays(candidates,start,end,splitTrips)];
- const mergeSameDay=$('merge-same-day').checked;
- const places=occurrenceCounts(rows,row=>row.places,mergeSameDay);
- const months=Array(12).fill(0);
- for(const {start} of evs)months[start.getMonth()]++;
- const monthlyRows=Array.from({length:12},()=>[]);
- for(const row of rows)monthlyRows[new Date(row.day).getUTCMonth()].push(row);
- const monthDetails=monthlyRows.map(monthRows=>{
-  const monthPlaces=occurrenceCounts(monthRows,row=>row.places,mergeSameDay);
-  return {days:new Set(monthRows.map(row=>row.day)).size,places:monthPlaces.size,top:reviewTopPlaces(monthPlaces)};
- });
- const visits=annualVisits(places.keys());
- const shanghaiPoints=shanghaiMapPlaces(cityBoundaries,visits.shanghaiPoints,reviewMapOptions.includeChongming);
- const stats=activityStats(evs,rows,places);
- if(!custom){
-  ensureTimeline();
-  const earlierPlaces=new Set();
-  for(const row of occurrenceDays(timelineEvents,new Date(yearMin,0,1),new Date(+start-1),splitTrips)){
-   for(const name of row.places)earlierPlaces.add(name);
-  }
-  const newPlaces=[...places.keys()].filter(name=>!earlierPlaces.has(name)).length;
-  const delta=evs.length-reviewEvents(previousReviewYear(start),previousReviewYear(end)).length;
-  stats[0]=['事件',evs.length,'('+(delta>0?'+':'')+delta+')','较上年事件数变化'];
-  stats[2]=['地点',places.size,'('+newPlaces+')','新到访地点'];
- }
- return {
-  ...period,months,monthDetails,visits,shanghaiPoints,stats,
-  monthTitle:start.getFullYear()!==end.getFullYear()?'月度分布（按月份汇总）':'月度分布',
-  shanghaiCoverage:shanghaiPoints.length+' 个地点',
-  shanghaiNote:visits.shanghaiUnlocated?visits.shanghaiUnlocated+' 个地点缺少精确坐标':'',
-  coverage:(visits.countries.size>1?visits.countries.size+' 个国家/地区 · ':'')
-   +visits.provinces.size+' 个省份 · '+visits.cities.size+' 个城市',
-  top:reviewTopPlaces(places)
- };
-}
-function reviewTopPlaces(places){
- return [...places].sort((a,b)=>b[1]-a[1]).slice(0,5);
-}
 function setupAnnualMonths(report,highlight,palette,selected){
  const grid=$('annual-months'),title=$('annual-month-heading'),summary=$('annual-month-stats'),list=$('annual-month-places');
  const buttons=[...grid.querySelectorAll('[data-annual-month]')];
@@ -3732,7 +2635,7 @@ function setupAnnualMonths(report,highlight,palette,selected){
   summary.hidden=!detail;
   summary.textContent=detail?report.months[month]+' 个事件 · '+detail.days+' 天 · '+detail.places+' 个地点':'';
   list.innerHTML=(detail?.top??report.top).map(([name,total])=>'<div class="annual-row"><span class="annual-name" title="'+E(name)+'">'+E(name)+'</span><b>'+total+'</b></div>').join('')
-   ||'<div class="empty">暂无地点记录</div>';
+   ||emptyState({icon:'place',text:'暂无地点记录'});
  };
  const sync=()=>{
   for(const [index,button] of buttons.entries())button.setAttribute('aria-pressed',String(index===selected));
@@ -3765,7 +2668,7 @@ function reviewStatCards(stats){
 function editMetroExpense(filename){
  const expense=$('annual-metro-expense'),button=$('annual-metro-edit'),key='atlas-metro-expense:'+filename;
  let amount='';
- try{amount=localStorage.getItem(key)||'';}catch{}
+ try{amount=store.get(key)||'';}catch{}
  const display=()=>{
   expense.hidden=true;
   button.hidden=false;
@@ -3786,7 +2689,7 @@ function editMetroExpense(filename){
   }else{
    amount=expense.value;
    $('annual-status').textContent='';
-   try{if(amount)localStorage.setItem(key,amount);else localStorage.removeItem(key);}catch{}
+   try{if(amount)store.set(key,amount);else store.remove(key);}catch{}
   }
   display();
  };
@@ -3853,6 +2756,7 @@ function renderAnnual(year,custom=$('annual-year-select').value==='range',select
   +'<div id="annual-months" class="annual-months" role="group" aria-labelledby="annual-month-title">'+bars+'</div>'
   +'<div id="annual-month-detail" class="annual-month-detail"><div class="annual-month-detail-head" aria-live="polite"><h4 id="annual-month-heading"></h4>'
   +'<small id="annual-month-stats" hidden></small></div><div id="annual-month-places" class="annual-top-list"></div></div></section>';
+ countUpAll($('annual-body'),'.annual-stat b');
  const selectedMonthValue=setupAnnualMonths(report,highlight,palette,selectedMonth);
  const nationalMap=$('annual-map'),shanghaiMap=$('annual-shanghai-map'),tooltip=$('annual-shanghai-tooltip');
  const isCompact=()=>nationalMap.clientWidth>0&&nationalMap.clientWidth<480;
@@ -3891,7 +2795,7 @@ function renderAnnual(year,custom=$('annual-year-select').value==='range',select
   control.onchange=()=>{
    if(control.disabled)return;
    reviewMapOptions[key]=control.checked;
-   try{localStorage.setItem('atlas-review-map-options',JSON.stringify(reviewMapOptions));}catch{}
+   try{store.set('atlas-review-map-options',JSON.stringify(reviewMapOptions));}catch{}
    if(key==='includeChongming'){
     renderAnnual(year,custom,selectedMonthValue());
     $(id).focus?.({preventScroll:true});
@@ -3930,92 +2834,9 @@ function renderAnnual(year,custom=$('annual-year-select').value==='range',select
   },()=> '未能生成预览。请关闭预览后重试。');
  };
 }
-async function encodePng(image){
- const png=await new Promise(resolve=>image.toBlob(resolve,'image/png'));
- if(!png)throw Error('PNG 编码失败');
- return png;
-}
-function downloadImage(png,filename,dialog){
- const url=URL.createObjectURL(png);
- const link=document.createElement('a');
- link.download=filename+'.png';
- link.href=url;
- // A native modal makes the surrounding page inert.
- dialog.append(link);
- link.click();
- link.remove();
- setTimeout(()=>URL.revokeObjectURL(url),30000);
-}
-const reportPreviewDialog=$('report-preview-dialog'),reportPreviewImage=$('report-preview-image');
-const reportPreviewSave=$('report-preview-save'),reportPreviewStatus=$('report-preview-status');
-let reportPreviewRequest=0,preparedReport;
-function openReportPreview(title,trip=false){
- $('report-preview-title').textContent=title;
- $('trip-share-options').hidden=!trip;
- reportPreviewDialog.showModal();
-}
-async function prepareReportPreview(render,errorMessage){
- const request=++reportPreviewRequest;
- const current=()=>reportPreviewDialog.open&&request===reportPreviewRequest;
- preparedReport=null;
- reportPreviewSave.disabled=true;
- reportPreviewStatus.textContent='正在生成预览…';
- reportPreviewImage.setAttribute('aria-busy','true');
- if(!reportPreviewImage.querySelector('canvas')){
-  reportPreviewImage.innerHTML='<div class="loading-placeholder preview-placeholder" aria-hidden="true"></div>';
- }
- reportPreviewImage.hidden=false;
- try{
-  if(typeof requestAnimationFrame==='function')await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
-  if(!current())return;
-  const result=await render(current);
-  if(!current())return;
-  result.canvas.setAttribute('role','img');
-  result.canvas.setAttribute('aria-label',result.label);
-  reportPreviewImage.replaceChildren(result.canvas);
-  reportPreviewImage.scrollTop=0;
-  reportPreviewImage.hidden=false;
-  preparedReport=result;
-  reportPreviewSave.disabled=false;
-  reportPreviewStatus.textContent=result.notice||'';
- }catch{
-  if(!current())return;
-  reportPreviewImage.replaceChildren();
-  reportPreviewImage.hidden=true;
-  reportPreviewStatus.textContent=errorMessage();
- }finally{
-  if(current())reportPreviewImage.setAttribute('aria-busy','false');
- }
-}
-$('report-preview-close').onclick=()=>reportPreviewDialog.close();
-reportPreviewDialog.onclose=()=>{
- if(reportPreviewDialog.open)return;
- ++reportPreviewRequest;
- preparedReport=null;
- clearTripExportMap();
- reportPreviewImage.replaceChildren();
- reportPreviewImage.hidden=true;
- reportPreviewImage.setAttribute('aria-busy','false');
- reportPreviewSave.disabled=true;
- reportPreviewStatus.textContent='';
-};
-reportPreviewSave.onclick=async()=>{
- const prepared=preparedReport;
- if(!prepared)return;
- const current=()=>reportPreviewDialog.open&&preparedReport===prepared;
- reportPreviewSave.disabled=true;
- reportPreviewStatus.textContent='正在生成 PNG…';
- try{
-  const png=await encodePng(prepared.canvas);
-  if(!current())return;
-  downloadImage(png,prepared.filename,reportPreviewDialog);
-  reportPreviewStatus.textContent='已生成 PNG。请在浏览器的下载列表查看。';
- }catch{
-  if(current())reportPreviewStatus.textContent='浏览器未能保存 PNG。请关闭其他页面后重试，或用桌面浏览器导出。';
- }finally{
-  if(current())reportPreviewSave.disabled=false;
- }
-};
+const reportPreview=createReportPreview({$,clearTripExportMap});
+const {openReportPreview,prepareReportPreview}=reportPreview;
+
 let annualOpenRequest=0;
 async function openAnnualReview(){
  const overlay=$('annual-review');
@@ -4117,7 +2938,32 @@ for(const [id,step] of [['annual-prev',1],['annual-next',-1]]){
   if(year)renderAnnual(year,false);
  };
 }
+const commandPalette=createCommandPalette({
+ $,
+ openAnnualReview,
+ openTrips,
+ openSettings:()=>$('toggle-settings').click(),
+ toggleNight:()=>setNightPreference(nightMode?'day':'night'),
+ applyTheme:key=>applyTheme(key),
+ setTimeRange,
+ expandTimeline:()=>setSectionCollapsed('timeline',false),
+ setEntityFilter:(field,name)=>setEntityFilter(field,name),
+ getYears:()=>{const {min,max}=annualYears();const years=[];for(let year=max;year>=min&&years.length<12;year--)years.push(year);return years;},
+ getPlaces:()=>[...new Set(reference.places.map(place=>place.location))].slice(0,25),
+ getThemes:()=>Object.entries(palettes).map(([key,value])=>[key,value.name]),
+ clearFilters:()=>{activeCriteria=[];$('search').value='';refresh();fitPoints();},
+ focusSearch:()=>$('search').focus?.(),
+ notify:message=>toast.show(message),
+});
+
+function renderEventSkeleton(count=6){
+ const rows=Array.from({length:count},()=>'<div class="skeleton-row"><span class="skeleton-block skeleton-time"></span><span class="skeleton-block skeleton-title"></span></div>').join('');
+ $('events').innerHTML='<div class="event-skeleton" role="status" aria-label="正在载入事件">'+rows+'</div>';
+}
+const shortcutsHelp=createShortcuts({$});
+
 async function startAtlas(){
+ renderEventSkeleton();
  const [config,places,calendar]=await Promise.allSettled([
   readConfigFiles(),readCSV(),fetchCalendar(),
  ]);
@@ -4131,7 +2977,7 @@ async function startAtlas(){
  reportSource('blacklist',config.status==='rejected'?config.reason:null);
  if(calendarError){
   const message=calendarError.status===404?(mobileImport?'导入 ICS 日历后即可查看时间分布。':'请把 calendar.ics 放到 atlas-data，然后重新读取。'):sourceHelp.calendar;
-  $('events').innerHTML='<div class="empty" role="status">'+message+' <button type="button" data-open-source-settings>打开数据设置</button></div>';
+  $('events').innerHTML=emptyState({icon:'calendar-day',text:message,action:'<button type="button" data-open-source-settings>打开数据设置</button>',role:'status'});
   $('events').querySelector('[data-open-source-settings]')?.addEventListener('click',openDataSettings);
   draw();
  }

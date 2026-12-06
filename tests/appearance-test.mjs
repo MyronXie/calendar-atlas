@@ -6,7 +6,7 @@ assert.equal(coordinateLabel({lat:-31.114,lon:-131.224}),'31.114°S,131.224°W')
 assert.equal(coordinateLabel({lat:'',lon:''}),'');
 assert.equal(coordinateLabel(null),'');
 assert.equal(resolveTheme('invalid'),'green');
-assert.equal(Object.keys(palettes).length,8);
+assert.equal(Object.keys(palettes).length,4);
 assert.equal(palettes.green.muted,'#596d5e');
 assert.equal(palettes.green.line,'#dae4d7');
 const luminance=color=>color.slice(1).match(/../g).map(part=>parseInt(part,16)/255)

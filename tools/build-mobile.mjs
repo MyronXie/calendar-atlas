@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {atlasFiles,atlasDataDirectory} from '../server/atlas-data.mjs';
 import {partitionCityBoundaries} from '../lib/city-boundary-data.mjs';
+import {feature as topoFeature} from '../vendor/topojson-client.mjs';
 import {palettes} from '../lib/appearance.js';
 import {stampAppVersion} from '../server/app-version.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -18,19 +19,21 @@ const appIcons = [
   {src:'assets/icons/icon-512.png', sizes:'512x512', type:'image/png', purpose:'any maskable'},
 ];
 const staticFiles = [
-  'style.css', 'lib/core.js', 'lib/data-formats.js', 'lib/place-name.js', 'lib/geo.js', 'lib/place-categories.js', 'lib/organize.js', 'lib/basemaps.js', 'lib/filters.js', 'lib/appearance.js', 'lib/timeline.js', 'lib/annual-review.js',
+  'style.css', 'lib/core.js', 'lib/data-formats.js', 'lib/place-name.js', 'lib/geo.js', 'lib/place-categories.js', 'lib/country-names.js', 'lib/organize.js', 'lib/basemaps.js', 'lib/filters.js', 'lib/appearance.js', 'lib/timeline.js', 'lib/annual-review.js',
   'lib/travel.js', 'lib/trip-share.js', 'lib/activity.js',
-  'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet.markercluster.js', 'vendor/MarkerCluster.css', 'vendor/leaflet-heat.js', 'vendor/ical.min.js',
-  'data/world.json', 'data/china.json', 'data/shanghai-landmarks.json',
+  'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet.markercluster.js', 'vendor/MarkerCluster.css', 'vendor/leaflet-heat.js', 'vendor/ical.min.js', 'vendor/topojson-client.mjs', 'vendor/pinyin-pro.mjs', 'vendor/fuse.mjs',
+  'data/world.topo.json', 'data/china.json', 'data/shanghai-landmarks.json',
   'assets/icons/favicon-32.png', 'assets/icons/apple-touch-icon.png', ...appIcons.map(icon => icon.src),
 ];
+for (const file of (await fs.readdir(path.join(root, 'ui')).catch(() => [])).filter(name => name.endsWith('.js'))) staticFiles.push('ui/' + file);
 
 await fs.rm(out, { recursive: true, force: true });
-for (const dir of ['data', 'vendor', 'assets/icons', 'lib']) await fs.mkdir(path.join(out, dir), { recursive: true });
+for (const dir of ['data', 'vendor', 'assets/icons', 'lib', 'ui']) await fs.mkdir(path.join(out, dir), { recursive: true });
 for (const file of staticFiles) await fs.copyFile(path.join(root, file), path.join(out, file));
 await fs.cp(path.join(root,'vendor','qrcode-terminal'),path.join(out,'vendor','qrcode-terminal'),{recursive:true});
-const fullBoundaries='data/city-boundaries.json';
-const {index,provinces}=partitionCityBoundaries(JSON.parse(await rd(fullBoundaries)));
+const fullBoundaries='data/city-boundaries.topo.json';
+const boundaryData=JSON.parse(await rd(fullBoundaries));
+const {index,provinces}=partitionCityBoundaries(boundaryData.type==='Topology'?topoFeature(boundaryData,boundaryData.objects.boundaries):boundaryData);
 await fs.copyFile(path.join(root,fullBoundaries),path.join(out,fullBoundaries));
 await fs.writeFile(path.join(out,'data/city-index.json'),JSON.stringify(index));
 await fs.mkdir(path.join(out,'data/cities'));
@@ -59,7 +62,7 @@ await fs.writeFile(path.join(out, 'manifest.webmanifest'), JSON.stringify({
 }, null, 2));
 
 // service worker
-const optionalAssets=[fullBoundaries,'data/china.json','data/city-index.json','data/world.json','data/shanghai-landmarks.json','vendor/leaflet-heat.js'];
+const optionalAssets=[fullBoundaries,'data/china.json','data/city-index.json','data/world.topo.json','data/shanghai-landmarks.json','vendor/leaflet-heat.js','vendor/pinyin-pro.mjs','vendor/fuse.mjs'];
 const files = ['index.html', 'app.js', 'data-provider.js', 'mobile-readonly.js', 'manifest.webmanifest',
   ...staticFiles.filter(file=>!optionalAssets.includes(file))];
 if (!DATA_LESS) files.push(...atlasFiles.map(name=>'data/'+name));

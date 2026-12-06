@@ -3,6 +3,7 @@ import {readConfig,saveConfig} from './config-store.mjs';
 import {calendarVersion,replaceCalendar} from './calendar-store.mjs';
 import {syncOutlookCalendar} from './outlook-calendar.mjs';
 import {partitionCityBoundaries} from '../lib/city-boundary-data.mjs';
+import {feature as topoFeature} from '../vendor/topojson-client.mjs';
 import {tileOrigins} from '../lib/basemaps.js';
 import {stampAppVersion} from './app-version.mjs';
 import http from 'node:http';import fs from 'node:fs/promises';import path from 'node:path';import {fileURLToPath} from 'node:url';import {readPlaces,updatePlaces} from './csv-store.mjs';
@@ -14,11 +15,11 @@ function enqueueWrite(work){
  writeQueue=result.catch(()=>{});
  return result;
 }
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 let cityMapRequest;
 function cityMapData(){
- cityMapRequest??=fs.readFile(path.join(root,'data','city-boundaries.json'),'utf8')
-  .then(raw=>partitionCityBoundaries(JSON.parse(raw)))
+ cityMapRequest??=fs.readFile(path.join(root,'data','city-boundaries.topo.json'),'utf8')
+  .then(raw=>{const data=JSON.parse(raw);return partitionCityBoundaries(data.type==='Topology'?topoFeature(data,data.objects.boundaries):data);})
   .catch(error=>{cityMapRequest=null;throw error;});
  return cityMapRequest;
 }
@@ -59,5 +60,5 @@ if(text===null)return json(404,{error:'本地日历不存在'});
 res.setHeader('Content-Type','text/calendar; charset=utf-8');
 const stat=await fs.stat(calendar).catch(()=>null);
 if(stat)res.setHeader('Last-Modified',stat.mtime.toUTCString());
-return res.end(text);}else{const name=decodeURIComponent(url.pathname);if(!/^\/(app\.js|style\.css|lib\/[a-z0-9-]+\.js|vendor\/(ical\.min\.js|leaflet\.js|leaflet\.css|leaflet\.markercluster\.js|MarkerCluster\.css|leaflet-heat\.js)|assets\/icons\/(favicon-32|apple-touch-icon)\.png|data\/(world|china|city-boundaries|shanghai-landmarks)\.json)$/.test(name)){res.writeHead(404).end();return;}file=path.join(root,name);res.setHeader('Content-Type',types[path.extname(file)]||'text/plain');}res.end(await fs.readFile(file));}catch(e){json(e.status||(e.code==='ENOENT'?404:400),{error:e.code==='ENOENT'?'本地文件不存在':e.message||'本地操作失败'});}});
+return res.end(text);}else{const name=decodeURIComponent(url.pathname);if(!/^\/(app\.js|style\.css|(?:lib|ui)\/[a-z0-9-]+\.js|vendor\/(ical\.min\.js|leaflet\.js|leaflet\.css|leaflet\.markercluster\.js|MarkerCluster\.css|leaflet-heat\.js|topojson-client\.mjs|pinyin-pro\.mjs|fuse\.mjs)|assets\/icons\/(favicon-32|apple-touch-icon)\.png|data\/(world\.topo|world|china|city-boundaries\.topo|city-boundaries|shanghai-landmarks)\.json)$/.test(name)){res.writeHead(404).end();return;}file=path.join(root,name);res.setHeader('Content-Type',types[path.extname(file)]||'text/plain');}res.end(await fs.readFile(file));}catch(e){json(e.status||(e.code==='ENOENT'?404:400),{error:e.code==='ENOENT'?'本地文件不存在':e.message||'本地操作失败'});}});
 server.listen(port,'127.0.0.1',()=>console.log('Calendar Atlas: http://127.0.0.1:'+port));

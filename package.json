@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server/server.mjs",
     "test": "node tests/run.mjs",
+    "test:dom": "node --test tests/dom/command-palette.test.mjs tests/dom/trips-empty.test.mjs",
     "audit": "node tools/audit-calendar.mjs",
     "clean:calendar": "node tools/clean-calendar.mjs",
     "sync": "node tools/place-sync.mjs",
@@ -18,5 +19,8 @@
     "merge": "node tools/place-merge.mjs",
     "report": "node tools/place-report.mjs",
     "build:mobile": "node tools/build-mobile.mjs"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4"
   }
 }
