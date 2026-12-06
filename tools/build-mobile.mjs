@@ -28,6 +28,7 @@ const staticFiles = [
 await fs.rm(out, { recursive: true, force: true });
 for (const dir of ['data', 'vendor', 'assets/icons', 'lib']) await fs.mkdir(path.join(out, dir), { recursive: true });
 for (const file of staticFiles) await fs.copyFile(path.join(root, file), path.join(out, file));
+await fs.cp(path.join(root,'vendor','qrcode-terminal'),path.join(out,'vendor','qrcode-terminal'),{recursive:true});
 const fullBoundaries='data/city-boundaries.json';
 const {index,provinces}=partitionCityBoundaries(JSON.parse(await rd(fullBoundaries)));
 await fs.copyFile(path.join(root,fullBoundaries),path.join(out,fullBoundaries));
@@ -117,8 +118,8 @@ self.addEventListener('fetch',e=>{
 });`;
 await fs.writeFile(path.join(out, 'sw.js'), sw);
 
-await fs.writeFile(path.join(out, 'serve.mjs'), `import http from 'node:http';import fs from 'node:fs/promises';import path from 'node:path';import {fileURLToPath} from 'node:url';
-const root=await fs.realpath(path.dirname(fileURLToPath(import.meta.url)));const port=Number(process.env.PORT)||8790;
+await fs.writeFile(path.join(out, 'serve.mjs'), `import http from 'node:http';import fs from 'node:fs/promises';import path from 'node:path';import os from 'node:os';import {createRequire} from 'node:module';import {fileURLToPath} from 'node:url';
+const root=await fs.realpath(path.dirname(fileURLToPath(import.meta.url)));const port=Number(process.env.PORT)||8790;const require=createRequire(import.meta.url);const qrcode=require('./vendor/qrcode-terminal/lib/main.js');
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.csv':'text/csv; charset=utf-8','.ics':'text/calendar; charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json'};
 http.createServer(async(req,res)=>{
   if(!['GET','HEAD'].includes(req.method)){res.writeHead(405).end();return;}
@@ -131,6 +132,11 @@ http.createServer(async(req,res)=>{
     res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff'});
     res.end(req.method==='HEAD'?undefined:body);
   }catch{res.writeHead(404).end('not found');}
-}).listen(port,'0.0.0.0',()=>console.log('mobile: http://localhost:'+port));`);
+}).listen(port,'0.0.0.0',()=>{
+ const lan=Object.values(os.networkInterfaces()).flat().find(n=>n&&n.family==='IPv4'&&!n.internal);
+ const local='http://localhost:'+port;
+ console.log('mobile: '+local);
+ if(lan){const url='http://'+lan.address+':'+port;console.log('局域网: '+url);qrcode.generate(url,{small:true});}
+});`);
 
 console.log(JSON.stringify({ out, mode: DATA_LESS ? 'data-less' : 'data-full' }));

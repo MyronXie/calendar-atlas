@@ -46,7 +46,7 @@ try{
  }
 }catch{}
 const managementPageSize=20;
-const $=id=>document.getElementById(id);let currentTheme=resolveTheme(localStorage.getItem('atlas-theme'));let nightMode=localStorage.getItem('atlas-night')==='1';const colors=()=> (nightMode?nightPalettes:palettes)[currentTheme];const collapsedSections={map:true,timeline:true,eventlist:false};let activeCriteria=[];let rankHidden={places:[],partners:[],groups:[],activities:[],areas:[]};try{const saved=JSON.parse(localStorage.getItem('atlas-rank-hidden-v1'));for(const k of Object.keys(rankHidden))if(Array.isArray(saved?.[k]))rankHidden[k]=saved[k].filter(n=>typeof n==='string');}catch{}let source=[],filtered=[],world,china,cities=[],tab='activities',limit=50,points=[];
+const $=id=>document.getElementById(id);let currentTheme=resolveTheme(localStorage.getItem('atlas-theme'));const nightQuery=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: dark)'):null;let nightPref=(()=>{const saved=localStorage.getItem('atlas-night-pref');if(saved==='auto'||saved==='day'||saved==='night')return saved;const legacy=localStorage.getItem('atlas-night');return legacy==='1'?'night':legacy==='0'?'day':'auto';})();let nightMode=nightPref==='auto'?(nightQuery?nightQuery.matches:false):nightPref==='night';const colors=()=> (nightMode?nightPalettes:palettes)[currentTheme];const collapsedSections={map:true,timeline:true,eventlist:false};let activeCriteria=[];let searchOpen=false;let rankHidden={places:[],partners:[],groups:[],activities:[],areas:[]};try{const saved=JSON.parse(localStorage.getItem('atlas-rank-hidden-v1'));for(const k of Object.keys(rankHidden))if(Array.isArray(saved?.[k]))rankHidden[k]=saved[k].filter(n=>typeof n==='string');}catch{}let source=[],filtered=[],world,china,cities=[],tab='activities',limit=50,points=[];
 const countOptionIds=['merge-same-day','split-trip-days','recurring'];
 try{
  const saved=JSON.parse(localStorage.getItem('atlas-count-options'));
@@ -124,6 +124,7 @@ function searchEventCriterion(value,events){
 let previousFilterIds=new Set();
 function refresh({timeline=true,deferPanels=false}={}){
  if(!selectedRange.length)return;
+ applySearchVisibility();
  clearTimeout(panelRefreshTimer);
  const [start,end]=selectedRange;
  const from=new Date(start+'T00:00:00'),to=new Date(end+'T23:59:59.999');
@@ -668,8 +669,9 @@ function eventEntities(names,kind,index,visible,expanded=false,matchedNames=null
  }).join('');
  const listId=isPlace?' id="eventplaces-'+index+'"':'';
  const icon=entityIcon(kind,'event-entity-icon');
- const more=isPlace?'<button type="button" class="event-action event-places-more" data-place-toggle="'+index+'" aria-controls="eventplaces-'+index
-  +'" aria-expanded="'+expanded+'" aria-label="'+(expanded?'收起地点':'展开地点')+'" title="'+(expanded?'收起地点':'展开地点')+'" hidden>'+entityIcon('chevron')+'</button>':'';
+ const more=isPlace&&names.length>1?'<button type="button" class="event-action event-places-more" data-place-toggle="'+index
+  +'" aria-controls="eventplaces-'+index+'" aria-expanded="'+expanded+'" aria-label="'+(expanded?'收起地点':'展开更多地点')
+  +'" title="'+(expanded?'收起地点':'展开更多地点')+'"'+(expanded?'':' hidden')+'>'+(expanded?entityIcon('chevron'):'+1')+'</button>':'';
  return '<div class="'+wrapper+'"'+hidden+'>'+icon+'<div class="event-entity-list"'+listId+'>'+links+'</div>'+more+'</div>';
 }
 let eventLayoutFrame=0;
@@ -681,18 +683,32 @@ function scheduleEventLayout(){
    const list=group.querySelector('.event-entity-list'),button=group.querySelector('.event-places-more');
    if(!list||!button)continue;
    let expanded=group.classList.contains('is-expanded');
-   const twoLines=2*parseFloat(getComputedStyle(list).lineHeight);
+   const links=[...list.querySelectorAll('[data-filter-place]')];
+   const lineHeight=parseFloat(getComputedStyle(list).lineHeight);
+   const twoLines=(Number.isFinite(lineHeight)?lineHeight:24)*2;
    const bottom=list.getBoundingClientRect().top+twoLines;
-   // 仅当命中的地点被折叠（超出两行可视范围）时才自动展开；已能完整显示则保持原状
-   if(!expanded&&[...group.querySelectorAll('[data-place-match]')].some(link=>link.getBoundingClientRect().bottom>bottom+1)){
-    group.classList.add('is-expanded');
-    expanded=true;
-    button.setAttribute('aria-expanded','true');
-    button.setAttribute('aria-label','收起地点');
-    button.title='收起地点';
+   let hiddenCount=expanded?Number(button.dataset.placeExtra||0):links.filter(link=>link.getBoundingClientRect().bottom>bottom+1).length;
+   if(!expanded){
+    button.dataset.placeExtra=String(hiddenCount);
+    // 命中的地点若被两行折叠遮住，自动展开
+    if(hiddenCount&&links.some(link=>link.hasAttribute('data-place-match')&&link.getBoundingClientRect().bottom>bottom+1)){
+     group.classList.add('is-expanded');
+     expanded=true;
+    }
    }
-   button.hidden=!expanded&&list.scrollHeight<=twoLines+1;
-   for(const link of list.children)link.inert=!expanded&&link.getBoundingClientRect().bottom>bottom+1;
+   for(const link of links)link.inert=!expanded&&link.getBoundingClientRect().bottom>bottom+1;
+   if(expanded){
+    button.hidden=false;
+    button.innerHTML=entityIcon('chevron');
+   }else if(hiddenCount===0){
+    button.hidden=true;
+   }else{
+    button.hidden=false;
+    button.textContent='+'+hiddenCount;
+   }
+   button.setAttribute('aria-expanded',String(expanded));
+   button.setAttribute('aria-label',expanded?'收起地点':'展开其余 '+hiddenCount+' 个地点');
+   button.title=expanded?'收起地点':'展开其余 '+hiddenCount+' 个地点';
   }
  });
 }
@@ -861,7 +877,7 @@ function renderEvents(selectedDays=new Set(appliedCriteria.filter(c=>c.kind==='e
   const key=eventRowKey(rows[+button.dataset.placeToggle]),expanded=!expandedEventPlaces.has(key);
   if(expanded)expandedEventPlaces.add(key);
   else expandedEventPlaces.delete(key);
-  button.parentElement.classList.toggle('is-expanded',expanded);
+  button.closest('.eventplaces').classList.toggle('is-expanded',expanded);
   button.title=expanded?'收起地点':'展开地点';
   button.setAttribute('aria-expanded',String(expanded));
   button.setAttribute('aria-label',expanded?'收起地点':'展开地点');
@@ -1474,6 +1490,22 @@ for(const [id,key] of [['showplaces','places'],['showpeople','people']]){
   renderEvents();
  };
 }
+const showSearchButton=$('showsearch');
+try{searchOpen=localStorage.getItem('atlas-event-search')==='1';}catch{}
+function applySearchVisibility(){
+ const collapsed=Boolean(collapsedSections.eventlist);
+ const visible=!collapsed&&(searchOpen||activeCriteria.length>0);
+ $('event-filters').hidden=!visible;
+ const button=$('showsearch');
+ if(button)button.setAttribute('aria-pressed',String(searchOpen));
+}
+showSearchButton.onclick=()=>{
+ searchOpen=!searchOpen;
+ try{localStorage.setItem('atlas-event-search',searchOpen?'1':'0');}catch{}
+ applySearchVisibility();
+ if(searchOpen)$('search').focus?.({preventScroll:true});
+};
+applySearchVisibility();
 
 
 function setupReference(){
@@ -2557,29 +2589,47 @@ function renderThemeOptions(){
 }
 function renderThemePreview(key){
  const preview=$('theme-preview');
- preview.innerHTML=[[palettes[key],'day','sun','日间配色'],[nightPalettes[key],'night','moon','夜间配色']]
-  .map(([theme,mode,icon,label])=>'<button type="button" class="theme-preview-card" data-color-choice="'+mode+
-   '" title="'+label+'" aria-label="'+label+'" aria-pressed="'+((mode==='night')===nightMode)+'">'+entityIcon(icon)+
-   '<span class="theme-swatches" aria-hidden="true">'+[theme.canvas,theme.soft,theme.accent,theme.highlight].map(color=>
-    '<i style="background:'+color+'"></i>').join('')+'</span></button>').join('');
+ const modes=[['auto',nightMode,'refresh','跟随系统'],['day',false,'sun','日间配色'],['night',true,'moon','夜间配色']];
+ preview.innerHTML=modes.map(([mode,night,icon,label])=>{
+  const theme=(night?nightPalettes:palettes)[key];
+  const active=mode==='auto'?nightPref==='auto':nightPref===mode;
+  const swatches=mode==='auto'?'':'<span class="theme-swatches" aria-hidden="true">'+[theme.canvas,theme.soft,theme.accent,theme.highlight].map(color=>
+    '<i style="background:'+color+'"></i>').join('')+'</span>';
+  return '<button type="button" class="theme-preview-card'+(mode==='auto'?' is-auto':'')+'" data-color-choice="'+mode+
+   '" title="'+label+'" aria-label="'+label+'" aria-pressed="'+active+'">'+entityIcon(icon)+swatches+'</button>';
+ }).join('');
  for(const button of preview.querySelectorAll('[data-color-choice]'))button.onclick=()=>{
-  const night=button.dataset.colorChoice==='night';
-  if(night===nightMode)return;
-  nightMode=night;
-  darkTilesFailed=false;
-  if(nightMode)nightPlaceProvider='mella';
-  localStorage.setItem('atlas-night',nightMode?'1':'0');
-  applyTheme(currentTheme);
-  for(const choice of preview.querySelectorAll('[data-color-choice]')){
-   choice.setAttribute('aria-pressed',String(choice===button));
-  }
-  for(const choice of $('theme-options').querySelectorAll('[data-theme-choice]')){
-   const swatch=choice.querySelector('.theme-main-swatch');
-   if(swatch)swatch.style.background=colorsForMode(choice.dataset.themeChoice).accent;
-  }
+  if(button.dataset.colorChoice===nightPref)return;
+  setNightPreference(button.dataset.colorChoice);
  };
 }
-function colorsForMode(key){return (nightMode?nightPalettes:palettes)[key];}
+function colorsForMode(key,night=nightMode){return (night?nightPalettes:palettes)[key];}
+function preferredNight(){return nightPref==='auto'?(nightQuery?nightQuery.matches:false):nightPref==='night';}
+function syncModeUi(){
+ for(const choice of $('theme-options').querySelectorAll('[data-theme-choice]')){
+  const swatch=choice.querySelector('.theme-main-swatch');
+  if(swatch)swatch.style.background=colorsForMode(choice.dataset.themeChoice).accent;
+ }
+}
+function applyNightMode(){
+ nightMode=preferredNight();
+ darkTilesFailed=false;
+ if(nightMode)nightPlaceProvider='mella';
+ localStorage.setItem('atlas-night',nightMode?'1':'0');
+ applyTheme(currentTheme);
+ syncModeUi();
+ renderThemePreview(currentTheme);
+}
+function setNightPreference(pref){
+ nightPref=['auto','day','night'].includes(pref)?pref:'auto';
+ localStorage.setItem('atlas-night-pref',nightPref);
+ applyNightMode();
+}
+if(nightQuery){
+ const onSystemThemeChange=()=>{if(nightPref==='auto')applyNightMode();};
+ if(nightQuery.addEventListener)nightQuery.addEventListener('change',onSystemThemeChange);
+ else if(nightQuery.addListener)nightQuery.addListener(onSystemThemeChange);
+}
 for(const [id,render] of [['rule-list-details',renderBlacklist],['theme-list-details',renderThemeOptions]]){
  $(id).ontoggle=()=>{if($(id).open)render();};
 }
@@ -2593,7 +2643,11 @@ function collapseSection(key){
  $(key+'-body').hidden=closed;
  $('collapse-'+key).setAttribute('aria-expanded',String(!closed));
  if(key==='timeline')$('timeline-controls').hidden=closed;
- if(key==='eventlist')$('event-display-options').hidden=$('event-filters').hidden=closed;
+ if(key==='eventlist'){
+  $('event-display-options').hidden=closed;
+  if(closed)$('event-filters').hidden=true;
+  else applySearchVisibility();
+ }
  if(key==='map'){
   $('map-tools').hidden=closed;
   if(!closed)map.invalidateSize({pan:false});
