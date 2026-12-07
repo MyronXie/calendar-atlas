@@ -37,6 +37,7 @@ import {createMapIcons} from './ui/map-icons.js';
 import {createLayerMenuFactory} from './ui/map-layer-menu.js';
 import {createMapPlace} from './ui/map-place.js';
 import {CAPITALS,MUNI,createMapGeometry} from './ui/map-geometry.js';
+import {createMapLabels} from './ui/map-labels.js';
 const sourceTimeIds = {calendar:'cal-version', places:'place-version', blacklist:'blacklist-version'};
 const mobileSource=document.documentElement?.dataset?.mobileSource;
 if(globalThis.matchMedia?.('(pointer: coarse)').matches||globalThis.navigator?.maxTouchPoints>0){
@@ -1604,43 +1605,17 @@ function showShanghaiCenter(){
  // With Leaflet's standard 100 px scale at Shanghai's latitude, zoom 9 shows 20 km.
  map.setView([31.23,121.47],9,{animate:false,reset:true});
 }
-function renderProvinceLabels(size){
- if(!china)return;
- const labels=[];
- const visited=new Set(points.filter(p=>p.count>0).map(p=>p.name));
- for(const feature of china.features){
-  const name=shortRegionName(feature.properties.name);
-  const coord=name&&labelPoint(feature);
-  if(!coord)continue;
-  const {x,y}=map.latLngToContainerPoint(coord);
-  if(x<0||y<0||x>size.x||y>size.y)continue;
-  const compact=['香港','澳门','北京','天津','上海'].includes(name);
-  const direction=name==='香港'?[[1,1],[1,0],[0,1],[-1,1]]:name==='澳门'?[[-1,1],[-1,0],[0,1],[1,1]]:undefined;
-  labels.push({name,coord,x,y,w:name.length*12+7,h:17,offset:compact?22:0,directions:direction,visited:visited.has(feature.properties.name)});
- }
- labels.sort((a,b)=>a.offset-b.offset);
- const view={x:0,y:0,width:size.x,height:size.y};
- for(const {name,coord,x,y,w,h,visited,anchor:[ax,ay]} of layoutMapLabels(labels,view,{maxShift:124})){
-  const position=map.containerPointToLatLng([x,y]);
-  const shifted=x!==ax||y!==ay;
-  if(shifted){
-   const color=colors().dark;
-   const ratio=1/Math.max(1,2*Math.abs(x-ax)/w,2*Math.abs(y-ay)/h);
-   const endpoint=map.containerPointToLatLng([x+(ax-x)*ratio,y+(ay-y)*ratio]);
-   regionLabels.push(L.polyline([coord,endpoint],{pane:regionLabelPane,color,weight:1,opacity:.68,interactive:false}).addTo(map));
-   regionLabels.push(L.circleMarker(coord,{pane:regionLabelPane,radius:1.5,fillColor:color,fillOpacity:.9,stroke:false,interactive:false}).addTo(map));
-  }
-  const icon=L.divIcon({className:'region-label province-label'+(shifted?' province-callout':'')+(visited?' visited-label':''),
-   html:E(name),iconSize:[w,h],iconAnchor:[w/2,h/2]});
-  regionLabels.push(L.marker(position,{pane:regionLabelPane,icon,interactive:false,keyboard:false}).addTo(map));
- }
-}
 const mapGeometry=createMapGeometry({getChina:()=>china,getCityBoundaries:()=>cityBoundaries});
 const labelPoint=mapGeometry.labelPoint;
 const capitalCoord=mapGeometry.capitalCoord;
+const mapLabels=createMapLabels({
+ map,getChina:()=>china,getPoints:()=>points,getRegionLabels:()=>regionLabels,getOverviewLayers:()=>overviewLayers,
+ labelPoint,capitalCoord,colors,regionLabelPane,
+});
+const renderProvinceLabels=mapLabels.renderProvinceLabels;
+const renderCapitals=mapLabels.renderCapitals;
 let _regionNames=null;function zhCountry(pr){if(!pr)return '';const code=String(pr['ISO3166-1-Alpha-2']||pr.ISO_A2||'').toUpperCase();if(countryNames[code])return countryNames[code];const raw=pr.name||pr.ADMIN||pr.NAME;return canonCountry(aliases[raw]||countryNamesByEnglish[raw]||raw||'');}
 function renderRegionLabels(){if(typeof window==='undefined')return;syncShanghaiStations();clearRegionLabels();const level=mapLevel();if(level==='place'||level==='country'&&!world||level==='shanghai'&&!cityBoundaries)return;const size=map.getSize();if(level==='province'){renderProvinceLabels(size);return;}const src=level==='shanghai'?(shanghaiLayerOptions.boundaries?shanghaiDistricts(cityBoundaries):[]):level==='country'?world.features:cityFeatures();const lit=new Set((typeof points!=='undefined'?points:[]).filter(p=>p&&p.count>0).map(p=>p.name));const capName=f=>{const pr=f.properties||{};return CAPITALS[pr.province]===pr.name||MUNI.includes(pr.name);};let entries=src.map(f=>{const pr=f.properties||{};const raw=level==='country'?(pr.name||pr.ADMIN||pr.NAME):pr.name;const name=level==='country'?zhCountry(pr):raw;if(!name)return null;return {f,name,lit:lit.has(name)||lit.has(raw),cap:level==='city'&&capName(f),adcode:pr.adcode||0};}).filter(Boolean);const fnames=new Set(src.map(f=>f.properties.name));if(level==='city'){for(const q of (typeof points!=='undefined'?points:[])){if(!q||!q.count||!q.name||fnames.has(q.name)||!validCoord(q))continue;entries.push({f:null,name:q.name,pt:[+q.lat,+q.lon],lit:true,cap:false,adcode:0});}}const sp=n=>n==='南昌市'||n==='南昌';entries.sort((a,b)=>{if(a.lit!==b.lit)return a.lit?-1:1;if(level==='city'){const sa=sp(a.name),sb=sp(b.name);if(a.lit){if(sa!==sb)return sa?-1:1;if(a.cap!==b.cap)return a.cap?-1:1;return a.adcode-b.adcode;}if(a.cap!==b.cap)return a.cap?-1:1;return a.adcode-b.adcode;}return 0;});if(level==='city')entries=entries.filter(e=>e.lit);const placed=[];for(const en of entries){const{f,name}=en;let c=f?labelPoint(f):en.pt;let bounds=null;if(level==='shanghai'){if(c)c=gcjToWgs(...c);}else try{bounds=L.geoJSON(f).getBounds();}catch{}if(!c&&bounds&&bounds.isValid())c=bounds.getCenter();if(!c)continue;const pt=map.latLngToContainerPoint(c);if(pt.x<0||pt.y<0||pt.x>size.x||pt.y>size.y)continue;const allowSmall=level==='shanghai'||en.lit||en.cap||/香港|澳门/.test(name);if(!allowSmall&&bounds&&bounds.isValid()){const nw=map.latLngToContainerPoint(bounds.getNorthWest()),se=map.latLngToContainerPoint(bounds.getSouthEast());if(Math.abs(se.x-nw.x)<20||Math.abs(se.y-nw.y)<11)continue;}const text=shortRegionName(name);const font=level==='shanghai'?13:12,w=text.length*(font+1)+8;if(placed.some(p=>Math.abs(p.x-pt.x)<(p.w+w)/2&&Math.abs(p.y-pt.y)<16))continue;placed.push({x:pt.x,y:pt.y,w});const cls='region-label'+(en.lit&&level==='city'?' visited-label':!en.lit?' unlit':'');const mk=L.marker(c,{pane:regionLabelPane,icon:L.divIcon({className:cls,html:E(text),iconSize:[w,font+4],iconAnchor:[w/2,(font+4)/2]}),interactive:false,keyboard:false}).addTo(map);regionLabels.push(mk);}if(level==='shanghai')renderShanghaiFeatureLabels(placed,size);}
-function renderCapitals(level){if(!china)return;if(level==='province'){for(const pf of china.features){const prov=pf.properties.name;if(!prov||prov==='北京市')continue;const c=capitalCoord(prov);if(!c)continue;const mk=L.circleMarker(c,{pane:regionLabelPane,radius:3,color:'#fff',weight:1,fillColor:colors().accent,fillOpacity:1}).addTo(map);mk.bindTooltip(E(CAPITALS[prov]||prov),{className:'atlas-tooltip',direction:'top'});overviewLayers.push(mk);}}if(level==='province'||level==='country'){const bj=capitalCoord('北京市');if(bj){const star=L.marker(bj,{pane:regionLabelPane,icon:L.divIcon({className:'capital-star',html:'★',iconSize:[18,18],iconAnchor:[9,9]}),interactive:true}).addTo(map);star.bindTooltip('北京',{className:'atlas-tooltip',direction:'top'});overviewLayers.push(star);}}}
 let cityOutlineLayer, cityOutlineStyle;
 function drawOverview(){
  const level=mapLevel();
