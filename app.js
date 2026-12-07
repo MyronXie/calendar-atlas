@@ -168,7 +168,6 @@ const map = L.map('map', { preferCanvas: true, zoomAnimation: false }).setView([
 let tiles = null;
 let csvVersion = '',
  editingVersion = '',
- placeLimit = managementPageSize,
  activePanel = 'data',
  settingsOpen = false;
 let placeToggles = null,
@@ -438,8 +437,12 @@ function refresh({ timeline = true, deferPanels = false } = {}) {
  const newEventChips = renderFilterChips(addedIds);
  revealFilterChips([...newDateChips, ...newEventChips]);
  const placeTotal = new Set(currentCountedRows().flatMap((row) => row.places)).size;
- setSectionTitle('map-title', '地点 · ' + placeTotal);
- countUpLabel($('map-title'), '地点 · ', placeTotal);
+ setSectionTitle('map-title', '地图 · ' + placeTotal);
+ countUpLabel($('map-title'), '地图 · ', placeTotal);
+ if ($('places-insights')) {
+  placeInsights.invalidate();
+  placeInsights.render();
+ }
  if (deferPanels) panelRefreshTimer = setTimeout(() => refreshVisiblePanels(timeline), 110);
  else refreshVisiblePanels(timeline);
 }
@@ -454,7 +457,6 @@ function refreshVisiblePanels(timeline) {
  renderTimePanel(timeline);
  if (rankDrawerOpen) renderRank();
  renderMapResults();
- if (settingsOpen && activePanel === 'data') renderPlaces();
 }
 function currentCountedRows() {
  if (!runtime.countedRows)
@@ -880,12 +882,14 @@ const placeInsights = createPlaceInsights({
  entityIcon,
  emptyState,
  getSource: () => source,
- getPlaces: () => allPlaceCounts(),
+ getPlaces: () => rangePlaceCounts(),
+ getAllPlaces: () => allPlaceCounts(),
  getBaseCoords: () => baseCoords,
  normalizePlace,
  pos,
  details,
  isClosed,
+ placeTypes,
  isExcluded: (name, raw) => isPlaceExcluded({ ...raw, location: name }, rules),
  placeGlyph: (name) => placeMarkerGlyph(name),
  countryFlag,
@@ -895,20 +899,27 @@ const placeInsights = createPlaceInsights({
  openEvent: (index) => openEventFromInsight(index),
  locatePlace: (name) => locatePlace(name),
  locateRegion: (level, name) => locateMapRegion(level, name),
- filterPlace: (name) => setEntityFilter('places', name),
- editPlace: (name) => edit(name),
+ filterPlace: (name) => {
+  $('place-detail-dialog')?.close();
+  if (globalThis.matchMedia?.('(max-width: 650px)').matches) document.body.dataset.mobilePane = 'home';
+  setEntityFilter('places', name);
+ },
+ editPlace: (name) => {
+  $('place-detail-dialog')?.close();
+  edit(name);
+ },
  canEdit: () => !mobileSource,
+ isMobile: () => Boolean(globalThis.matchMedia?.('(max-width: 650px)').matches),
 });
 function openPlacesInsights() {
- if ($('places-insights').open) return;
+ if (globalThis.matchMedia?.('(max-width: 650px)').matches) document.body.dataset.mobilePane = 'places';
  rememberFootprintPosition();
- $('places-insights').showModal();
  $('places-insights-body').innerHTML = '<div class="empty">正在加载地点数据…</div>';
  placeInsights.invalidate();
  ensureFuzzy().catch(() => {});
  void Promise.allSettled([loadChina(), loadCityBoundaries(), loadWorld()]).then(() => {
   placeInsights.invalidate();
-  if ($('places-insights').open) placeInsights.render();
+  placeInsights.render();
  });
 }
 function allPlaceCounts() {
@@ -919,10 +930,19 @@ function allPlaceCounts() {
  }
  return [...map];
 }
+function rangePlaceCounts() {
+ if (!runtime.selectedRange.length) return [];
+ const [start, end] = runtime.selectedRange;
+ const from = new Date(start + 'T00:00:00'),
+  to = new Date(end + 'T23:59:59.999');
+ const result = rangeEvents(from, to);
+ const rows = [...occurrenceDays(result.events, from, to, $('split-trip-days').checked, true)];
+ return [...occurrenceCounts(rows, ({ places }) => places, $('merge-same-day').checked)];
+}
 function openEventFromInsight(index) {
  const event = source[index];
  if (!event) return;
- $('places-insights').close();
+ if (globalThis.matchMedia?.('(max-width: 650px)').matches) document.body.dataset.mobilePane = 'home';
  const date = event.startDate?.toJSDate();
  if (date) {
   const value = dateInputValue(date);
@@ -954,14 +974,25 @@ async function loadWorld() {
   });
  return worldRequest;
 }
-$('places-insights-close').onclick = () => $('places-insights').close();
-$('places-insights').onclose = restoreFootprintPosition;
 $('places-insights-search').onclick = () => placeInsights.toggleSearch();
-$('places-insights-back').onclick = () => placeInsights.back();
+$('place-detail-close').onclick = () => {
+ placeInsights.clearDetail();
+ $('place-detail-dialog').close();
+};
+$('place-detail-dialog').onclose = () => placeInsights.clearDetail();
+$('collapse-places').onclick = () => {
+ const body = $('places-insights-body');
+ const button = $('collapse-places');
+ const card = $('places-insights');
+ const closed = !body.hidden;
+ body.hidden = closed;
+ card.classList.toggle('is-collapsed', closed);
+ button.setAttribute('aria-expanded', String(!closed));
+ $('places-insights-search').hidden = closed;
+};
 $('insight-back-top').onclick = () => {
  $('places-insights-body').querySelector('.insight-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
 };
-$('places-insights-open').onclick = () => openPlacesInsights();
 const sources = createSources({
  getCsvVersion: () => csvVersion,
  setCsvVersion: (value) => {
@@ -1056,16 +1087,19 @@ function fitPoints() {
   { padding: [35, 35], maxZoom: 15, ...(coarse ? { animate: false } : {}) },
  );
 }
-let locateHighlight = null;
+const locateHighlights = [];
 function flashLocate(point, name) {
- if (locateHighlight) {
-  map.removeLayer(locateHighlight);
-  locateHighlight = null;
+ for (const old of locateHighlights) if (map.hasLayer(old)) map.removeLayer(old);
+ locateHighlights.length = 0;
+ for (const old of locateRegionHighlights) {
+  if (map.hasLayer(old.highlight)) map.removeLayer(old.highlight);
+  if (map.hasLayer(old.label)) map.removeLayer(old.label);
  }
+ locateRegionHighlights.length = 0;
  const theme = colors();
  const color = theme.highlight || '#ff6b3d';
  const [lat, lng] = displayPoint(point.lat, point.lon);
- locateHighlight = L.circleMarker([lat, lng], {
+ const marker = L.circleMarker([lat, lng], {
   radius: 16,
   color,
   weight: 3,
@@ -1074,18 +1108,17 @@ function flashLocate(point, name) {
  })
   .addTo(map)
   .bindTooltip(name, { className: 'atlas-tooltip', direction: 'top' });
- locateHighlight.openTooltip();
+ marker.openTooltip();
+ locateHighlights.push(marker);
  setTimeout(() => {
-  if (locateHighlight) {
-   map.removeLayer(locateHighlight);
-   locateHighlight = null;
-  }
+  if (map.hasLayer(marker)) map.removeLayer(marker);
+  const index = locateHighlights.indexOf(marker);
+  if (index >= 0) locateHighlights.splice(index, 1);
  }, 10000);
 }
-let locateRegionHighlight = null;
-let locateRegionLabel = null;
+const locateRegionHighlights = [];
 async function locateMapRegion(level, name) {
- $('places-insights').close();
+ if (globalThis.matchMedia?.('(max-width: 650px)').matches) document.body.dataset.mobilePane = 'places';
  if (level === 'country') $('level').value = 'country';
  else {
   $('level').value = 'domestic';
@@ -1108,35 +1141,39 @@ async function locateMapRegion(level, name) {
   return featureName === name;
  });
  if (!feature) return;
- if (locateRegionHighlight) map.removeLayer(locateRegionHighlight);
+ for (const old of locateHighlights) if (map.hasLayer(old)) map.removeLayer(old);
+ locateHighlights.length = 0;
+ for (const old of locateRegionHighlights) {
+  if (map.hasLayer(old.highlight)) map.removeLayer(old.highlight);
+  if (map.hasLayer(old.label)) map.removeLayer(old.label);
+ }
+ locateRegionHighlights.length = 0;
  const color = colors().highlight || '#ff6b3d';
- locateRegionHighlight = L.geoJSON(feature, {
+ const highlight = L.geoJSON(feature, {
   style: { color, weight: 3, fillColor: color, fillOpacity: 0.12 },
  }).addTo(map);
- const center = locateRegionHighlight.getBounds().getCenter();
- if (locateRegionLabel) map.removeLayer(locateRegionLabel);
- locateRegionLabel = L.tooltip({
+ const center = highlight.getBounds().getCenter();
+ const label = L.tooltip({
   permanent: true,
   direction: 'center',
+  pane: regionLabelPane,
   className: 'region-highlight-label',
   opacity: 1,
  })
   .setLatLng(center)
   .setContent(E(name))
   .addTo(map);
- map.fitBounds(locateRegionHighlight.getBounds(), {
+ const entry = { highlight, label };
+ locateRegionHighlights.push(entry);
+ map.fitBounds(highlight.getBounds(), {
   padding: [36, 36],
   maxZoom: level === 'city' ? 10 : level === 'province' ? 7 : 5,
  });
  setTimeout(() => {
-  if (locateRegionHighlight) {
-   map.removeLayer(locateRegionHighlight);
-   locateRegionHighlight = null;
-  }
-  if (locateRegionLabel) {
-   map.removeLayer(locateRegionLabel);
-   locateRegionLabel = null;
-  }
+  if (map.hasLayer(highlight)) map.removeLayer(highlight);
+  if (map.hasLayer(label)) map.removeLayer(label);
+  const index = locateRegionHighlights.indexOf(entry);
+  if (index >= 0) locateRegionHighlights.splice(index, 1);
  }, 10000);
 }
 function locatePlace(name) {
@@ -1145,7 +1182,7 @@ function locatePlace(name) {
   toast.show('该地点暂无坐标');
   return;
  }
- $('places-insights').close();
+ if (globalThis.matchMedia?.('(max-width: 650px)').matches) document.body.dataset.mobilePane = 'places';
  setSectionCollapsed('map', false);
  $('level').value = 'place';
  Promise.resolve($('level').onchange?.())
@@ -1724,7 +1761,6 @@ setupSlidingTabs(document.querySelectorAll('[data-settings-panel]'), (button) =>
  activePanel = button.dataset.settingsPanel;
  const panels = [...$('settings-drawer').querySelectorAll('[data-content]')];
  for (const panel of panels) panel.hidden = panel.dataset.content !== activePanel;
- if (activePanel === 'data') renderPlaces();
  return panels.find((panel) => !panel.hidden);
 });
 try {
@@ -2116,7 +2152,7 @@ function scheduleSectionTools() {
   fitSectionTools();
  });
 }
-const eventPanel = document.querySelector('.home-panels > .events');
+const eventPanel = document.querySelector('.home-overview > .events');
 function fitSectionTools() {
  if (eventPanel) {
   eventPanel.parentElement.classList.toggle(
@@ -2908,133 +2944,6 @@ $('toggle-drawer').onclick = () => drawer(!rankDrawerOpen);
 narrowDrawers?.addEventListener?.('change', (event) => {
  if (event.matches && rankDrawerOpen && settingsOpen) drawer(false, false);
 });
-function renderPlaces() {
- if (!$('place-list-details').open) return;
- const query = $('placesearch').value.toLowerCase(),
-  state = $('placestate').value || 'all';
- const canonical = (name) => baseCoords.get(normalizePlace(name))?.location || name;
- const eventPlaces = source.flatMap((event) => details(event).places);
- const pendingNames =
-  state === 'pending'
-   ? new Set(
-      applyRules(
-       source.map((event) => ({
-        ...details(event),
-        uid: event.uid,
-        start: event.startDate?.toJSDate() || new Date(0),
-       })),
-       rules,
-       true,
-      ).events.flatMap((event) => event.places.map((name) => normalizePlace(canonical(name)))),
-     )
-   : null;
- const names = [
-  ...new Set([...reference.places.map((place) => place.location), ...eventPlaces.map(canonical)]),
- ];
- names.sort((a, b) => a.localeCompare(b, 'zh-CN'));
- const visible = names
-  .map((name) => ({ name, row: baseCoords.get(normalizePlace(name)) }))
-  .filter(({ name, row }) => {
-   const searchable = [name, row?.address, row?.type, placeTypes[row?.type], row?.labels, row?.aliases];
-   if (query && !searchable.join(' ').toLowerCase().includes(query)) return false;
-   const excluded = () => isPlaceExcluded(row || { location: name }, rules);
-   switch (state) {
-    case 'closed':
-     return isClosed(row?.valid);
-    case 'pending':
-     return pendingNames.has(normalizePlace(name)) && !excluded() && pos(name)?.precision !== 'exact';
-    case 'exact':
-     return pos(name)?.precision === 'exact';
-    default:
-     return !excluded();
-   }
-  });
- const list = $('placelist');
- list.innerHTML =
-  visible
-   .slice(0, placeLimit)
-   .map(({ name, row }) => {
-    const type = row?.type && (placeTypes[row.type] || row.type);
-    const position = validCoord(row) ? row : pos(name);
-    const coordinates = coordinateLabel(
-     position === row || position?.precision === 'exact' ? position : null,
-    );
-    const tag = mobileSource ? 'div' : 'button';
-    const edit = mobileSource ? '' : ' type="button" data-edit="' + E(name) + '"';
-    return (
-     '<' +
-     tag +
-     ' class="placeitem"' +
-     edit +
-     ' title="' +
-     E(row?.address || name) +
-     '">' +
-     (type
-      ? '<span class="place-type type-icon" title="' +
-        E(type) +
-        '" aria-label="' +
-        E(type) +
-        '">' +
-        entityIcon(placeMarkerGlyph(name)) +
-        '</span>'
-      : '') +
-     '<b>' +
-     E(name) +
-     '</b>' +
-     (isClosed(row?.valid)
-      ? '<span class="closed-badge" title="已停业" aria-label="已停业">' + entityIcon('lock') + '</span>'
-      : '') +
-     '<span class="place-coordinates">' +
-     E(coordinates) +
-     '</span></' +
-     tag +
-     '>'
-    );
-   })
-   .join('') ||
-  emptyState({
-   icon: 'place',
-   text: '无匹配地点',
-   action: '<button type="button" data-open-source-settings>打开数据设置</button>',
-  });
- list.querySelector('[data-open-source-settings]')?.addEventListener('click', openDataSettings);
- list.querySelectorAll('[data-edit]').forEach((button) => (button.onclick = () => edit(button.dataset.edit)));
- list.querySelectorAll('.place-coordinates').forEach((span) => {
-  const value = span.textContent.trim();
-  if (!value) return;
-  span.title = '点击复制坐标';
-  span.style.cursor = 'pointer';
-  span.onclick = async (event) => {
-   event.preventDefault();
-   event.stopPropagation();
-   try {
-    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
-    else {
-     const area = document.createElement('textarea');
-     area.value = value;
-     area.style.position = 'fixed';
-     area.style.opacity = '0';
-     document.body.append(area);
-     area.select();
-     document.execCommand('copy');
-     area.remove();
-    }
-    toast.show('坐标已复制');
-   } catch {
-    toast.show('复制失败', { tone: 'error' });
-   }
-  };
- });
- $('placemore').hidden = visible.length <= placeLimit;
-}
-$('placesearch').oninput = $('placestate').onchange = () => {
- placeLimit = managementPageSize;
- renderPlaces();
-};
-$('placemore').onclick = () => {
- placeLimit += managementPageSize;
- renderPlaces();
-};
 
 function isMainland(lat, lon) {
  if (!runtime.china || lon < 72 || lon > 136 || lat < 17 || lat > 55) return false;
@@ -3117,14 +3026,9 @@ for (const [id, render] of [
   if ($(id).open) render();
  };
 }
-$('place-list-details').ontoggle = () => {
- if (!$('place-list-details').open) return;
- renderPlaces();
- if (!runtime.china)
-  void loadChina()
-   .then(renderPlaces)
-   .catch(() => {});
-};
+$('place-list-details')?.addEventListener('toggle', () => {
+ if ($('place-list-details').open && !runtime.china) void loadChina().catch(() => {});
+});
 const sectionsUi = createSections({
  $,
  map,
@@ -3144,7 +3048,6 @@ function settingsDrawer(open, restoreFocus = true) {
  if (open && narrowDrawers?.matches && rankDrawerOpen) drawer(false, false);
  settingsOpen = open;
  if (open) lastOpenedDrawer = 'settings';
- if (open && activePanel === 'data') renderPlaces();
  document.body.classList.toggle('settings-open', open);
  $('settings-drawer').inert = !open;
  $('settings-drawer').setAttribute('aria-hidden', String(!open));
@@ -4415,17 +4318,24 @@ for (const nav of document.querySelectorAll('[data-mobile-view]')) {
   .join('');
  nav.onclick = (event) => {
   const target = event.target.closest('[data-mobile-target]')?.dataset.mobileTarget;
-  if (!target || target === current) return;
+  if (!target) return;
+  if (target === 'home' || target === 'places') {
+   if (current === 'trips') $('trip-dialog').close();
+   if (current === 'annual') $('annual-review').close();
+   document.body.dataset.mobilePane = target;
+   document
+    .querySelectorAll('.mobile-nav[data-mobile-view="home"] [data-mobile-target]')
+    .forEach((button) =>
+     button.setAttribute('aria-current', button.dataset.mobileTarget === target ? 'page' : 'false'),
+    );
+   if (target === 'home') restoreFootprintPosition();
+   else openPlacesInsights();
+   return;
+  }
+  if (target === current) return;
   if (current === 'trips') $('trip-dialog').close();
   if (current === 'annual') $('annual-review').close();
-  if (current === 'places') $('places-insights').close();
-  if (target === 'home') {
-   restoreFootprintPosition();
-   document
-    .querySelector('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]')
-    ?.focus({ preventScroll: true });
-  } else if (target === 'trips') void openTrips();
-  else if (target === 'places') openPlacesInsights();
+  if (target === 'trips') void openTrips();
   else void openAnnualReview();
  };
 }
@@ -4523,6 +4433,7 @@ async function startAtlas() {
  if (!mobileSource || mobileImport) void updateDataTimes();
 }
 await startAtlas();
+if (!globalThis.matchMedia?.('(max-width: 650px)').matches) setTimeout(() => openPlacesInsights(), 1000);
 (() => {
  const level = new URLSearchParams(globalThis.location?.search).get('level');
  if (['place', 'shanghai', 'domestic', 'country'].includes(level)) {

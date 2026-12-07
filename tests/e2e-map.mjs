@@ -80,20 +80,20 @@ try{
 
  // --- Place insights tab ---
  await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]');
- await page.waitForSelector('#places-insights[open] .insight-item',{timeout:10000});
+ await page.waitForFunction(()=>document.body.dataset.mobilePane==='places');
+ await page.waitForSelector('#places-insights .insight-item',{timeout:10000});
  assert.equal(await page.locator('.insight-levels button').count(),4,'place insights level tabs');
  assert.ok(await page.locator('.insight-item').count()>0,'place insights should list places');
- await page.locator('button[data-insight-open]').first().press('Enter');
+ await page.locator('button[data-insight-open]').first().click();
  await page.waitForSelector('.insight-detail-title',{timeout:5000});
  assert.ok(await page.locator('.insight-detail-title').count()>0,'place detail should show title');
- await page.click('#places-insights-back');
- await page.waitForSelector('.insight-item',{timeout:5000});
- await page.locator('[data-insight-level="country"]').press('Enter');
+ await page.click('#place-detail-close');
+ await page.waitForFunction(()=>!document.querySelector('#place-detail-dialog')?.open);
+ await page.waitForSelector('#places-insights .insight-item',{timeout:5000});
+ await page.locator('[data-insight-level="country"]').click();
  assert.equal(await page.locator('[data-insight-level="country"]').getAttribute('aria-pressed'),'true');
- await page.locator('button[data-insight-region-drill]').first().press('Enter');
- assert.equal(await page.locator('[data-insight-level="place"]').getAttribute('aria-pressed'),'true');
- await page.click('.mobile-nav[data-mobile-view="places"] [data-mobile-target="home"]');
- await page.waitForFunction(()=>!document.querySelector('#places-insights')?.open);
+ await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]');
+ await page.waitForFunction(()=>document.body.dataset.mobilePane==='home');
 
  // --- Theme switch day/night ---
  await page.click('#toggle-settings');
@@ -136,6 +136,8 @@ try{
  await page.waitForTimeout(300);
 
  // --- Map levels / labels / scale ---
+ await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]');
+ await page.waitForFunction(()=>document.body.dataset.mobilePane==='places');
  await page.click('#collapse-map');
  await page.waitForFunction(()=>document.querySelector('#map-body')&&!document.querySelector('#map-body').hidden);
  await page.selectOption('#level','shanghai');

@@ -820,13 +820,37 @@ body.height-dragging {
   margin-right: max(0px, calc(var(--split-gap) - var(--overview-scrollbar, 0px)));
  }
  .home-panels .events {
-  display: flex;
-  flex-direction: column;
-  align-self: start;
+  display: block;
+  margin-left: 14px;
+  margin-right: 14px;
+ }
+ .home-panels > .places-pane {
+  min-width: 0;
   min-height: 0;
   max-height: calc(100% - 20px);
   margin-left: max(var(--split-gap), var(--overview-scrollbar, 0px));
-  overflow: hidden;
+  padding: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+ }
+ .home-panels > .places-pane .mapcard {
+  margin: 0 0 14px;
+ }
+ .home-panels > .places-pane .places-insights {
+  margin: 0;
+  flex: none;
+  overflow: visible;
+ }
+ .home-panels > .places-pane .places-insights-body,
+ .home-panels > .places-pane .insight-scroll {
+  overflow: visible;
+  flex: none;
+ }
+ .places-pane-actions {
+  margin: 0 14px 14px;
+  display: flex;
+  justify-content: flex-end;
  }
  .home-panels #event-sticky {
   position: static;
@@ -834,7 +858,7 @@ body.height-dragging {
  }
  #eventlist-body {
   min-height: 0;
-  overflow: auto;
+  overflow: visible;
   overscroll-behavior: contain;
   scrollbar-width: thin;
  }
@@ -950,9 +974,12 @@ body.settings-open #settings-drawer {
  overflow: hidden;
  box-shadow: var(--shadow-1);
 }
+.home-overview {
+ padding: 14px;
+}
 .home-overview > .timeline-main,
-.home-panels > .events {
- margin-top: 6px;
+.home-overview > .events {
+ margin: 0 0 14px;
 }
 .mapbar,
 .timelinehead,
@@ -3738,6 +3765,12 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
   transition: transform var(--motion-feedback) ease-out;
  }
 }
+body:has(dialog[open]) {
+ overflow: hidden;
+}
+dialog[open] {
+ overscroll-behavior: contain;
+}
 body:has(.trip-dialog[open], .annual-card[open]) {
  overflow: hidden;
 }
@@ -4595,7 +4628,6 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
  display: flex;
  gap: 8px;
  overflow-x: auto;
- border-bottom: 1px solid var(--line);
  padding-bottom: var(--space-1);
 }
 .insight-levels button {
@@ -4643,6 +4675,17 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
  border-radius: var(--radius);
  background: var(--soft);
  font-size: var(--annotation-font);
+ animation: insight-filter-in 0.18s ease-out;
+}
+@keyframes insight-filter-in {
+ from {
+  opacity: 0;
+  transform: translateY(-4px);
+ }
+ to {
+  opacity: 1;
+  transform: none;
+ }
 }
 .insight-filter-current {
  display: inline-flex;
@@ -4683,32 +4726,43 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
  padding: 2px 8px;
 }
 .places-insights {
- width: min(760px, 94vw);
- max-height: 88vh;
+ width: auto;
+ max-height: none;
+ margin: 0;
+ flex: 1 1 auto;
+ min-height: 0;
+ display: flex;
+ flex-direction: column;
+ overflow: hidden;
+ background: var(--surface);
+ border-radius: var(--panel-radius);
  font: var(--app-font-size) / 1.5 var(--app-font);
  font-variant-numeric: tabular-nums;
 }
-.places-insights[open] {
- display: flex;
- flex-direction: column;
- height: min(88vh, 860px);
- overflow: hidden;
-}
-.places-insights > .atlas-dialog-head {
+.places-insights-head {
  flex: none;
  position: relative;
- justify-content: center;
- padding-inline: 44px;
+ justify-content: flex-start;
+ gap: var(--space-2);
+ padding: var(--space-2) var(--space-4) var(--space-1);
 }
-.places-insights > .atlas-dialog-head h2 {
- flex: 1;
- text-align: center;
+.places-insights-head #places-insights-title {
+ flex: 0 1 auto;
+ text-align: left;
 }
-.places-insights > .atlas-dialog-head > .report-actions {
+.places-insights-head > .report-actions {
  position: absolute;
  right: var(--space-3);
  top: 50%;
  transform: translateY(-50%);
+}
+.places-insights.is-collapsed {
+ flex: none;
+}
+.home-panels > .places-pane .places-insights.is-collapsed,
+.places-pane .places-insights.is-collapsed {
+ flex: none;
+ min-height: 0;
 }
 #places-insights-back {
  position: absolute;
@@ -4716,8 +4770,20 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
  top: 50%;
  transform: translateY(-50%);
 }
-body:has(#places-insights[open]) {
- overflow: hidden;
+.insight-main {
+ border: 0;
+ background: transparent;
+ color: inherit;
+ font: inherit;
+ text-align: left;
+ padding: 0;
+}
+.insight-main:hover,
+.insight-main:focus-visible {
+ background: transparent;
+}
+.insight-main:hover b {
+ text-decoration: underline;
 }
 .insight-back-top {
  position: fixed;
@@ -4755,7 +4821,7 @@ body:has(#places-insights[open]) {
  font-variant-numeric: tabular-nums;
 }
 .places-insights-body {
- padding: var(--space-1) var(--space-2);
+ padding: var(--space-3);
  overflow: hidden;
  display: flex;
  flex-direction: column;
@@ -4765,7 +4831,8 @@ body:has(#places-insights[open]) {
 .insight-head {
  flex: none;
  display: grid;
- gap: var(--space-2);
+ gap: var(--space-1);
+ padding-top: var(--space-1);
 }
 .insight-scroll {
  flex: 1 1 auto;
@@ -4848,7 +4915,10 @@ button.insight-main {
  text-align: start;
 }
 button.insight-main:hover {
- background: var(--soft);
+ background: transparent;
+}
+button.insight-main:hover b {
+ text-decoration: underline;
 }
 .insight-text {
  min-width: 0;
@@ -4961,15 +5031,44 @@ button.insight-main:hover {
  margin-top: var(--space-1);
 }
 @media (max-width: 650px) {
- #places-insights-close {
+ .places-pane {
   display: none;
  }
- .places-insights[open] {
-  height: 100dvh;
-  max-height: 100dvh;
+ body[data-mobile-pane='places'] .home-overview {
+  display: none;
  }
- .places-insights > .atlas-dialog-head h2 {
-  flex: 1;
-  text-align: center;
+ body[data-mobile-pane='places'] .places-pane {
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  gap: 14px;
+  height: auto;
+  overflow: visible;
+ }
+ .places-pane .mapcard {
+  margin: 0;
+  flex: none;
+ }
+ .places-pane .places-insights {
+  margin: 0;
+  flex: none;
+  overflow: visible;
+ }
+ .places-pane .places-insights-body,
+ .places-pane .insight-scroll {
+  overflow: visible;
+  flex: none;
+ }
+ .places-insights-head {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--surface);
+ }
+ .insight-head {
+  position: sticky;
+  top: 52px;
+  z-index: 9;
+  background: var(--surface);
  }
 }

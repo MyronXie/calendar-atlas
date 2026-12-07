@@ -63,7 +63,7 @@ function editTimeRange(start,end){
  el('to').value=end;
  el('timeline-range-form').onsubmit({preventDefault(){}});
 }
-assert.ok(!els.get('status')?.textContent,'Application must load');assert.ok(el('map-body').hidden);assert.ok(el('map-tools').hidden);assert.match(el('map-title').textContent,/^地点 · \d+$/);assert.ok(el('timeline-body').hidden);assert.equal(el('toggle-drawer').attributes['aria-expanded'],'false');assert.equal(chinaRequests,0);assert.ok(el('timeline-range-indicator').hidden);await el('collapse-map').onclick();assert.equal(chinaRequests,1);assert.match(el('map-title').textContent,/^地点 · \d+$/);el('toggle-drawer').onclick();assert.ok(icons.some(h=>h.includes('visit-marker-face')&&h.includes('<use href=')));assert.ok(!icons.some(h=>h.includes('>1</span>')));assert.ok(els.get('events').innerHTML.includes('<article class="event">'));assert.ok(!els.get('events').innerHTML.includes('<summary>'));const ev=els.get('events');const dateButton=ev.querySelectorAll('[data-event-day]')[0];assert.ok(dateButton);const originalDates=getTimeRange();
+assert.ok(!els.get('status')?.textContent,'Application must load');assert.ok(el('map-body').hidden);assert.ok(el('map-tools').hidden);assert.match(el('map-title').textContent,/^地图 · \d+$/);assert.ok(el('timeline-body').hidden);assert.equal(el('toggle-drawer').attributes['aria-expanded'],'false');assert.equal(chinaRequests,0);assert.ok(el('timeline-range-indicator').hidden);await el('collapse-map').onclick();assert.equal(chinaRequests,1);assert.match(el('map-title').textContent,/^地图 · \d+$/);el('toggle-drawer').onclick();assert.ok(icons.some(h=>h.includes('visit-marker-face')&&h.includes('<use href=')));assert.ok(!icons.some(h=>h.includes('>1</span>')));assert.ok(els.get('events').innerHTML.includes('<article class="event">'));assert.ok(!els.get('events').innerHTML.includes('<summary>'));const ev=els.get('events');const dateButton=ev.querySelectorAll('[data-event-day]')[0];assert.ok(dateButton);const originalDates=getTimeRange();
 dateButton.onclick();
 assert.match(ev.innerHTML,/event-day is-filtered/);
 assert.equal(el('timeline-date-conditions').innerHTML,'');
@@ -87,11 +87,6 @@ el('collapse-timeline').onclick();
 editTimeRange(...originalDates);
 els.get('showplaces').onclick();assert.ok(ev.innerHTML.includes('class="evententities eventplaces" hidden'));els.get('showpeople').onclick();assert.ok(ev.innerHTML.includes('class="evententities eventpeople" hidden'));els.get('showplaces').onclick();els.get('showpeople').onclick();const place=ev.querySelectorAll('[data-filter-place]')[0];assert.ok(place);place.onclick();assert.ok(els.get('activefilters').innerHTML.includes('#icon-place'));els.get('unselect').onclick();const person=ev.querySelectorAll('[data-filter-person]')[0];assert.ok(person);person.onclick();assert.ok(els.get('activefilters').innerHTML.includes('#icon-person'));els.get('unselect').onclick();assert.ok(els.get('activefilters').innerHTML==='');mapClicks[0]();assert.ok(els.get('activefilters').innerHTML.includes('#icon-place'));els.get('unselect').onclick();const ranked=els.get('ranking').querySelectorAll('[data-rank-name]')[0];assert.ok(ranked);ranked.onclick();assert.ok(els.get('activefilters').innerHTML.includes('#icon-place'));const matching=ev.querySelectorAll('[data-filter-place]').find(x=>x.dataset.filterPlace===ranked.dataset.rankName);assert.ok(matching);matching.onclick();assert.ok(!els.get('activefilters').innerHTML.includes('#icon-place'));els.get('search').value='nonexistent-fixture-search-8251';els.get('search').oninput();assert.ok(els.get('activefilters').innerHTML.includes('data-remove-draft'));assert.ok(els.get('events').innerHTML.includes('无事件'));els.get('unselect').onclick();assert.equal(els.get('search').value,'');assert.ok(!els.get('events').innerHTML.includes('data-place='));assert.ok(!ev.innerHTML.includes('data-filter-event'));const addEvent=ev.querySelectorAll('[data-event-detail]')[0];assert.ok(addEvent);addEvent.onclick();assert.ok(el('event-detail-dialog').open);el('event-detail-filter').onclick();assert.ok(els.get('activefilters').innerHTML.includes('#icon-event'));const person2=els.get('events').querySelectorAll('[data-filter-person]')[0];if(person2){person2.onclick();assert.ok(els.get('activefilters').innerHTML.includes('#icon-event'));assert.ok(els.get('activefilters').innerHTML.includes('#icon-person'));}const removeIndex=els.get('activefilters').innerHTML.includes('#icon-group')?'1':'0';const remove=els.get('activefilters').querySelectorAll('[data-remove-filter]').find(x=>x.dataset.removeFilter===removeIndex);remove.onclick();assert.ok(!els.get('activefilters').innerHTML.includes('#icon-event'));els.get('unselect').onclick();els.get('searchscope').value='event';els.get('search').value='fixture-search-999';els.get('searchform').onsubmit({preventDefault(){}});assert.ok(els.get('activefilters').innerHTML.includes('#icon-event'));assert.equal(els.get('search').value,'');els.get('unselect').onclick();assert.equal(document.getElementById('placelist').innerHTML,'');
 els.get('toggle-settings').onclick();
-assert.equal(els.get('placelist').innerHTML,'');
-els.get('place-list-details').open=true;
-els.get('place-list-details').ontoggle();
-
-assert.ok(els.get('placelist').innerHTML.includes('data-edit='));
 els.get('toggle-settings').onclick();
 const overviewBars=el('yearbars');
 const originalOverviewRange=rangeText();
@@ -256,7 +251,7 @@ assert.match(el('events').innerHTML,/无事件/);
 await waitForPanels();
 assert.match(el('timeline-stats').innerHTML,/aria-label="事件，筛选命中 0 条，日期条件 1 条，总数 2 条"/);
 assert.match(el('day-frequency-bars').innerHTML,/data-hint-hit="0" data-hint-dates="1" aria-label="[^"]+，筛选命中 0 条，日期条件 1 条，总数 1 条"/);
-assert.equal(el('map-title').textContent,'地点 · 0');
+assert.equal(el('map-title').textContent,'地图 · 0');
 assert.equal(el('event-filter-indicator').dataset.hint,'synthetic-no-match');
 el('unselect').onclick();
 assert.match(el('timeline-date-conditions').innerHTML,/>1月</);
@@ -364,11 +359,11 @@ assert.deepEqual(tripList.querySelectorAll('[data-filter-place]').map(el=>el.dat
 assert.equal(tripList.querySelectorAll('[data-event-detail]').length,3);
 tripList.querySelectorAll('[data-filter-place]')[1].onclick();
 assert.deepEqual(tripList.querySelectorAll('[data-event-day]').map(el=>el.dataset.eventDay),['2026-04-04']);
-assert.equal(el('map-title').textContent,'地点 · 1');
+assert.equal(el('map-title').textContent,'地图 · 1');
 el('unselect').onclick();
 tripList.querySelectorAll('[data-event-day]').find(button=>button.dataset.eventDay==='2026-04-05').onclick();
 assert.equal(el('eventtitle').textContent,'事件 · 1');
-assert.equal(el('map-title').textContent,'地点 · 1');
+assert.equal(el('map-title').textContent,'地图 · 1');
 assert.equal(tripList.querySelectorAll('[data-filter-place]')[0].dataset.filterPlace,'测试博物馆乙');
 assert.equal(el('activefilters').innerHTML,'');
 el('unselect').onclick();

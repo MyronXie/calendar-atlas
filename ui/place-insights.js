@@ -5,10 +5,12 @@ export function createPlaceInsights({
  emptyState,
  getSource,
  getPlaces,
+ getAllPlaces,
  getBaseCoords,
  normalizePlace,
  pos,
  details,
+ placeTypes,
  placeGlyph,
  countryFlag,
  fuzzyMatch,
@@ -20,6 +22,7 @@ export function createPlaceInsights({
  filterPlace,
  editPlace,
  canEdit,
+ isMobile,
 }) {
  const PAGE = 25;
  const EVENTS_PER_PAGE = 10;
@@ -30,10 +33,12 @@ export function createPlaceInsights({
  let dir = 'desc';
  let regionFilter = null;
  let detailName = null;
+ let modalDetailName = null;
  let searchOpen = false;
  let placeLimit = PAGE;
  let eventLimit = EVENTS_PER_PAGE;
- let cachedRows = null;
+ let cachedRange = null;
+ let cachedAll = null;
 
  const LEVELS = [
   ['country', '国家'],
@@ -75,8 +80,16 @@ export function createPlaceInsights({
   );
  }
 
- function glyph(name) {
-  return '<span class="insight-glyph">' + entityIcon(placeGlyph(name)) + '</span>';
+ function glyph(name, type) {
+  return (
+   '<span class="insight-glyph" title="' +
+   E(placeTypes?.[type] || '地点') +
+   '" aria-label="' +
+   E(placeTypes?.[type] || '地点') +
+   '">' +
+   entityIcon(placeGlyph(name)) +
+   '</span>'
+  );
  }
 
  function lockIcon(row) {
@@ -85,9 +98,10 @@ export function createPlaceInsights({
    : '';
  }
 
- function collect() {
-  if (cachedRows) return cachedRows;
-  const counts = new Map(getPlaces());
+ function collect(all = false) {
+  const cached = all ? cachedAll : cachedRange;
+  if (cached) return cached;
+  const counts = new Map(all ? getAllPlaces() : getPlaces());
   const rows = [];
   for (const [name, count] of counts) {
    const raw = getBaseCoords().get(normalizePlace(name)) || {};
@@ -121,12 +135,14 @@ export function createPlaceInsights({
     if (!row.last || date > row.last) row.last = date;
    }
   }
-  cachedRows = rows;
+  if (all) cachedAll = rows;
+  else cachedRange = rows;
   return rows;
  }
 
  function invalidate() {
-  cachedRows = null;
+  cachedRange = null;
+  cachedAll = null;
  }
 
  function group(rows, key) {
@@ -191,20 +207,12 @@ export function createPlaceInsights({
   root
    .querySelectorAll('[data-insight-locate]')
    .forEach((button) => (button.onclick = () => locatePlace(button.dataset.insightLocate)));
-  root.querySelectorAll('[data-insight-filter]').forEach(
-   (button) =>
-    (button.onclick = () => {
-     $('places-insights').close();
-     filterPlace(button.dataset.insightFilter);
-    }),
-  );
-  root.querySelectorAll('[data-insight-edit]').forEach(
-   (button) =>
-    (button.onclick = () => {
-     $('places-insights').close();
-     editPlace(button.dataset.insightEdit);
-    }),
-  );
+  root
+   .querySelectorAll('[data-insight-filter]')
+   .forEach((button) => (button.onclick = () => filterPlace(button.dataset.insightFilter)));
+  root
+   .querySelectorAll('[data-insight-edit]')
+   .forEach((button) => (button.onclick = () => editPlace(button.dataset.insightEdit)));
   root
    .querySelectorAll('[data-insight-region-locate]')
    .forEach(
@@ -232,9 +240,13 @@ export function createPlaceInsights({
      const scroller = root.querySelector('.insight-scroll');
      const top = scroller?.scrollTop || 0;
      eventLimit += EVENTS_PER_PAGE;
-     render();
+     if ($('place-detail-dialog')?.open && modalDetailName) {
+      renderDetail(collect(), modalDetailName, $('place-detail-body'), true);
+     } else {
+      render();
+     }
      requestAnimationFrame(() => {
-      const next = $('places-insights-body').querySelector('.insight-scroll');
+      const next = root.querySelector('.insight-scroll') || $('place-detail-body');
       if (next) next.scrollTop = top;
      });
     }),
@@ -264,8 +276,9 @@ export function createPlaceInsights({
   };
  }
 
- function renderDetail(rows, name) {
-  const row = rows.find((item) => item.name === name) || {
+ function renderDetail(rows, name, target = $('places-insights-body'), modal = false) {
+  const allRows = collect(true);
+  const row = allRows.find((item) => item.name === name) || {
    name,
    count: 0,
    address: '',
@@ -309,11 +322,9 @@ export function createPlaceInsights({
      '</span>',
    );
   const counts = countParts.join(' · ');
-  $('places-insights-title').textContent = '地点详情';
-  $('places-insights-back').hidden = false;
-  $('places-insights-body').innerHTML =
+  target.innerHTML =
    '<div class="insight-scroll"><h3 class="insight-detail-title">' +
-   glyph(name) +
+   glyph(name, row.type) +
    E(name) +
    lockIcon(row) +
    '</h3>' +
@@ -338,8 +349,8 @@ export function createPlaceInsights({
       '）</button>'
     : '') +
    '</div></section></div>';
-  bindActions($('places-insights-body'));
-  bindScroller($('places-insights-body'));
+  bindActions(target);
+  if (!modal) bindScroller(target);
  }
 
  function renderRegionRows(groups, key) {
@@ -378,8 +389,7 @@ export function createPlaceInsights({
  function render() {
   const body = $('places-insights-body');
   const rows = collect();
-  $('places-insights-title').textContent = '地点洞察';
-  $('places-insights-back').hidden = true;
+  $('places-insights-title').textContent = '地点';
   if (detailName) {
    renderDetail(rows, detailName);
    return;
@@ -397,6 +407,14 @@ export function createPlaceInsights({
   const hasRegion = rows.some(
    (row) => row.country && row.country !== '中国' && row.country.startsWith('中国'),
   );
+  const placeFilteredRows =
+   level === 'place'
+    ? rows
+       .filter((row) => matchesState(row))
+       .filter((row) => !regionFilter || row[regionFilter.key] === regionFilter.value)
+       .filter((row) => match([row.name, row.country, row.province, row.city].join(' ')))
+    : [];
+  counts.place = level === 'place' ? placeFilteredRows.length : rows.length;
   const tabs = LEVELS.map(
    ([key, label]) =>
     '<button type="button" data-insight-level="' +
@@ -405,9 +423,9 @@ export function createPlaceInsights({
     (level === key) +
     '"><span>' +
     (key === 'country' && hasRegion ? '国家/地区' : label) +
-    '</span><b class="insight-count">' +
-    counts[key] +
-    '</b></button>',
+    '</span>' +
+    (key === 'place' ? '<b class="insight-count">' + counts.place + '</b>' : '') +
+    '</button>',
   ).join('');
   let content = '';
   if (level === 'place') {
@@ -424,7 +442,7 @@ export function createPlaceInsights({
       '<div class="insight-item"><button type="button" class="insight-main" data-insight-open="' +
       E(row.name) +
       '"><span class="insight-text"><b>' +
-      glyph(row.name) +
+      glyph(row.name, row.type) +
       E(row.name) +
       lockIcon(row) +
       '</b><small>' +
@@ -457,12 +475,6 @@ export function createPlaceInsights({
       entityIcon('dialog-close') +
       '</button></div>'
     : '';
-  const visibleCount =
-   level === 'place'
-    ? rows
-       .filter((row) => matchesState(row))
-       .filter((row) => !regionFilter || row[regionFilter.key] === regionFilter.value).length
-    : group(rows, level).length;
   body.innerHTML =
    '<div class="insight-head"><div class="insight-topline"><div class="insight-levels" role="group" aria-label="地点层级">' +
    tabs +
@@ -483,13 +495,9 @@ export function createPlaceInsights({
     : '') +
    '</div>' +
    activeRegion +
-   '</div><div class="insight-scroll"><section class="insight-section"><h3>' +
-   (level === 'place' ? '地点' : LEVELS.find(([key]) => key === level)?.[1]) +
-   '（' +
-   visibleCount +
-   '）</h3><div class="insight-list">' +
+   '</div><div class="insight-scroll"><div class="insight-list">' +
    content +
-   '</div></section></div>';
+   '</div></div>';
   const search = $('insight-search');
   if (search) {
    search.oninput = () => {
@@ -528,10 +536,11 @@ export function createPlaceInsights({
   body.querySelectorAll('[data-insight-open]').forEach(
    (element) =>
     (element.onclick = () => {
-     detailName = element.dataset.insightOpen;
+     const name = element.dataset.insightOpen;
      eventLimit = EVENTS_PER_PAGE;
-     render();
-     $('places-insights-back').focus();
+     modalDetailName = name;
+     renderDetail(rows, name, $('place-detail-body'), true);
+     $('place-detail-dialog').showModal();
     }),
   );
   body.querySelectorAll('[data-insight-clear-region]').forEach(
@@ -552,10 +561,10 @@ export function createPlaceInsights({
   if (searchOpen) $('insight-search')?.focus();
  }
 
- function back() {
+ function clearDetail() {
   detailName = null;
-  render();
+  modalDetailName = null;
  }
 
- return { render, invalidate, toggleSearch, back };
+ return { render, invalidate, toggleSearch, clearDetail };
 }
