@@ -1,127 +1,293 @@
 // Event list rendering + active-filter chips. Shared state is read via getters so the
 // module stays free of app.js globals; per-row HTML helpers are injected.
-import {countUpLabel} from './count-up.js';
+import { countUpLabel } from './count-up.js';
 
-export function createEventsView(deps){
- const {$,E,entityIcon,emptyState,eventTitleText,filterChip,highlightNote,eventEntities,dateField,eventDayHeading,eventRowKey,eventClock,dateInputValue,eventActivity,activityIcon,criterion,matchesCriterionText,placeType,businessArea,searchName,displayEventNote,filterHighlights,updateFilterHint,criterionDisplay,scheduleEventLayout,scheduleEventJump,applyCriterion,setEntityFilter,refresh,fitPoints,showEventDetails,getEventRows,getFiltered,getAppliedCriteria,setActiveCriteria,getActiveCriteria,getEventColumns,getLimit,getDraftCriterion,getExpandedEventPlaces}=deps;
+export function createEventsView(deps) {
+ const {
+  $,
+  E,
+  entityIcon,
+  emptyState,
+  eventTitleText,
+  filterChip,
+  highlightNote,
+  eventEntities,
+  dateField,
+  eventDayHeading,
+  eventRowKey,
+  eventClock,
+  dateInputValue,
+  eventActivity,
+  activityIcon,
+  criterion,
+  matchesCriterionText,
+  placeType,
+  businessArea,
+  searchName,
+  displayEventNote,
+  filterHighlights,
+  updateFilterHint,
+  criterionDisplay,
+  scheduleEventLayout,
+  scheduleEventJump,
+  applyCriterion,
+  setEntityFilter,
+  refresh,
+  fitPoints,
+  showEventDetails,
+  getEventRows,
+  getFiltered,
+  getAppliedCriteria,
+  setActiveCriteria,
+  getActiveCriteria,
+  getEventColumns,
+  getLimit,
+  getDraftCriterion,
+  getExpandedEventPlaces,
+ } = deps;
 
- function renderEvents(selectedDays=new Set(getAppliedCriteria().filter(c=>c.kind==='eventDay').map(c=>c.value))){
-  const rows=getEventRows(),container=$('events'),filtered=getFiltered(),appliedCriteria=getAppliedCriteria(),activeCriteria=getActiveCriteria(),eventColumns=getEventColumns(),limit=getLimit(),expandedEventPlaces=getExpandedEventPlaces();
-  countUpLabel($('eventtitle'),'事件 · ',filtered.length);
-  const statusEl=$('filter-status');
-  if(statusEl)statusEl.textContent='共 '+filtered.length+' 条事件';
-  const forcePlaces=appliedCriteria.some(c=>['place','placeGroup','placeType','businessArea'].includes(c.kind)||c.kind==='keyword'&&c.scope==='place');
-  const forcePeople=appliedCriteria.some(c=>c.kind==='person'||c.kind==='keyword'&&c.scope==='person');
-  const showPlaces=eventColumns.places||forcePlaces,showPeople=eventColumns.people||forcePeople;
-  container.classList.toggle('hide-places',!showPlaces);
-  container.classList.toggle('hide-people',!showPeople);
-  let previousDay='';
-  container.innerHTML=rows.slice(0,limit).map(({event,start,end,allDay,places},i)=>{
-   const key=eventRowKey(rows[i]);
-   const day=dateInputValue(start);
-   const heading=day===previousDay?'':eventDayHeading(day,selectedDays.has(day));
-   previousDay=day;
-   const startClock=eventClock(start);
-   const hasEnd=!allDay&&end>start;
-   const endClock=hasEnd?eventClock(end):'';
-   const time=allDay?'全天':dateField(start,'hour',startClock,allDay);
-   const timeLabel=allDay?day+' 全天':day+' '+startClock+(hasEnd?' 至 '+endClock:'');
-   const endTime=hasEnd?'<time class="event-time-end" datetime="'+end.toISOString()+'">'+endClock+'</time>':'';
-   const endDay=dateInputValue(end);
-   const spanDays=(!allDay&&endDay!==day)?Math.round((Date.parse(endDay+'T00:00:00Z')-Date.parse(day+'T00:00:00Z'))/86400000)+1:1;
-   const spanLabel=spanDays>1?'<small class="event-span">共 '+spanDays+' 天</small>':'';
-   const activity=eventActivity(event);
-   const icon=activityIcon(activity?.label);
-   const activitySelected=activity&&activeCriteria.some(c=>c.id===criterion('activity',activity.label).id);
-   const activityMarker=icon?'<button type="button" class="event-activity-marker'+(filterHighlights('activity',activity.label)?' filter-highlight':'')
-    +'" data-filter-activity="'+E(activity.label)+'" title="'+E(activity.label)+'" aria-label="'+E('筛选活动：'+activity.label)
-    +'" aria-pressed="'+activitySelected+'">'+entityIcon(icon,'event-activity-icon')+'</button>':'';
-   const noteText=displayEventNote(event.note);
-   const noteMatches=noteText?appliedCriteria.filter(c=>c.kind==='keyword'&&matchesCriterionText(c,'note',noteText)):[];
-   let noteHtml='';
-   if(noteMatches.length){
-    const note=highlightNote(noteText,noteMatches.map(c=>c.value));
-    noteHtml='<div class="event-note">'+entityIcon('note','event-entity-icon')+'<span>'+note+'</span></div>';
-   }
-   const matchedPlaces=new Set(places.filter(name=>appliedCriteria.some(c=>
-    (c.kind==='place'||c.kind==='placeGroup')&&matchesCriterionText(c,'place',name)
-    ||c.kind==='placeType'&&placeType(name)===c.value
-    ||c.kind==='businessArea'&&searchName(businessArea(name))===searchName(c.value)
-    ||c.kind==='keyword'&&matchesCriterionText(c,'place',name))));
-   return heading+'<article class="event"><div class="eventrow"><div class="event-time" title="'+E(timeLabel)
-    +'"><time datetime="'+(allDay?day:start.toISOString())+'">'+time+'</time>'+endTime+spanLabel+'</div>'
-    +'<div class="event-details"><div class="eventname">'+activityMarker+'<button type="button" class="eventtitle" data-event-detail="'+i
-    +'" aria-haspopup="dialog" aria-controls="event-detail-dialog">'+eventTitleText(event.title)+'</button></div>'
-    +eventEntities(places,'place',i,showPlaces,expandedEventPlaces.has(key),matchedPlaces)
-    +eventEntities(event.partners,'person',i,showPeople)
-    +noteHtml
-    +'</div></div></article>';
-  }).join('')||([...selectedDays].map(day=>eventDayHeading(day,true)).join('')+(appliedCriteria.length
-   ?emptyState({icon:'event',text:'当前筛选无事件',action:'<button type="button" data-reset-event-filters>清除全部筛选</button>'})
-   :emptyState({icon:'event',text:'这个时段无事件',action:'<button type="button" data-change-event-range>修改时间范围</button>'})));
-  $('more').hidden=rows.length<=limit;
-  container.querySelectorAll('[data-place-toggle]').forEach(button=>button.onclick=()=>{
-   const key=eventRowKey(rows[+button.dataset.placeToggle]),expanded=!expandedEventPlaces.has(key);
-   if(expanded)expandedEventPlaces.add(key);
-   else expandedEventPlaces.delete(key);
-   button.closest('.eventplaces').classList.toggle('is-expanded',expanded);
-   button.title=expanded?'收起地点':'展开地点';
-   button.setAttribute('aria-expanded',String(expanded));
-   button.setAttribute('aria-label',expanded?'收起地点':'展开地点');
-   scheduleEventLayout();
-  });
-  function toggleDay(day){
-   applyCriterion(criterion('eventDay',day));
-   (container.querySelector('[data-event-day="'+day+'"]')||$('unselect')).focus?.({preventScroll:true});
+ function renderEvents(
+  selectedDays = new Set(
+   getAppliedCriteria()
+    .filter((c) => c.kind === 'eventDay')
+    .map((c) => c.value),
+  ),
+ ) {
+  const rows = getEventRows(),
+   container = $('events'),
+   filtered = getFiltered(),
+   appliedCriteria = getAppliedCriteria(),
+   activeCriteria = getActiveCriteria(),
+   eventColumns = getEventColumns(),
+   limit = getLimit(),
+   expandedEventPlaces = getExpandedEventPlaces();
+  countUpLabel($('eventtitle'), '事件 · ', filtered.length);
+  const statusEl = $('filter-status');
+  if (statusEl) statusEl.textContent = '共 ' + filtered.length + ' 条事件';
+  const forcePlaces = appliedCriteria.some(
+   (c) =>
+    ['place', 'placeGroup', 'placeType', 'businessArea'].includes(c.kind) ||
+    (c.kind === 'keyword' && c.scope === 'place'),
+  );
+  const forcePeople = appliedCriteria.some(
+   (c) => c.kind === 'person' || (c.kind === 'keyword' && c.scope === 'person'),
+  );
+  const showPlaces = eventColumns.places || forcePlaces,
+   showPeople = eventColumns.people || forcePeople;
+  container.classList.toggle('hide-places', !showPlaces);
+  container.classList.toggle('hide-people', !showPeople);
+  let previousDay = '';
+  container.innerHTML =
+   rows
+    .slice(0, limit)
+    .map(({ event, start, end, allDay, places }, i) => {
+     const key = eventRowKey(rows[i]);
+     const day = dateInputValue(start);
+     const heading = day === previousDay ? '' : eventDayHeading(day, selectedDays.has(day));
+     previousDay = day;
+     const startClock = eventClock(start);
+     const hasEnd = !allDay && end > start;
+     const endClock = hasEnd ? eventClock(end) : '';
+     const time = allDay ? '全天' : dateField(start, 'hour', startClock, allDay);
+     const timeLabel = allDay ? day + ' 全天' : day + ' ' + startClock + (hasEnd ? ' 至 ' + endClock : '');
+     const endTime = hasEnd
+      ? '<time class="event-time-end" datetime="' + end.toISOString() + '">' + endClock + '</time>'
+      : '';
+     const endDay = dateInputValue(end);
+     const spanDays =
+      !allDay && endDay !== day
+       ? Math.round((Date.parse(endDay + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / 86400000) + 1
+       : 1;
+     const spanLabel = spanDays > 1 ? '<small class="event-span">共 ' + spanDays + ' 天</small>' : '';
+     const activity = eventActivity(event);
+     const icon = activityIcon(activity?.label);
+     const activitySelected =
+      activity && activeCriteria.some((c) => c.id === criterion('activity', activity.label).id);
+     const activityMarker = icon
+      ? '<button type="button" class="event-activity-marker' +
+        (filterHighlights('activity', activity.label) ? ' filter-highlight' : '') +
+        '" data-filter-activity="' +
+        E(activity.label) +
+        '" title="' +
+        E(activity.label) +
+        '" aria-label="' +
+        E('筛选活动：' + activity.label) +
+        '" aria-pressed="' +
+        activitySelected +
+        '">' +
+        entityIcon(icon, 'event-activity-icon') +
+        '</button>'
+      : '';
+     const noteText = displayEventNote(event.note);
+     const noteMatches = noteText
+      ? appliedCriteria.filter((c) => c.kind === 'keyword' && matchesCriterionText(c, 'note', noteText))
+      : [];
+     let noteHtml = '';
+     if (noteMatches.length) {
+      const note = highlightNote(
+       noteText,
+       noteMatches.map((c) => c.value),
+      );
+      noteHtml =
+       '<div class="event-note">' +
+       entityIcon('note', 'event-entity-icon') +
+       '<span>' +
+       note +
+       '</span></div>';
+     }
+     const matchedPlaces = new Set(
+      places.filter((name) =>
+       appliedCriteria.some(
+        (c) =>
+         ((c.kind === 'place' || c.kind === 'placeGroup') && matchesCriterionText(c, 'place', name)) ||
+         (c.kind === 'placeType' && placeType(name) === c.value) ||
+         (c.kind === 'businessArea' && searchName(businessArea(name)) === searchName(c.value)) ||
+         (c.kind === 'keyword' && matchesCriterionText(c, 'place', name)),
+       ),
+      ),
+     );
+     return (
+      heading +
+      '<article class="event"><div class="eventrow"><div class="event-time" title="' +
+      E(timeLabel) +
+      '"><time datetime="' +
+      (allDay ? day : start.toISOString()) +
+      '">' +
+      time +
+      '</time>' +
+      endTime +
+      spanLabel +
+      '</div>' +
+      '<div class="event-details"><div class="eventname">' +
+      activityMarker +
+      '<button type="button" class="eventtitle" data-event-detail="' +
+      i +
+      '" aria-haspopup="dialog" aria-controls="event-detail-dialog">' +
+      eventTitleText(event.title) +
+      '</button></div>' +
+      eventEntities(places, 'place', i, showPlaces, expandedEventPlaces.has(key), matchedPlaces) +
+      eventEntities(event.partners, 'person', i, showPeople) +
+      noteHtml +
+      '</div></div></article>'
+     );
+    })
+    .join('') ||
+   [...selectedDays].map((day) => eventDayHeading(day, true)).join('') +
+    (appliedCriteria.length
+     ? emptyState({
+        icon: 'event',
+        text: '当前筛选无事件',
+        action: '<button type="button" data-reset-event-filters>清除全部筛选</button>',
+       })
+     : emptyState({
+        icon: 'event',
+        text: '这个时段无事件',
+        action: '<button type="button" data-change-event-range>修改时间范围</button>',
+       }));
+  $('more').hidden = rows.length <= limit;
+  container.querySelectorAll('[data-place-toggle]').forEach(
+   (button) =>
+    (button.onclick = () => {
+     const key = eventRowKey(rows[+button.dataset.placeToggle]),
+      expanded = !expandedEventPlaces.has(key);
+     if (expanded) expandedEventPlaces.add(key);
+     else expandedEventPlaces.delete(key);
+     button.closest('.eventplaces').classList.toggle('is-expanded', expanded);
+     button.title = expanded ? '收起地点' : '展开地点';
+     button.setAttribute('aria-expanded', String(expanded));
+     button.setAttribute('aria-label', expanded ? '收起地点' : '展开地点');
+     scheduleEventLayout();
+    }),
+  );
+  function toggleDay(day) {
+   applyCriterion(criterion('eventDay', day));
+   (container.querySelector('[data-event-day="' + day + '"]') || $('unselect')).focus?.({
+    preventScroll: true,
+   });
   }
-  container.querySelectorAll('[data-event-day]').forEach(button=>button.onclick=()=>toggleDay(button.dataset.eventDay));
-  container.querySelectorAll('[data-clear-event-day]').forEach(button=>button.onclick=()=>toggleDay(button.dataset.clearEventDay));
-  for(const [kind,field] of [['place','places'],['person','partners']]){
-   const key=kind==='place'?'filterPlace':'filterPerson';
-   container.querySelectorAll('[data-filter-'+kind+']').forEach(el=>el.onclick=()=>setEntityFilter(field,el.dataset[key]));
+  container
+   .querySelectorAll('[data-event-day]')
+   .forEach((button) => (button.onclick = () => toggleDay(button.dataset.eventDay)));
+  container
+   .querySelectorAll('[data-clear-event-day]')
+   .forEach((button) => (button.onclick = () => toggleDay(button.dataset.clearEventDay)));
+  for (const [kind, field] of [
+   ['place', 'places'],
+   ['person', 'partners'],
+  ]) {
+   const key = kind === 'place' ? 'filterPlace' : 'filterPerson';
+   container
+    .querySelectorAll('[data-filter-' + kind + ']')
+    .forEach((el) => (el.onclick = () => setEntityFilter(field, el.dataset[key])));
   }
-  container.querySelectorAll('[data-event-detail]').forEach(el=>el.onclick=()=>showEventDetails(rows[+el.dataset.eventDetail].event,el));
-  container.querySelectorAll('[data-filter-activity]').forEach(button=>button.onclick=()=>{
-   setEntityFilter('activities',button.dataset.filterActivity);
-   $('search').focus?.({preventScroll:true});
+  container
+   .querySelectorAll('[data-event-detail]')
+   .forEach((el) => (el.onclick = () => showEventDetails(rows[+el.dataset.eventDetail].event, el)));
+  container.querySelectorAll('[data-filter-activity]').forEach(
+   (button) =>
+    (button.onclick = () => {
+     setEntityFilter('activities', button.dataset.filterActivity);
+     $('search').focus?.({ preventScroll: true });
+    }),
+  );
+  container.querySelector('[data-reset-event-filters]')?.addEventListener('click', () => {
+   setActiveCriteria([]);
+   $('search').value = '';
+   refresh();
+   fitPoints();
+   $('unselect').focus?.({ preventScroll: true });
   });
-  container.querySelector('[data-reset-event-filters]')?.addEventListener('click',()=>{
-   setActiveCriteria([]);$('search').value='';refresh();fitPoints();$('unselect').focus?.({preventScroll:true});
-  });
-  container.querySelector('[data-change-event-range]')?.addEventListener('click',()=>$('timeline-range').click());
+  container
+   .querySelector('[data-change-event-range]')
+   ?.addEventListener('click', () => $('timeline-range').click());
   scheduleEventLayout();
   scheduleEventJump();
  }
 
- function renderFilterChips(addedIds){
-  const container=$('activefilters');
-  const activeCriteria=getActiveCriteria(),draftCriterion=getDraftCriterion();
-  const showsChip=c=>c.kind!=='time'&&c.kind!=='eventDay';
-  const eventCriteria=getAppliedCriteria().filter(c=>c.kind!=='time');
-  updateFilterHint('event-filter-indicator',eventCriteria.map(c=>criterionDisplay(c).value));
-  const chip=(c,attribute)=>{
-   const {label,icon,value}=criterionDisplay(c);
-   const glyph=c.kind==='activity'?activityIcon(c.value)||icon:icon;
-   const action=attribute==='data-remove-draft'?'清除预览：':'移除'+label+'筛选：';
-   return filterChip(attribute,action+value,glyph?value:label+'：'+value,glyph);
+ function renderFilterChips(addedIds) {
+  const container = $('activefilters');
+  const activeCriteria = getActiveCriteria(),
+   draftCriterion = getDraftCriterion();
+  const showsChip = (c) => c.kind !== 'time' && c.kind !== 'eventDay';
+  const eventCriteria = getAppliedCriteria().filter((c) => c.kind !== 'time');
+  updateFilterHint(
+   'event-filter-indicator',
+   eventCriteria.map((c) => criterionDisplay(c).value),
+  );
+  const chip = (c, attribute) => {
+   const { label, icon, value } = criterionDisplay(c);
+   const glyph = c.kind === 'activity' ? activityIcon(c.value) || icon : icon;
+   const action = attribute === 'data-remove-draft' ? '清除预览：' : '移除' + label + '筛选：';
+   return filterChip(attribute, action + value, glyph ? value : label + '：' + value, glyph);
   };
-  container.innerHTML=activeCriteria.map((c,i)=>showsChip(c)?chip(c,'data-remove-filter="'+i+'"'):'').join('')
-   +(draftCriterion&&!activeCriteria.some(c=>c.id===draftCriterion.id)?chip(draftCriterion,'data-remove-draft'):'');
-  $('filter-summary').hidden=!container.innerHTML&&$('timeline-date-conditions').hidden;
-  const added=[];
-  for(const button of container.querySelectorAll('[data-remove-filter]')){
-   const index=+button.dataset.removeFilter;
-   if(addedIds.has(activeCriteria[index].id))added.push(button);
-   button.onclick=()=>{
-    activeCriteria.splice(index,1);
+  container.innerHTML =
+   activeCriteria.map((c, i) => (showsChip(c) ? chip(c, 'data-remove-filter="' + i + '"') : '')).join('') +
+   (draftCriterion && !activeCriteria.some((c) => c.id === draftCriterion.id)
+    ? chip(draftCriterion, 'data-remove-draft')
+    : '');
+  $('filter-summary').hidden = !container.innerHTML && $('timeline-date-conditions').hidden;
+  const added = [];
+  for (const button of container.querySelectorAll('[data-remove-filter]')) {
+   const index = +button.dataset.removeFilter;
+   if (addedIds.has(activeCriteria[index].id)) added.push(button);
+   button.onclick = () => {
+    activeCriteria.splice(index, 1);
     refresh();
     fitPoints();
-    (container.querySelector('[data-remove-filter="'+index+'"]')||container.querySelector('button')||$('unselect')).focus?.({preventScroll:true});
+    (
+     container.querySelector('[data-remove-filter="' + index + '"]') ||
+     container.querySelector('button') ||
+     $('unselect')
+    ).focus?.({ preventScroll: true });
    };
   }
-  container.querySelector('[data-remove-draft]')?.addEventListener('click',()=>{$('search').value='';refresh();$('unselect').focus?.({preventScroll:true});});
+  container.querySelector('[data-remove-draft]')?.addEventListener('click', () => {
+   $('search').value = '';
+   refresh();
+   $('unselect').focus?.({ preventScroll: true });
+  });
   return added;
  }
 
- return {renderEvents,renderFilterChips};
+ return { renderEvents, renderFilterChips };
 }

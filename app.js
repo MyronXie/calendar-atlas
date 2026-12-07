@@ -83,7 +83,7 @@ try{
  for(const id of countOptionIds)if(typeof saved?.[id]==='boolean')$(id).checked=saved[id];
 }catch{}
 let panelRefreshTimer;
-let cityIndexRequest,cityBoundaryRequest,boundaryLayer=null,overviewLayers=[],regionLabels=[],timelineEvents=[];
+let cityBoundaryRequest,boundaryLayer=null,overviewLayers=[],regionLabels=[],timelineEvents=[];
 // Leaflet 1.7 can restore an animated zoom's old target after setView resets the map.
 // Leaflet 1.9 prepends a flag glyph to its attribution prefix; keep only the credit text.
 if(globalThis.L?.Control?.Attribution?.prototype?.options)globalThis.L.Control.Attribution.prototype.options.prefix='<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>';
@@ -2135,11 +2135,11 @@ async function loadCityBoundaries(){
 let chinaRequest,worldRequest;
 function loadChina(){
  if(runtime.china)return Promise.resolve(runtime.china);
- chinaRequest??=fetch('data/china.json').then(response=>{
+ chinaRequest??=fetch('data/china.topo.json').then(response=>{
   if(!response.ok)throw Error('全国底图读取失败');
   return response.json();
  }).then(data=>{
-  runtime.china=data;
+  runtime.china=data?.type==='Topology'?topoFeature(data,data.objects.china):data;
   setupGaz();
   cache.clear();
   return data;
@@ -2180,41 +2180,12 @@ function cityFeatures(){
 let visitedCityRequest;
 function loadVisitedCityBoundaries(){
  if(runtime.cityBoundaries||visitedCityRequest)return;
- const needIndex=!runtime.cities.length;
- const loadIndex=async()=>{
-  if(!needIndex)return;
-  cityIndexRequest??=fetch('data/city-index.json').then(async response=>{
-   if(!response.ok)throw Error('城市索引读取失败');
-   runtime.cities=await response.json();
-   setupGaz();
-   cache.clear();
-  }).finally(()=>{cityIndexRequest=null;});
-  await cityIndexRequest;
- };
- visitedCityRequest=(async()=>{
-  await loadIndex();
-  if(runtime.cityBoundaries||mapLevel()!=='city')return false;
-  const names=new Set(counts('places').map(([name])=>pos(name)?.province));
-  const codes=runtime.china.features.filter(f=>names.has(f.properties.name))
-   .map(f=>String(f.properties.adcode).slice(0,2))
-   .filter(code=>!runtime.cityBoundaryParts.has(code));
-  await Promise.all(codes.map(async code=>{
-   const response=await fetch('data/cities/'+code+'.json');
-   if(response.status===404){runtime.cityBoundaryParts.set(code,{features:[]});return;}
-   if(!response.ok)throw Error('已到访城市边界读取失败');
-   runtime.cityBoundaryParts.set(code,await response.json());
-  }));
-  return needIndex||codes.length>0;
- })().then(changed=>{
-  visitedCityRequest=null;
-  if(changed){
-   cache.clear();
-   if(mapLevel()==='city'){buildPoints();drawOverview();}
-  }
+ visitedCityRequest=loadCityBoundaries().then(()=>{
+  cache.clear();
+  if(mapLevel()==='city'){buildPoints();drawOverview();}
  }).catch(error=>{
-  visitedCityRequest=null;
   if(mapLevel()==='city')$('mapnotice').textContent=error.message;
- });
+ }).finally(()=>{visitedCityRequest=null;});
 }
 let annualAvailableYears=[];
 const annualData=createAnnualData({

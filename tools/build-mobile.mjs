@@ -21,7 +21,7 @@ const appIcons = [
 ];
 const staticFiles = [
   'style.css', ...runtimeLibFiles, ...vendorAssets,
-  'data/world.topo.json', 'data/china.json', 'data/shanghai-landmarks.json',
+  'data/world.topo.json', 'data/china.topo.json', 'data/shanghai-landmarks.json',
   ...iconAssets,
 ];
 for (const file of (await fs.readdir(path.join(root, 'ui')).catch(() => [])).filter(name => name.endsWith('.js'))) staticFiles.push('ui/' + file);
@@ -31,13 +31,7 @@ for (const dir of ['data', 'vendor', 'assets/icons', 'lib', 'ui']) await fs.mkdi
 for (const file of staticFiles) await fs.copyFile(path.join(root, file), path.join(out, file));
 await fs.cp(path.join(root,'vendor','qrcode-terminal'),path.join(out,'vendor','qrcode-terminal'),{recursive:true});
 const fullBoundaries='data/city-boundaries.topo.json';
-const boundaryData=JSON.parse(await rd(fullBoundaries));
-const {index,provinces}=partitionCityBoundaries(boundaryData.type==='Topology'?topoFeature(boundaryData,boundaryData.objects.boundaries):boundaryData);
 await fs.copyFile(path.join(root,fullBoundaries),path.join(out,fullBoundaries));
-await fs.writeFile(path.join(out,'data/city-index.json'),JSON.stringify(index));
-await fs.mkdir(path.join(out,'data/cities'));
-for(const [code,part] of provinces)await fs.writeFile(path.join(out,'data/cities',code+'.json'),JSON.stringify(part));
-
 if (!DATA_LESS) {
   const data=atlasDataDirectory(root);
   for(const name of atlasFiles)await fs.copyFile(new URL(name,data),path.join(out,'data',name));
@@ -61,7 +55,7 @@ await fs.writeFile(path.join(out, 'manifest.webmanifest'), JSON.stringify({
 }, null, 2));
 
 // service worker
-const optionalAssets=[fullBoundaries,'data/china.json','data/city-index.json','data/world.topo.json','data/shanghai-landmarks.json','vendor/leaflet-heat.js','vendor/pinyin-pro.mjs','vendor/fuse.mjs'];
+const optionalAssets=[fullBoundaries,'data/china.topo.json','data/world.topo.json','data/shanghai-landmarks.json','vendor/leaflet-heat.js','vendor/pinyin-pro.mjs','vendor/fuse.mjs'];
 const files = ['index.html', 'app.js', 'data-provider.js', 'mobile-readonly.js', 'manifest.webmanifest',
   ...staticFiles.filter(file=>!optionalAssets.includes(file))];
 if (!DATA_LESS) files.push(...atlasFiles.map(name=>'data/'+name));
@@ -112,7 +106,7 @@ self.addEventListener('fetch',e=>{
     if(cached)return cached;
     const response=await fetch(request);
     const relative=url.pathname.slice(scope.pathname.length);
-    if(response.ok && (OPTIONAL.includes(relative)||relative.startsWith('data/cities/'))){
+    if(response.ok && (OPTIONAL.includes(relative))){
       await cache.put(request,response.clone()).catch(()=>{});
     }
     return response;

@@ -8,9 +8,11 @@
     "test": "node tests/run.mjs",
     "test:dom": "node --test tests/dom/command-palette.test.mjs tests/dom/trips-empty.test.mjs",
     "test:e2e": "node tests/e2e-map.mjs",
-    "check": "npm run lint && npm test && npm run test:dom",
+    "check": "npm run format:check && npm run lint && npm test && npm run test:dom",
     "verify:all": "npm run check && npm run test:e2e",
     "lint": "eslint app.js ui lib",
+    "format": "prettier --write \"ui/**/*.js\"",
+    "format:check": "prettier --check \"ui/**/*.js\"",
     "place": "node tools/place.mjs",
     "audit": "node tools/audit-calendar.mjs",
     "clean:calendar": "node tools/clean-calendar.mjs",
@@ -30,6 +32,7 @@
     "axe-core": "^4.14.1",
     "eslint": "^8.57.1",
     "happy-dom": "^21.0.4",
-    "playwright": "^1.65.2"
+    "playwright": "^1.65.2",
+    "prettier": "^3.10.2"
   }
 }

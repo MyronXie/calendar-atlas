@@ -6,9 +6,9 @@ import {palettes} from '../lib/appearance.js';
 
 const {feature}=await import('../vendor/topojson-client.mjs');
 const loadMap = async name => {
- const file=name==='city-boundaries'?'city-boundaries.topo.json':name+'.json';
+ const file=name==='city-boundaries'?'city-boundaries.topo.json':name==='china'?'china.topo.json':name+'.json';
  const data=JSON.parse(await readFile(new URL('../data/' + file,import.meta.url),'utf8'));
- return data.type==='Topology'?feature(data,data.objects.boundaries):data;
+ return data.type==='Topology'?feature(data,data.objects.boundaries||data.objects.china):data;
 };
 const [provinces,boundaries,landmarks] = await Promise.all(['china','city-boundaries','shanghai-landmarks'].map(loadMap));
 assert.ok(containsPoint(landmarks.waterAreas,121.43344,31.25018),'苏州河内的已知点');
