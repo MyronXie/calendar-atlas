@@ -38,6 +38,9 @@ import {createLayerMenuFactory} from './ui/map-layer-menu.js';
 import {createMapPlace} from './ui/map-place.js';
 import {CAPITALS,MUNI,createMapGeometry} from './ui/map-geometry.js';
 import {createMapLabels} from './ui/map-labels.js';
+import {createMapShanghai} from './ui/map-shanghai.js';
+import {createMapOverview} from './ui/map-overview.js';
+import {createRegionLabels} from './ui/map-region-labels.js';
 const sourceTimeIds = {calendar:'cal-version', places:'place-version', blacklist:'blacklist-version'};
 const mobileSource=document.documentElement?.dataset?.mobileSource;
 if(globalThis.matchMedia?.('(pointer: coarse)').matches||globalThis.navigator?.maxTouchPoints>0){
@@ -1615,93 +1618,20 @@ const mapLabels=createMapLabels({
 const renderProvinceLabels=mapLabels.renderProvinceLabels;
 const renderCapitals=mapLabels.renderCapitals;
 let _regionNames=null;function zhCountry(pr){if(!pr)return '';const code=String(pr['ISO3166-1-Alpha-2']||pr.ISO_A2||'').toUpperCase();if(countryNames[code])return countryNames[code];const raw=pr.name||pr.ADMIN||pr.NAME;return canonCountry(aliases[raw]||countryNamesByEnglish[raw]||raw||'');}
-function renderRegionLabels(){if(typeof window==='undefined')return;syncShanghaiStations();clearRegionLabels();const level=mapLevel();if(level==='place'||level==='country'&&!world||level==='shanghai'&&!cityBoundaries)return;const size=map.getSize();if(level==='province'){renderProvinceLabels(size);return;}const src=level==='shanghai'?(shanghaiLayerOptions.boundaries?shanghaiDistricts(cityBoundaries):[]):level==='country'?world.features:cityFeatures();const lit=new Set((typeof points!=='undefined'?points:[]).filter(p=>p&&p.count>0).map(p=>p.name));const capName=f=>{const pr=f.properties||{};return CAPITALS[pr.province]===pr.name||MUNI.includes(pr.name);};let entries=src.map(f=>{const pr=f.properties||{};const raw=level==='country'?(pr.name||pr.ADMIN||pr.NAME):pr.name;const name=level==='country'?zhCountry(pr):raw;if(!name)return null;return {f,name,lit:lit.has(name)||lit.has(raw),cap:level==='city'&&capName(f),adcode:pr.adcode||0};}).filter(Boolean);const fnames=new Set(src.map(f=>f.properties.name));if(level==='city'){for(const q of (typeof points!=='undefined'?points:[])){if(!q||!q.count||!q.name||fnames.has(q.name)||!validCoord(q))continue;entries.push({f:null,name:q.name,pt:[+q.lat,+q.lon],lit:true,cap:false,adcode:0});}}const sp=n=>n==='南昌市'||n==='南昌';entries.sort((a,b)=>{if(a.lit!==b.lit)return a.lit?-1:1;if(level==='city'){const sa=sp(a.name),sb=sp(b.name);if(a.lit){if(sa!==sb)return sa?-1:1;if(a.cap!==b.cap)return a.cap?-1:1;return a.adcode-b.adcode;}if(a.cap!==b.cap)return a.cap?-1:1;return a.adcode-b.adcode;}return 0;});if(level==='city')entries=entries.filter(e=>e.lit);const placed=[];for(const en of entries){const{f,name}=en;let c=f?labelPoint(f):en.pt;let bounds=null;if(level==='shanghai'){if(c)c=gcjToWgs(...c);}else try{bounds=L.geoJSON(f).getBounds();}catch{}if(!c&&bounds&&bounds.isValid())c=bounds.getCenter();if(!c)continue;const pt=map.latLngToContainerPoint(c);if(pt.x<0||pt.y<0||pt.x>size.x||pt.y>size.y)continue;const allowSmall=level==='shanghai'||en.lit||en.cap||/香港|澳门/.test(name);if(!allowSmall&&bounds&&bounds.isValid()){const nw=map.latLngToContainerPoint(bounds.getNorthWest()),se=map.latLngToContainerPoint(bounds.getSouthEast());if(Math.abs(se.x-nw.x)<20||Math.abs(se.y-nw.y)<11)continue;}const text=shortRegionName(name);const font=level==='shanghai'?13:12,w=text.length*(font+1)+8;if(placed.some(p=>Math.abs(p.x-pt.x)<(p.w+w)/2&&Math.abs(p.y-pt.y)<16))continue;placed.push({x:pt.x,y:pt.y,w});const cls='region-label'+(en.lit&&level==='city'?' visited-label':!en.lit?' unlit':'');const mk=L.marker(c,{pane:regionLabelPane,icon:L.divIcon({className:cls,html:E(text),iconSize:[w,font+4],iconAnchor:[w/2,(font+4)/2]}),interactive:false,keyboard:false}).addTo(map);regionLabels.push(mk);}if(level==='shanghai')renderShanghaiFeatureLabels(placed,size);}
+const regionLabelsUi=createRegionLabels({
+ map,labelPoint,renderProvinceLabels,renderShanghaiFeatureLabels,syncShanghaiStations,clearRegionLabels,cityFeatures,mapLevel,zhCountry,regionLabelPane,
+ getWorld:()=>world,getCityBoundaries:()=>cityBoundaries,getPoints:()=>points,getRegionLabels:()=>regionLabels,
+});
+const renderRegionLabels=()=>regionLabelsUi.renderRegionLabels();
 let cityOutlineLayer, cityOutlineStyle;
-function drawOverview(){
- const level=mapLevel();
- const showCityOutlines=level==='city'&&allCityBorders&&cityBoundaries;
- if(tiles)map.removeLayer(tiles);
- mapPlace.clearMarkers();
- clearOverview(showCityOutlines?cityOutlineLayer:null);
- $('provider').disabled=true;
- $('provider').style.display='none';
- placeToggles.hidden=true;
- $('mapnotice').textContent='';
- $('map').classList.add('administrative');
- if(level==='shanghai'){drawShanghaiOverview();return;}
- if(!china||level==='country'&&!world)return;
- map.options.zoomSnap=level==='city'||level==='province'?.25:1;
- map.setMinZoom(2);
- map.setMaxZoom(18);
- const theme=colors();
- const emphasizeProvinces=level==='city'&&highlightCityProvinces;
- const visitedProvinces=new Set(emphasizeProvinces?points.map(point=>point.province):[]);
- const background=L.geoJSON(level==='country'?world:china,{
-  style:feature=>({
-   stroke:!emphasizeProvinces,color:theme.mid,weight:.8,
-   fillColor:visitedProvinces.has(feature.properties.name)?theme.mid:theme.soft,fillOpacity:1,
-  }),
-  interactive:false
- }).addTo(map);
- overviewLayers.push(background);
- if(showCityOutlines){
-  const styleKey=JSON.stringify([currentTheme,...[...visitedProvinces].sort()]);
-  const style=feature=>{
-   const visited=visitedProvinces.has(feature.properties.province);
-   return {color:visited?theme.soft:theme.mid,weight:visited?1.2:.5,fill:false};
-  };
-  if(!cityOutlineLayer){
-   cityOutlineLayer=L.geoJSON(cityBoundaries,{
-    style,onEachFeature:(f,l)=>l.bindTooltip(E(shortRegionName(f.properties.name)),{className:'atlas-tooltip',direction:'center'})
-   });
-  }else if(cityOutlineStyle!==styleKey)cityOutlineLayer.setStyle(style);
-  cityOutlineStyle=styleKey;
-  if(!map.hasLayer(cityOutlineLayer))cityOutlineLayer.addTo(map);
-  cityOutlineLayer.bringToFront();
-  overviewLayers.push(cityOutlineLayer);
- }else if(level==='city'&&allCityBorders){
-  $('mapnotice').textContent='正在加载全部城市边界…';
- }
- const peak=Math.max(1,...points.map(p=>p.count)),used=[];
- const sourceFeatures=level==='country'?world.features:level==='province'?china.features:cityFeatures();
- for(const p of points){
-  const f=sourceFeatures.find(f=>{
-   const prop=f.properties,name=prop.name||prop.ADMIN||prop.NAME;
-   if(level==='country')return canonCountry(zhCountry(prop))===canonCountry(p.name);
-   if(level==='city')return name===p.name&&(!p.province||prop.province===p.province);
-   return name===p.name;
-  });
-  const intensity=Math.sqrt(p.count/peak);
-  const fillColor=theme.accent;
-  const fillOpacity=emphasizeProvinces?.6+.35*intensity:.25+.65*intensity;
-  let layer;
-  if(f)layer=L.geoJSON(f,{style:{color:emphasizeProvinces?theme.soft:theme.accent,weight:1.2,fillColor,fillOpacity}});
-  else if(validCoord(p))layer=L.circleMarker([p.lat,p.lon],{radius:8,fillColor,fillOpacity:emphasizeProvinces?.95:.8,color:level==='city'?theme.soft:'#fff',weight:1});
-  if(!layer)continue;
-  bindMapVisit(layer,shortRegionName(p.name)+' · '+p.count+' 次',()=>{
-   setMapFilter(p);
-   const bounds=layer.getBounds?.();
-   if(bounds?.isValid())map.fitBounds(bounds,{padding:[45,45],maxZoom:level==='city'?10:level==='province'?7:5});
-  },()=>p);
-  layer.addTo(map);
-  overviewLayers.push(layer);
-  used.push(layer);
- }
- if(level==='city'&&(emphasizeProvinces||allCityBorders&&cityBoundaries)){
-  const provinceLines=L.geoJSON(china,{
-   style:{color:theme.accent,weight:1,opacity:.5,fill:false},
-   interactive:false,
-  }).addTo(map);
-  overviewLayers.push(provinceLines);
- }
- boundaryLayer=used.length?L.featureGroup(used):null;
- const levelChanged=overviewLevel!==level&&!(isDomesticLevel(overviewLevel)&&isDomesticLevel(level));
- overviewLevel=level;
- if(levelChanged)fitOverview();
- renderCapitals(level);
- renderRegionLabels();
- if(level==='city')loadVisitedCityBoundaries();
-}
+const mapOverview=createMapOverview({
+ $,map,L,colors,mapLevel,getChina:()=>china,getWorld:()=>world,getCityBoundaries:()=>cityBoundaries,getPoints:()=>points,
+ getPlaceToggles:()=>placeToggles,getThemeKey:()=>currentTheme,getAllCityBorders:()=>allCityBorders,getHighlightCityProvinces:()=>highlightCityProvinces,
+ getOverviewLevel:()=>overviewLevel,setOverviewLevel:value=>{overviewLevel=value;},getOverviewLayers:()=>overviewLayers,setBoundaryLayer:value=>{boundaryLayer=value;},
+ getTiles:()=>tiles,clearMarkers:()=>mapPlace.clearMarkers(),clearOverview,fitOverview,isDomesticLevel,renderCapitals,renderRegionLabels,
+ drawShanghaiOverview:(...args)=>drawShanghaiOverview(...args),loadVisitedCityBoundaries,cityFeatures,shortRegionName,zhCountry,canonCountry,validCoord,bindMapVisit,setMapFilter,
+});
+const drawOverview=()=>mapOverview.drawOverview();
 $('provider').onchange=()=>{
  const key=$('provider').value;
  if(!Object.hasOwn(placeBasemaps,key))return;
@@ -2523,78 +2453,14 @@ function renderShanghaiFeatureLabels(placed,size){
   return Boolean(best);
  }
 }
-function drawShanghaiOverview(){
- if(!china||!cityBoundaries||!shanghaiLandmarks)return;
- overviewLevel='shanghai';
- $('map').classList.add('shanghai-overview');
- map.setMinZoom(7);
- map.setMaxZoom(18);
- if(!shanghaiBase){
-  const features=shanghaiDistricts(cityBoundaries);
-  const districts={type:'FeatureCollection',features};
-  const districtOptions={coordsToLatLng:([lon,lat])=>L.latLng(...gcjToWgs(lat,lon)),interactive:false};
-  const land=L.geoJSON(districts,{...districtOptions,style:{stroke:false,fillOpacity:1}});
-  const borders=L.geoJSON(districts,{...districtOptions,style:{weight:.8,dashArray:'4 4',fill:false}});
-  const toLatLng=lines=>lines.map(line=>line.map(([lon,lat])=>[lat,lon]));
-  const {waterAreas,features:landmarks}=shanghaiLandmarks;
-  const water=L.layerGroup(waterAreas.map(rings=>L.polygon(toLatLng(rings),{
-    color:'#a7bdcc',weight:.5,fillColor:'#a7bdcc',fillOpacity:1,interactive:false
-   })),{attribution:shanghaiAttribution});
-  const roads=L.featureGroup(landmarks.filter(({kind,crossing})=>kind==='road'&&!crossing)
-   .map(({lines})=>L.polyline(toLatLng(lines),{weight:2.1,opacity:.9,interactive:false})));
-  const crossings=L.featureGroup(landmarks.filter(({crossing})=>crossing)
-   .map(({name,lines,crossing})=>L.polyline(toLatLng(lines),{
-    weight:2.1,opacity:.9,dashArray:crossing==='tunnel'?'3 3':null
-   }).bindTooltip(E(name),{sticky:true})));
-  const metro=L.layerGroup(shanghaiMetroLayers(shanghaiLandmarks).map(({name,color,lines,shared,railway,dashArray})=>{
-   const striped=shared||railway;
-   return L.polyline(toLatLng(lines),{
-    color,weight:striped?2.1:1.65,opacity:striped?1:.85,lineCap:striped?'butt':'round',dashArray
-   }).bindTooltip(E(name),{sticky:true});
-  }));
-  const stations=createShanghaiStations(shanghaiLandmarks);
-  const symbols={airport:'✈',station:'<span class="shanghai-rail-station-symbol" aria-hidden="true"></span>',attraction:'◆'};
-  const landmarksLayer=L.layerGroup(shanghaiLandmarks.landmarks.map(({name,kind,coordinates:[lon,lat]})=>{
-   const icon=L.divIcon({className:'shanghai-landmark-icon '+kind,html:symbols[kind],iconSize:[13,13],iconAnchor:[6.5,6.5]});
-   return L.marker([lat,lon],{pane:regionLabelPane,icon}).bindTooltip(E(name),{direction:'right'});
-  }));
-  shanghaiBase={land,borders,water,roads,crossings,metro,stations,landmarks:landmarksLayer};
- }
- const {land,borders,water,roads,crossings,metro,landmarks}=shanghaiBase;
- const theme=colors();
- const waterColor=nightMode?'#27414e':'#a7bdcc';
- land.setStyle({fillColor:theme.soft});
- water.eachLayer(layer=>layer.setStyle({color:waterColor,fillColor:waterColor}));
- borders.setStyle({color:theme.mid});
- roads.setStyle({color:theme.mid});
- crossings.setStyle({color:theme.mid});
- const layers=[land];
- if(shanghaiLayerOptions.boundaries)layers.push(borders);
- layers.push(water);
- if(shanghaiLayerOptions.roads)layers.push(roads,crossings);
- if(shanghaiLayerOptions.metro)layers.push(metro);
- if(shanghaiLayerOptions.landmarks)layers.push(landmarks);
- for(const layer of layers)layer.addTo(map);
- overviewLayers.push(...layers);
- boundaryLayer=land;
- const places=new Map(counts('places'));
- const mapPlaces=annualVisits(places.keys()).shanghaiPoints;
- const visits=shanghaiLayerOptions.aggregate
-  ?visitClusters({...placeClusterOptions,maxClusterRadius:36,clusterPane:shanghaiClusterPane}):L.layerGroup();
- const markers=[];
- for(const {name,lat,lon} of mapPlaces){
-  const count=places.get(name);
-  const marker=L.marker([lat,lon],{icon:placeVisitIcon(placeMarkerGlyph(name))});
-  markerNames.set(marker,name);
-  bindMapVisit(marker,name+' · '+count+' 次',()=>setEntityFilter('places',name),()=>({name,count,names:new Set([name])}));
-  markers.push(marker);
- }
- if(shanghaiLayerOptions.aggregate)visits.addLayers(markers);
- else for(const marker of markers)visits.addLayer(marker);
- visits.addTo(map);
- overviewLayers.push(visits);
- renderRegionLabels();
-}
+const mapShanghai=createMapShanghai({
+ $,map,L,E,colors,getNightMode:()=>nightMode,getChina:()=>china,getCityBoundaries:()=>cityBoundaries,
+ getShanghaiLandmarks:()=>shanghaiLandmarks,getShanghaiBase:()=>shanghaiBase,setShanghaiBase:value=>{shanghaiBase=value;},
+ setOverviewLevel:value=>{overviewLevel=value;},getOverviewLayers:()=>overviewLayers,setBoundaryLayer:value=>{boundaryLayer=value;},
+ shanghaiAttribution,createShanghaiStations,regionLabelPane,shanghaiClusterPane,counts,annualVisits,
+ visitClusters,placeClusterOptions,placeVisitIcon,placeMarkerGlyph,markerNames,bindMapVisit,setEntityFilter,renderRegionLabels,
+});
+const drawShanghaiOverview=()=>mapShanghai.drawShanghaiOverview();
 const provinceCities=new Set(['北京市','上海市','天津市','重庆市','香港特别行政区','澳门特别行政区']);
 function setupAnnualMonths(report,highlight,palette,selected){
  const grid=$('annual-months'),title=$('annual-month-heading'),summary=$('annual-month-stats'),list=$('annual-month-places');
