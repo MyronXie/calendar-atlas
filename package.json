@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server/server.mjs",
     "test": "node tests/run.mjs",
-    "test:dom": "node --test tests/dom/command-palette.test.mjs tests/dom/trips-empty.test.mjs",
+    "test:dom": "node --test \"tests/dom/*.test.mjs\"",
     "test:e2e": "node tests/e2e-map.mjs",
     "test:e2e:pwa": "node tests/e2e-pwa.mjs",
     "check": "npm run format:check && npm run lint && npm run lint:css && npm test && npm run test:dom",
@@ -28,8 +28,7 @@
     "place:screen": "node tools/place-screen.mjs",
     "place:enrich": "node tools/place-enrich.mjs",
     "place:merge": "node tools/place-merge.mjs",
-    "place:report": "node tools/place-report.mjs",
-    "verify": "npm run check && npm run test:e2e && npm run test:e2e:pwa"
+    "place:report": "node tools/place-report.mjs"
   },
   "devDependencies": {
     "axe-core": "^4.14.1",

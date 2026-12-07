@@ -4105,9 +4105,6 @@ body:has(.trip-dialog[open], .annual-card[open]) {
  max-height: calc(2 * var(--entity-line));
  overflow: hidden;
 }
-.eventplaces:has(.event-places-more:not([hidden])) {
- padding-right: calc(var(--control-compact) + var(--space-1));
-}
 .event-places-more {
  position: absolute;
  right: 0;
@@ -4237,7 +4234,7 @@ body:has(.trip-dialog[open], .annual-card[open]) {
 }
 @media (max-width: 650px) {
  body {
-  --mobile-nav-height: calc(58px + env(safe-area-inset-bottom, 0px));
+  --mobile-nav-height: calc(66px + env(safe-area-inset-bottom, 0px));
   padding-bottom: var(--mobile-nav-height);
  }
  .app-toolbar .toolbar-reports {
@@ -4263,7 +4260,7 @@ body:has(.trip-dialog[open], .annual-card[open]) {
   inset: auto 0 0;
   height: var(--mobile-nav-height);
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-1) max(var(--space-2), env(safe-area-inset-right, 0px))
@@ -4291,7 +4288,7 @@ body:has(.trip-dialog[open], .annual-card[open]) {
  .mobile-nav [aria-current='page'] .entity-icon {
   color: var(--accent);
  }
- :is(.trip-dialog, .annual-card.atlas-dialog)[open] {
+ :is(.trip-dialog, .annual-card.atlas-dialog, .places-insights.atlas-dialog)[open] {
   width: 100%;
   max-width: 100%;
   height: 100dvh;
@@ -4590,5 +4587,389 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
  .quick button {
   min-width: var(--touch-target);
   min-height: var(--touch-target);
+ }
+}
+
+/* Place insights */
+.insight-levels {
+ display: flex;
+ gap: 8px;
+ overflow-x: auto;
+ border-bottom: 1px solid var(--line);
+ padding-bottom: var(--space-1);
+}
+.insight-levels button {
+ min-height: var(--control-height);
+ padding-inline: var(--space-3);
+ font-size: var(--control-font);
+ white-space: nowrap;
+ display: inline-flex;
+ align-items: center;
+ gap: 4px;
+}
+.insight-levels button[aria-pressed='true'] {
+ background: var(--accent);
+ border-color: var(--accent);
+ color: var(--selected-ink, #fff);
+}
+.insight-count {
+ font-size: var(--annotation-font);
+ font-weight: 600;
+ opacity: 0.72;
+}
+.insight-icon-btn .entity-icon {
+ width: 16px;
+ height: 16px;
+ display: block;
+}
+.insight-region-title {
+ display: flex;
+ align-items: baseline;
+ gap: 4px;
+ white-space: nowrap;
+ overflow: hidden;
+}
+.insight-region-parent {
+ color: var(--muted);
+ font-weight: 400;
+ font-size: var(--annotation-font);
+}
+.insight-filterbar {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: var(--space-2);
+ padding: 4px 10px;
+ border-radius: var(--radius);
+ background: var(--soft);
+ font-size: var(--annotation-font);
+}
+.insight-filter-current {
+ display: inline-flex;
+ align-items: center;
+ gap: 5px;
+}
+.insight-filter-current .entity-icon {
+ width: 14px;
+ height: 14px;
+ color: var(--muted);
+}
+.insight-clear-filter {
+ width: 30px;
+ height: 30px;
+ min-width: 30px;
+ min-height: 30px;
+ padding: 0;
+ border-radius: 999px;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ line-height: 0;
+}
+.region-highlight-label {
+ background: transparent;
+ border: 0;
+ box-shadow: none;
+ color: var(--ink);
+ font-weight: 700;
+ font-size: var(--app-font-size);
+ padding: 0;
+}
+.region-highlight-label::before {
+ display: none;
+}
+.insight-filterbar button {
+ min-height: 30px;
+ padding: 2px 8px;
+}
+.places-insights {
+ width: min(760px, 94vw);
+ max-height: 88vh;
+ font: var(--app-font-size) / 1.5 var(--app-font);
+ font-variant-numeric: tabular-nums;
+}
+.places-insights[open] {
+ display: flex;
+ flex-direction: column;
+ height: min(88vh, 860px);
+ overflow: hidden;
+}
+.places-insights > .atlas-dialog-head {
+ flex: none;
+ position: relative;
+ justify-content: center;
+ padding-inline: 44px;
+}
+.places-insights > .atlas-dialog-head h2 {
+ flex: 1;
+ text-align: center;
+}
+.places-insights > .atlas-dialog-head > .report-actions {
+ position: absolute;
+ right: var(--space-3);
+ top: 50%;
+ transform: translateY(-50%);
+}
+#places-insights-back {
+ position: absolute;
+ left: var(--space-3);
+ top: 50%;
+ transform: translateY(-50%);
+}
+body:has(#places-insights[open]) {
+ overflow: hidden;
+}
+.insight-back-top {
+ position: fixed;
+ right: 18px;
+ bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+ z-index: 20;
+ width: 38px;
+ height: 38px;
+ min-width: 38px;
+ min-height: 38px;
+ padding: 0;
+ border-radius: 999px;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ line-height: 0;
+ background: var(--surface);
+ box-shadow: 0 2px 10px #0003;
+}
+@media (min-width: 651px) {
+ .insight-back-top {
+  bottom: 22px;
+ }
+}
+.insight-topline {
+ display: flex;
+ align-items: center;
+ gap: var(--space-2);
+}
+.insight-topline .insight-levels {
+ flex: 1;
+}
+.places-insights .insight-main b,
+.places-insights .insight-count {
+ font-variant-numeric: tabular-nums;
+}
+.places-insights-body {
+ padding: var(--space-1) var(--space-2);
+ overflow: hidden;
+ display: flex;
+ flex-direction: column;
+ gap: var(--space-2);
+ min-height: 0;
+}
+.insight-head {
+ flex: none;
+ display: grid;
+ gap: var(--space-2);
+}
+.insight-scroll {
+ flex: 1 1 auto;
+ min-height: 0;
+ overflow: auto;
+ display: grid;
+ gap: var(--space-4);
+ padding-bottom: var(--space-3);
+}
+.insight-section h3 {
+ margin: 0 0 var(--space-2);
+ font-size: var(--control-font);
+}
+.insight-list {
+ display: grid;
+ gap: var(--space-1);
+}
+.insight-item {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: var(--space-2);
+ padding: var(--space-2) var(--space-3);
+ border: 1px solid var(--line);
+ border-radius: var(--radius);
+}
+.insight-detail-title {
+ margin: 0;
+ font-size: calc(var(--app-font-size) + 8px);
+ display: flex;
+ align-items: center;
+ gap: 4px;
+}
+.insight-detail-actions {
+ display: flex;
+ gap: var(--space-2);
+ flex-wrap: wrap;
+}
+.insight-detail-actions button {
+ min-height: 36px;
+ padding: 4px 12px;
+}
+.insight-events {
+ display: grid;
+ gap: var(--space-1);
+}
+.insight-event {
+ display: flex;
+ align-items: baseline;
+ gap: var(--space-2);
+ width: 100%;
+ padding: 6px 0;
+ border: 0;
+ border-bottom: 1px solid var(--line);
+ background: transparent;
+ color: inherit;
+ font: inherit;
+ text-align: left;
+ cursor: pointer;
+}
+.insight-event:hover {
+ color: var(--accent);
+}
+.insight-event time {
+ flex: none;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.insight-main {
+ min-width: 0;
+ display: flex;
+ align-items: center;
+ gap: 8px;
+}
+button.insight-main {
+ padding: var(--space-1);
+ border: 0;
+ border-radius: var(--radius);
+ background: transparent;
+ text-align: start;
+}
+button.insight-main:hover {
+ background: var(--soft);
+}
+.insight-text {
+ min-width: 0;
+ display: grid;
+ gap: 2px;
+}
+.insight-glyph {
+ display: inline-flex;
+ align-items: center;
+ margin-right: 4px;
+ vertical-align: -3px;
+ color: var(--accent);
+}
+.insight-glyph .entity-icon {
+ width: 16px;
+ height: 16px;
+}
+.insight-main b {
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+ font-size: var(--control-font);
+ display: flex;
+ align-items: center;
+}
+.insight-main small {
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.insight-date {
+ display: inline-flex;
+ align-items: center;
+ gap: 4px;
+}
+.insight-date-icon {
+ width: 13px;
+ height: 13px;
+}
+.insight-actions {
+ display: flex;
+ gap: 4px;
+ flex: none;
+}
+.insight-controls {
+ display: flex;
+ align-items: center;
+ gap: var(--space-2);
+ flex-wrap: nowrap;
+ overflow-x: auto;
+}
+.insight-controls > * {
+ flex: none;
+}
+.insight-controls input {
+ flex: 1 1 160px;
+ min-width: 120px;
+}
+.insight-sort-group {
+ display: inline-flex;
+ align-items: stretch;
+ border: 1px solid var(--line);
+ border-radius: var(--radius);
+ overflow: hidden;
+}
+.insight-sort-cycle {
+ min-height: calc(var(--control-height) - 2px);
+ padding: 2px 10px;
+ border: 0;
+ border-right: 1px solid var(--line);
+ border-radius: 0;
+ font-size: var(--annotation-font);
+ white-space: nowrap;
+}
+.insight-sort-dir {
+ width: calc(var(--control-height) - 2px);
+ min-height: calc(var(--control-height) - 2px);
+ padding: 0;
+ border: 0;
+ border-radius: 0;
+}
+.insight-lock {
+ display: inline-flex;
+ align-items: center;
+ margin-left: 4px;
+ color: #a44836;
+}
+.insight-lock .entity-icon {
+ width: 14px;
+ height: 14px;
+}
+.insight-detail-line {
+ display: flex;
+ align-items: flex-start;
+ gap: 6px;
+ margin: 0;
+ color: var(--ink);
+ font-size: var(--app-font-size);
+}
+.insight-detail-line .entity-icon {
+ flex: none;
+ width: 15px;
+ height: 15px;
+ margin-top: 3px;
+ color: var(--muted);
+}
+.insight-more {
+ width: 100%;
+ min-height: 36px;
+ padding: 4px 10px;
+ margin-top: var(--space-1);
+}
+@media (max-width: 650px) {
+ #places-insights-close {
+  display: none;
+ }
+ .places-insights[open] {
+  height: 100dvh;
+  max-height: 100dvh;
+ }
+ .places-insights > .atlas-dialog-head h2 {
+  flex: 1;
+  text-align: center;
  }
 }

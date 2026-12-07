@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import fs from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {safePath,sendFile} from '../tools/static-server.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-execFileSync(process.execPath,[path.join(root,'tools/build-mobile.mjs'),'--data-less'],{cwd:root,stdio:'ignore'});
+const fixtureRoot=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-pwa-'));
 
 async function freePort(){
  return new Promise((resolve,reject)=>{
@@ -18,10 +20,10 @@ async function freePort(){
  });
 }
 const port=await freePort();
-const mobileRoot=path.join(root,'mobile');
+const mobileRoot=path.join(fixtureRoot,'mobile');
 const server=http.createServer(async(req,res)=>{
  try{
-  const file=await import('node:fs/promises').then(fs=>fs.realpath(safePath(mobileRoot,new URL(req.url,'http://x').pathname)));
+  const file=await fs.realpath(safePath(mobileRoot,new URL(req.url,'http://x').pathname));
   await sendFile(res,file);
  }catch{res.writeHead(404).end('not found');}
 });
@@ -29,6 +31,10 @@ await new Promise((resolve,reject)=>server.listen(port,'127.0.0.1',error=>error?
 
 let browser;
 try{
+ for(const name of ['app.js','index.html','style.css','package.json','assets','data','lib','server','tools','ui','vendor']){
+  await fs.cp(path.join(root,name),path.join(fixtureRoot,name),{recursive:true});
+ }
+ execFileSync(process.execPath,[path.join(fixtureRoot,'tools/build-mobile.mjs'),'--data-less'],{cwd:fixtureRoot,stdio:'inherit'});
  browser=await chromium.launch({channel:'msedge',headless:true});
  const context=await browser.newContext({viewport:{width:390,height:844}});
  const page=await context.newPage();
@@ -50,4 +56,5 @@ try{
 }finally{
  await browser?.close();
  await new Promise(resolve=>server.close(resolve));
+ await fs.rm(fixtureRoot,{recursive:true,force:true});
 }

@@ -96,5 +96,5 @@ export function createThemeOptions({
    if (swatch) swatch.style.background = colorsForMode(choice.dataset.themeChoice).accent;
   }
  }
- return { renderThemeOptions, renderThemePreview, syncModeUi, colorsForMode };
+ return { renderThemeOptions, renderThemePreview, syncModeUi };
 }

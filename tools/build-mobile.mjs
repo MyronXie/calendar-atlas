@@ -6,8 +6,6 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {atlasFiles,atlasDataDirectory} from '../server/atlas-data.mjs';
-import {partitionCityBoundaries} from '../lib/city-boundary-data.mjs';
-import {feature as topoFeature} from '../vendor/topojson-client.mjs';
 import {palettes} from '../lib/appearance.js';
 import {stampAppVersion} from '../server/app-version.mjs';
 import {runtimeLibFiles,vendorAssets,iconAssets} from './assets-manifest.mjs';

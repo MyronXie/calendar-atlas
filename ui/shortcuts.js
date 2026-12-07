@@ -1,5 +1,5 @@
 // Keyboard shortcut help overlay, opened with "?".
-export function createShortcuts({ $ }) {
+export function setupShortcuts() {
  const items = [
   ['/', '聚焦搜索框'],
   ['Ctrl / Cmd + K', '打开命令面板'],
@@ -31,10 +31,4 @@ export function createShortcuts({ $ }) {
   if (!dialog) build();
   if (!dialog.open) dialog.showModal();
  });
- return {
-  open: () => {
-   if (!dialog) build();
-   if (!dialog.open) dialog.showModal();
-  },
- };
 }

@@ -78,6 +78,23 @@ try{
   assert.equal(live,'共 '+filteredEvents+' 条事件','live region should announce result count');
  }
 
+ // --- Place insights tab ---
+ await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]');
+ await page.waitForSelector('#places-insights[open] .insight-item',{timeout:10000});
+ assert.equal(await page.locator('.insight-levels button').count(),4,'place insights level tabs');
+ assert.ok(await page.locator('.insight-item').count()>0,'place insights should list places');
+ await page.locator('button[data-insight-open]').first().press('Enter');
+ await page.waitForSelector('.insight-detail-title',{timeout:5000});
+ assert.ok(await page.locator('.insight-detail-title').count()>0,'place detail should show title');
+ await page.click('#places-insights-back');
+ await page.waitForSelector('.insight-item',{timeout:5000});
+ await page.locator('[data-insight-level="country"]').press('Enter');
+ assert.equal(await page.locator('[data-insight-level="country"]').getAttribute('aria-pressed'),'true');
+ await page.locator('button[data-insight-region-drill]').first().press('Enter');
+ assert.equal(await page.locator('[data-insight-level="place"]').getAttribute('aria-pressed'),'true');
+ await page.click('.mobile-nav[data-mobile-view="places"] [data-mobile-target="home"]');
+ await page.waitForFunction(()=>!document.querySelector('#places-insights')?.open);
+
  // --- Theme switch day/night ---
  await page.click('#toggle-settings');
  await page.waitForFunction(()=>document.querySelector('#settings-drawer')?.getAttribute('aria-hidden')==='false',null,{timeout:10000});
@@ -137,7 +154,6 @@ try{
  assert.equal(await page.$$eval('.leaflet-control-scale',els=>els.length),1,'exactly one scale control expected');
  assert.equal(errors.length,0,'no console/page errors: '+errors.join(' | '));
 
- await page.screenshot({path:fileURLToPath(new URL('../temps/e2e-map-country.png',import.meta.url))});
  console.log('e2e map ok; country labels='+countryLabels.slice(0,8).join(','));
 }finally{
  await browser?.close();

@@ -61,7 +61,7 @@ import {
 import { createCommandPalette } from './ui/command-palette.js';
 import { createEventDetail } from './ui/event-detail.js';
 import { createThemeOptions } from './ui/theme-options.js';
-import { createShortcuts } from './ui/shortcuts.js';
+import { setupShortcuts } from './ui/shortcuts.js';
 import { createRankDrawer } from './ui/rank.js';
 import { feature as topoFeature } from './vendor/topojson-client.mjs';
 import { ensureFuzzy, isReady, matchText } from './ui/fuzzy.js';
@@ -85,6 +85,7 @@ import { createSources } from './ui/sources.js';
 import { createPlaceEditor } from './ui/place-editor.js';
 import { createBlacklist } from './ui/blacklist.js';
 import { createTimelineCore } from './ui/timeline-core.js';
+import { createPlaceInsights } from './ui/place-insights.js';
 import { createRegionLabels } from './ui/map-region-labels.js';
 import { createSections } from './ui/sections.js';
 import { runtime } from './ui/runtime.js';
@@ -873,6 +874,94 @@ const placeEditor = createPlaceEditor({
 });
 const fillAddressRegions = placeEditor.fillAddressRegions;
 const edit = (...args) => placeEditor.edit(...args);
+const placeInsights = createPlaceInsights({
+ $,
+ E,
+ entityIcon,
+ emptyState,
+ getSource: () => source,
+ getPlaces: () => allPlaceCounts(),
+ getBaseCoords: () => baseCoords,
+ normalizePlace,
+ pos,
+ details,
+ isClosed,
+ isExcluded: (name, raw) => isPlaceExcluded({ ...raw, location: name }, rules),
+ placeGlyph: (name) => placeMarkerGlyph(name),
+ countryFlag,
+ coordinateLabel,
+ fuzzyMatch: (text, query) =>
+  isReady() ? matchText(text, query) : String(text).toLowerCase().includes(query),
+ openEvent: (index) => openEventFromInsight(index),
+ locatePlace: (name) => locatePlace(name),
+ locateRegion: (level, name) => locateMapRegion(level, name),
+ filterPlace: (name) => setEntityFilter('places', name),
+ editPlace: (name) => edit(name),
+ canEdit: () => !mobileSource,
+});
+function openPlacesInsights() {
+ if ($('places-insights').open) return;
+ rememberFootprintPosition();
+ $('places-insights').showModal();
+ $('places-insights-body').innerHTML = '<div class="empty">正在加载地点数据…</div>';
+ placeInsights.invalidate();
+ ensureFuzzy().catch(() => {});
+ void Promise.allSettled([loadChina(), loadCityBoundaries(), loadWorld()]).then(() => {
+  placeInsights.invalidate();
+  if ($('places-insights').open) placeInsights.render();
+ });
+}
+function allPlaceCounts() {
+ const map = new Map();
+ for (const place of reference.places) map.set(place.location, 0);
+ for (const event of source) {
+  for (const name of details(event).places || []) map.set(name, (map.get(name) || 0) + 1);
+ }
+ return [...map];
+}
+function openEventFromInsight(index) {
+ const event = source[index];
+ if (!event) return;
+ $('places-insights').close();
+ const date = event.startDate?.toJSDate();
+ if (date) {
+  const value = dateInputValue(date);
+  const [start, end] = runtime.selectedRange || [];
+  if (!start || value < start) setTimeRange(value, end && value < end ? end : value);
+  else if (value > end) setTimeRange(start, value);
+  if (!runtime.activeCriteria.some((item) => item.kind === 'eventDay' && item.value === value))
+   applyCriterion(criterion('eventDay', value));
+ }
+ setSectionCollapsed('eventlist', false);
+ refresh();
+ setTimeout(() => $('events')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 80);
+}
+function countryFlag(name) {
+ const code = Object.keys(countryNames).find((key) => countryNames[key] === name);
+ if (!code) return '🌐';
+ return String.fromCodePoint(...[...code.toUpperCase()].map((char) => 127397 + char.charCodeAt(0)));
+}
+async function loadWorld() {
+ if (runtime.world) return;
+ worldRequest ??= fetchJsonWithProgress('data/world.topo.json', '国家边界')
+  .then(async (data) => {
+   runtime.world = await decodeTopo(data, 'world');
+   setupGaz();
+   cache.clear();
+  })
+  .finally(() => {
+   worldRequest = null;
+  });
+ return worldRequest;
+}
+$('places-insights-close').onclick = () => $('places-insights').close();
+$('places-insights').onclose = restoreFootprintPosition;
+$('places-insights-search').onclick = () => placeInsights.toggleSearch();
+$('places-insights-back').onclick = () => placeInsights.back();
+$('insight-back-top').onclick = () => {
+ $('places-insights-body').querySelector('.insight-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
+};
+$('places-insights-open').onclick = () => openPlacesInsights();
 const sources = createSources({
  getCsvVersion: () => csvVersion,
  setCsvVersion: (value) => {
@@ -966,6 +1055,105 @@ function fitPoints() {
   good.map((p) => displayPoint(p.lat, p.lon)),
   { padding: [35, 35], maxZoom: 15, ...(coarse ? { animate: false } : {}) },
  );
+}
+let locateHighlight = null;
+function flashLocate(point, name) {
+ if (locateHighlight) {
+  map.removeLayer(locateHighlight);
+  locateHighlight = null;
+ }
+ const theme = colors();
+ const color = theme.highlight || '#ff6b3d';
+ const [lat, lng] = displayPoint(point.lat, point.lon);
+ locateHighlight = L.circleMarker([lat, lng], {
+  radius: 16,
+  color,
+  weight: 3,
+  fillColor: color,
+  fillOpacity: 0.24,
+ })
+  .addTo(map)
+  .bindTooltip(name, { className: 'atlas-tooltip', direction: 'top' });
+ locateHighlight.openTooltip();
+ setTimeout(() => {
+  if (locateHighlight) {
+   map.removeLayer(locateHighlight);
+   locateHighlight = null;
+  }
+ }, 10000);
+}
+let locateRegionHighlight = null;
+let locateRegionLabel = null;
+async function locateMapRegion(level, name) {
+ $('places-insights').close();
+ if (level === 'country') $('level').value = 'country';
+ else {
+  $('level').value = 'domestic';
+  runtime.domesticLevel = level === 'province' ? 'province' : 'city';
+ }
+ setSectionCollapsed('map', false);
+ try {
+  await loadMainMap();
+  if (level === 'city') await loadCityBoundaries();
+ } catch {}
+ const features =
+  level === 'country'
+   ? runtime.world?.features
+   : level === 'province'
+     ? runtime.china?.features
+     : runtime.cityBoundaries?.features;
+ const feature = features?.find((item) => {
+  const props = item.properties || {};
+  const featureName = level === 'country' ? zhCountry(props) : props.name || props.ADMIN || props.NAME;
+  return featureName === name;
+ });
+ if (!feature) return;
+ if (locateRegionHighlight) map.removeLayer(locateRegionHighlight);
+ const color = colors().highlight || '#ff6b3d';
+ locateRegionHighlight = L.geoJSON(feature, {
+  style: { color, weight: 3, fillColor: color, fillOpacity: 0.12 },
+ }).addTo(map);
+ const center = locateRegionHighlight.getBounds().getCenter();
+ if (locateRegionLabel) map.removeLayer(locateRegionLabel);
+ locateRegionLabel = L.tooltip({
+  permanent: true,
+  direction: 'center',
+  className: 'region-highlight-label',
+  opacity: 1,
+ })
+  .setLatLng(center)
+  .setContent(E(name))
+  .addTo(map);
+ map.fitBounds(locateRegionHighlight.getBounds(), {
+  padding: [36, 36],
+  maxZoom: level === 'city' ? 10 : level === 'province' ? 7 : 5,
+ });
+ setTimeout(() => {
+  if (locateRegionHighlight) {
+   map.removeLayer(locateRegionHighlight);
+   locateRegionHighlight = null;
+  }
+  if (locateRegionLabel) {
+   map.removeLayer(locateRegionLabel);
+   locateRegionLabel = null;
+  }
+ }, 10000);
+}
+function locatePlace(name) {
+ const point = pos(name);
+ if (!point || !validCoord(point)) {
+  toast.show('该地点暂无坐标');
+  return;
+ }
+ $('places-insights').close();
+ setSectionCollapsed('map', false);
+ $('level').value = 'place';
+ Promise.resolve($('level').onchange?.())
+  .then(() => {
+   map.setView(displayPoint(point.lat, point.lon), 14, { animate: false });
+   flashLocate(point, name);
+  })
+  .catch(() => {});
 }
 const isDomesticLevel = (level) => level === 'city' || level === 'province';
 function mapLevel() {
@@ -3362,17 +3550,7 @@ async function loadMainMap() {
   $('mapnotice').textContent = '正在加载地图…';
  }
  try {
-  if (level === 'country' && !runtime.world)
-   worldRequest ??= fetchJsonWithProgress('data/world.topo.json', '国家边界')
-    .then(async (data) => {
-     runtime.world = await decodeTopo(data, 'world');
-     setupGaz();
-     cache.clear();
-    })
-    .finally(() => {
-     worldRequest = null;
-    });
-  await Promise.all([loadChina(), level === 'country' ? worldRequest : null]);
+  await Promise.all([loadChina(), level === 'country' ? loadWorld() : null]);
  } catch {
   $('map').classList.remove('is-loading');
   if (!$('map-body').hidden && mapLevel() === level)
@@ -4201,14 +4379,16 @@ function rememberFootprintPosition() {
  footprintPosition = { page: window.scrollY, events: $('eventlist-body').scrollTop };
 }
 function restoreFootprintPosition() {
- if (!footprintPosition || $('trip-dialog').open || $('annual-review').open) return;
+ if (!footprintPosition || $('trip-dialog').open || $('annual-review').open || $('places-insights').open)
+  return;
  const { page, events } = footprintPosition;
  footprintPosition = null;
  $('eventlist-body').scrollTop = events;
  if (window.scrollY !== page) window.scrollTo({ top: page, behavior: 'instant' });
 }
 const mobileViews = [
- ['home', '足迹', 'home'],
+ ['home', '事件', 'home'],
+ ['places', '地点', 'place'],
  ['trips', '行程', 'trip'],
  ['annual', '回顾', 'history'],
 ];
@@ -4221,7 +4401,11 @@ for (const nav of document.querySelectorAll('[data-mobile-view]')) {
     view +
     '"' +
     (view === current ? ' aria-current="page"' : '') +
-    (view === 'home' ? '' : ' aria-controls="' + (view === 'trips' ? 'trip-dialog' : 'annual-review') + '"') +
+    (view === 'home'
+     ? ''
+     : ' aria-controls="' +
+       (view === 'trips' ? 'trip-dialog' : view === 'places' ? 'places-insights' : 'annual-review') +
+       '"') +
     '>' +
     entityIcon(icon) +
     '<span>' +
@@ -4234,12 +4418,14 @@ for (const nav of document.querySelectorAll('[data-mobile-view]')) {
   if (!target || target === current) return;
   if (current === 'trips') $('trip-dialog').close();
   if (current === 'annual') $('annual-review').close();
+  if (current === 'places') $('places-insights').close();
   if (target === 'home') {
    restoreFootprintPosition();
    document
     .querySelector('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]')
     ?.focus({ preventScroll: true });
   } else if (target === 'trips') void openTrips();
+  else if (target === 'places') openPlacesInsights();
   else void openAnnualReview();
  };
 }
@@ -4301,7 +4487,7 @@ function renderEventSkeleton(count = 6) {
  $('events').innerHTML =
   '<div class="event-skeleton" role="status" aria-label="正在载入事件">' + rows + '</div>';
 }
-createShortcuts({ $ });
+setupShortcuts();
 
 async function startAtlas() {
  renderEventSkeleton();
