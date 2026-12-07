@@ -23,3 +23,22 @@ export function countUpAll(root,selector='[data-count-up]',{duration=480}={}){
   raf(tick);
  }
 }
+
+// Animate a labelled counter such as "事件 · 128" / "地点 · 37".
+export function countUpLabel(el,prefix,target,suffix='',{duration=480}={}){
+ if(!el)return;
+ const value=Math.max(0,Math.round(Number(target)||0));
+ const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+ const raf=typeof requestAnimationFrame==='function'?requestAnimationFrame:null;
+ const set=v=>{el.textContent=prefix+v+suffix;};
+ if(reduced||!raf){set(value);return;}
+ const start=typeof performance!=='undefined'?performance.now():Date.now();
+ set(0);
+ const tick=now=>{
+  const t=Math.min(1,Math.max(0,(now-start)/duration));
+  const eased=1-Math.pow(1-t,3);
+  set(Math.round(value*eased));
+  if(t<1)raf(tick);else set(value);
+ };
+ raf(tick);
+}

@@ -20,8 +20,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run tests with synthetic data
-        run: npm test
+      - name: Install dev dependencies
+        run: npm ci --include=dev
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Lint and test
+        run: npm run check
       - name: Build mobile web app
         run: node tools/build-mobile.mjs --data-less
       - name: Check publication contents

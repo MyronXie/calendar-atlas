@@ -1,5 +1,6 @@
 // Trip dialog: day list, trip map, share/PNG export. Extracted from app.js.
 // Owns trip-local state; shared app helpers are injected via createTrips(deps).
+import {STORAGE_KEYS} from './state.js';
 import {tripDayLabel,tripTabLabel,tripDayColor,tripDayBadge,tripDayKey} from './trip-format.js';
 import {tripDetails,tripDates,tripDateRange,tripPlace,tripSelectLabel,tripShareFilename,isTrip} from '../lib/travel.js';
 
@@ -13,12 +14,12 @@ export function createTrips(deps){
  let tripLinesEnabled=true;
 
  function tripProviderKey(){
-  const stored=store.get('atlas-trip-provider');
+  const stored=store.get(STORAGE_KEYS.tripProvider);
   return Object.hasOwn(basemaps,stored)?stored:'osm';
  }
  function setTripProvider(key){
   if(!Object.hasOwn(basemaps,key))key='osm';
-  store.set('atlas-trip-provider',key);
+  store.set(STORAGE_KEYS.tripProvider,key);
   if(!tripMap)return;
   if(tripTileLayer)tripMap.removeLayer(tripTileLayer);
   const {url,options}=basemaps[key];

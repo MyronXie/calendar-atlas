@@ -13,9 +13,9 @@ import {activityIcon, classifyActivity} from './lib/activity.js';
 import {createRangePicker} from './ui/range-picker.js';
 import {createToast} from './ui/toast.js';
 import {emptyState} from './ui/empty.js';
-import {countUpAll} from './ui/count-up.js';
+import {countUpAll,countUpLabel} from './ui/count-up.js';
 import {createReportPreview} from './ui/report-preview.js';
-import {store,reviewMapOptions,placeLayerOptions,shanghaiLayerOptions,collapsedSections,rankHidden} from './ui/state.js';
+import {store,STORAGE_KEYS,reviewMapOptions,placeLayerOptions,shanghaiLayerOptions,collapsedSections,rankHidden} from './ui/state.js';
 import {createCommandPalette} from './ui/command-palette.js';
 import {createEventDetail} from './ui/event-detail.js';
 import {createThemeOptions} from './ui/theme-options.js';
@@ -63,23 +63,23 @@ const importTypes={
  blacklist:{accept:'.json,application/json',route:'config'},
 };
 try{
- const saved=JSON.parse(store.get('atlas-review-map-options'));
+ const saved=JSON.parse(store.get(STORAGE_KEYS.reviewMapOptions));
  for(const key of Object.keys(reviewMapOptions)){
   if(typeof saved?.[key]==='boolean')reviewMapOptions[key]=saved[key];
  }
 }catch{}
 try{
- const saved=JSON.parse(store.get('atlas-shanghai-layers'));
+ const saved=JSON.parse(store.get(STORAGE_KEYS.shanghaiLayers));
  for(const key of Object.keys(shanghaiLayerOptions)){
   if(typeof saved?.[key]==='boolean')shanghaiLayerOptions[key]=saved[key];
  }
 }catch{}
 const managementPageSize=20;
-const $=id=>document.getElementById(id);runtime.currentTheme=resolveTheme(store.get('atlas-theme'));const nightQuery=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: dark)'):null;runtime.nightPref=(()=>{const saved=store.get('atlas-night-pref');if(saved==='auto'||saved==='day'||saved==='night')return saved;const legacy=store.get('atlas-night');return legacy==='1'?'night':legacy==='0'?'day':'auto';})();runtime.nightMode=runtime.nightPref==='auto'?(nightQuery?nightQuery.matches:false):runtime.nightPref==='night';const colors=()=> (runtime.nightMode?nightPalettes:palettes)[runtime.currentTheme];let searchOpen=false;try{const saved=JSON.parse(store.get('atlas-rank-hidden-v1'));for(const k of Object.keys(rankHidden))if(Array.isArray(saved?.[k]))rankHidden[k]=saved[k].filter(n=>typeof n==='string');}catch{}let source=[],filtered=[],tab='activities',limit=50;
+const $=id=>document.getElementById(id);runtime.currentTheme=resolveTheme(store.get(STORAGE_KEYS.theme));const nightQuery=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: dark)'):null;runtime.nightPref=(()=>{const saved=store.get(STORAGE_KEYS.nightPref);if(saved==='auto'||saved==='day'||saved==='night')return saved;const legacy=store.get(STORAGE_KEYS.night);return legacy==='1'?'night':legacy==='0'?'day':'auto';})();runtime.nightMode=runtime.nightPref==='auto'?(nightQuery?nightQuery.matches:false):runtime.nightPref==='night';const colors=()=> (runtime.nightMode?nightPalettes:palettes)[runtime.currentTheme];let searchOpen=false;try{const saved=JSON.parse(store.get(STORAGE_KEYS.rankHidden));for(const k of Object.keys(rankHidden))if(Array.isArray(saved?.[k]))rankHidden[k]=saved[k].filter(n=>typeof n==='string');}catch{}let source=[],filtered=[],tab='activities',limit=50;
 const toast=createToast({$});
 const countOptionIds=['merge-same-day','split-trip-days','recurring'];
 try{
- const saved=JSON.parse(store.get('atlas-count-options'));
+ const saved=JSON.parse(store.get(STORAGE_KEYS.countOptions));
  for(const id of countOptionIds)if(typeof saved?.[id]==='boolean')$(id).checked=saved[id];
 }catch{}
 let panelRefreshTimer;
@@ -87,7 +87,8 @@ let cityIndexRequest,cityBoundaryRequest,boundaryLayer=null,overviewLayers=[],re
 // Leaflet 1.7 can restore an animated zoom's old target after setView resets the map.
 // Leaflet 1.9 prepends a flag glyph to its attribution prefix; keep only the credit text.
 if(globalThis.L?.Control?.Attribution?.prototype?.options)globalThis.L.Control.Attribution.prototype.options.prefix='<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>';
-const map=L.map('map',{preferCanvas:true,zoomAnimation:false}).setView([32,108],4);let tiles=null;let csvVersion='',editingVersion='',placeLimit=managementPageSize,activePanel='data',settingsOpen=false;let placeToggles=null,reference={places:[]},rules={},configVersion='',blacklistBusy=false,blacklistEditing=-1,blacklistEditVersion='',baseCoords=new Map(),yearMin=2000,yearMax=2026,pickMode=false;
+const map=L.map('map',{preferCanvas:true,zoomAnimation:false}).setView([32,108],4);
+let tiles=null;let csvVersion='',editingVersion='',placeLimit=managementPageSize,activePanel='data',settingsOpen=false;let placeToggles=null,reference={places:[]},rules={},configVersion='',blacklistBusy=false,blacklistEditing=-1,blacklistEditVersion='',baseCoords=new Map(),yearMin=2000,yearMax=2026,pickMode=false;
 const observesMapSize=typeof ResizeObserver==='function';
 if(observesMapSize)new ResizeObserver(([{contentRect}])=>{
  if(contentRect.width&&contentRect.height)map.invalidateSize({animate:false});
@@ -100,7 +101,7 @@ map.createPane(shanghaiClusterPane);
 const basemapOptions=Object.entries(basemaps).map(([key,{label}])=>'<option value="'+key+'">'+E(label)+'</option>').join('');
 const placeBasemaps={...basemaps,mella:darkBasemap};
 $('provider').innerHTML=basemapOptions+'<option value="mella">'+E(darkBasemap.label)+'</option>';
-const savedProvider=store.get('atlas-provider-v2');
+const savedProvider=store.get(STORAGE_KEYS.provider);
 let dayPlaceProvider=Object.hasOwn(placeBasemaps,savedProvider)?savedProvider:'qh360';
 let nightPlaceProvider='mella';
 $('provider').value=runtime.nightMode?nightPlaceProvider:dayPlaceProvider;
@@ -109,7 +110,7 @@ $('provider').value=runtime.nightMode?nightPlaceProvider:dayPlaceProvider;
 // matching between desktop and mobile. Keep a stable mapping instead.
 let gaz=[];
 function setupGaz(){gaz=[];for(const f of runtime.world?.features||[]){const p=f.properties;const name=p.name||p.ADMIN||p.NAME;const coords=geometryPolygons(f.geometry).flat(2);let xs=coords.map(p=>p[0]),ys=coords.map(p=>p[1]);gaz.push({terms:[name,aliases[name]].filter(Boolean),country:zhCountry(p),lat:(Math.min(...ys)+Math.max(...ys))/2,lon:(Math.min(...xs)+Math.max(...xs))/2,precision:'country'});}for(const f of runtime.china?.features||[]){const p=f.properties;gaz.push({terms:[p.name,p.name.replace(/省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区/g,'')],country:'中国',province:p.name,city:['北京市','上海市','天津市','重庆市','香港特别行政区','澳门特别行政区'].includes(p.name)?p.name:'',lat:p.center?.[1],lon:p.center?.[0],precision:'province'});}for(const p of runtime.cities){gaz.push({terms:[p.name,p.name.replace(/市$/,'')],country:'中国',province:p.province,city:p.name,lat:p.center[1],lon:p.center[0],precision:'city'});}gaz=gaz.filter(p=>validCoord(p));}
-const savedDatum=store.get('atlas-datum-v2');
+const savedDatum=store.get(STORAGE_KEYS.datum);
 const defaultPlaceDatum=['wgs84','gcj02','bd09'].includes(savedDatum)?savedDatum:'gcj02';
 function locate(name){const m=name.match(/(?:geo:)?(-?\d{1,2}\.\d{3,})\s*[,，;]\s*(-?\d{1,3}\.\d{3,})/i);if(m&&validCoord({lat:m[1],lon:m[2]}))return {...inferRegion(+m[1],+m[2]),lat:+m[1],lon:+m[2],precision:'exact'};const key=normalizePlace(name);const base=baseCoords.get(key);if(base){if(!validCoord(base)){const approx=lookup([base.city,base.province,base.country].filter(Boolean).join(' '))||lookup(name);return approx?{...approx,...Object.fromEntries(['country','province','city'].filter(k=>base[k]).map(k=>[k,base[k]]))}:null;}let p={lat:Number(base.lat),lon:Number(base.lon),precision:'exact'};[p.lat,p.lon]=toWgs(p.lat,p.lon,base.datum||defaultPlaceDatum);const inferred=base.country&&base.province&&base.city?{}:inferRegion(p.lat,p.lon);return {...inferred,...Object.fromEntries(['country','province','city'].filter(k=>base[k]).map(k=>[k,base[k]])),...p};}return lookup(name);}
 function lookup(name){const s=normalize(name);let hits=gaz.filter(p=>p.terms.some(t=>{if(!t||t.length<2)return false;const term=normalize(t);if(s===term)return true;const official=/省$|市$|区$|县$|自治区$|特别行政区$/.test(t);return official&&s.startsWith(term);}));hits.sort((a,b)=>({city:3,province:2,country:1}[b.precision]-{city:3,province:2,country:1}[a.precision]));if(!hits.length)return null;const best=hits[0],peers=hits.filter(x=>x.precision===best.precision);if(peers.length>1){const qualified=peers.filter(x=>x.province&&s.includes(normalize(x.province.replace(/省|市/g,''))));if(qualified.length!==1)return null;return qualified[0];}return best;}
@@ -211,7 +212,9 @@ function refresh({timeline=true,deferPanels=false}={}){
  renderEvents(selectedDays);
  const newEventChips=renderFilterChips(addedIds);
  revealFilterChips([...newDateChips,...newEventChips]);
- setSectionTitle('map-title','地点 · '+new Set(currentCountedRows().flatMap(row=>row.places)).size);
+ const placeTotal=new Set(currentCountedRows().flatMap(row=>row.places)).size;
+ setSectionTitle('map-title','地点 · '+placeTotal);
+ countUpLabel($('map-title'),'地点 · ',placeTotal);
  if(deferPanels)panelRefreshTimer=setTimeout(()=>refreshVisiblePanels(timeline),110);
  else refreshVisiblePanels(timeline);
 }
@@ -895,7 +898,7 @@ setupSlidingTabs(document.querySelectorAll('[data-settings-panel]'),button=>{
  return panels.find(panel=>!panel.hidden);
 });
 try{
- const pref=JSON.parse(store.get('atlas-event-columns')||'{}');
+ const pref=JSON.parse(store.get(STORAGE_KEYS.eventColumns)||'{}');
  for(const key of Object.keys(eventColumns))eventColumns[key]=pref[key]!==false;
 }catch{}
 for(const [id,key] of [['showplaces','places'],['showpeople','people']]){
@@ -904,12 +907,12 @@ for(const [id,key] of [['showplaces','places'],['showpeople','people']]){
  button.onclick=()=>{
   eventColumns[key]=!eventColumns[key];
   button.setAttribute('aria-pressed',String(eventColumns[key]));
-  try{store.set('atlas-event-columns',JSON.stringify(eventColumns));}catch{}
+  try{store.set(STORAGE_KEYS.eventColumns,JSON.stringify(eventColumns));}catch{}
   renderEvents();
  };
 }
 const showSearchButton=$('showsearch');
-try{searchOpen=store.get('atlas-event-search')==='1';}catch{}
+try{searchOpen=store.get(STORAGE_KEYS.eventSearch)==='1';}catch{}
 function applySearchVisibility(){
  const collapsed=Boolean(collapsedSections.eventlist);
  const visible=!collapsed&&(searchOpen||runtime.activeCriteria.length>0);
@@ -919,7 +922,7 @@ function applySearchVisibility(){
 }
 showSearchButton.onclick=()=>{
  searchOpen=!searchOpen;
- try{store.set('atlas-event-search',searchOpen?'1':'0');}catch{}
+ try{store.set(STORAGE_KEYS.eventSearch,searchOpen?'1':'0');}catch{}
  applySearchVisibility();
  if(searchOpen)$('search').focus?.({preventScroll:true});
 };
@@ -978,7 +981,7 @@ function timelineMonthBounds(){
  return [Number.isFinite(first)?first:yearMin*12,Number.isFinite(last)?last:yearMax*12+11];
 }
 for(const id of countOptionIds)$(id).onchange=()=>{
- try{store.set('atlas-count-options',JSON.stringify(Object.fromEntries(countOptionIds.map(id=>[id,$(id).checked]))));}catch{}
+ try{store.set(STORAGE_KEYS.countOptions,JSON.stringify(Object.fromEntries(countOptionIds.map(id=>[id,$(id).checked]))));}catch{}
  if(!source.length)return;
  if(id==='split-trip-days')runtime.timelineYearsDirty=true;
  refresh({timeline:id!=='merge-same-day'});
@@ -992,7 +995,7 @@ function ensureTimeline(){
  runtime.timelineKey=key;
 }
 function heightPreference(id,{min,max,fallback,apply}){
- const input=$(id),label=$(id+'-label'),handle=$(id+'-handle'),key='atlas-'+id;
+ const input=$(id),label=$(id+'-label'),handle=$(id+'-handle'),key=STORAGE_KEYS.heightPrefix+id;
  handle.setAttribute('aria-valuemin',String(min));
  handle.setAttribute('aria-valuemax',String(max));
  let stored=Number(store.get(key));
@@ -1553,7 +1556,7 @@ function setProvider(redraw=true){
  if(mapLevel()==='place'&&!$('map-body').hidden)tiles.addTo(map);
  if(redraw)draw();
 }
-function clearRegionLabels(){for(const layer of regionLabels)map.removeLayer(layer);regionLabels=[];}
+function clearRegionLabels(){for(const layer of regionLabels)map.removeLayer(layer);regionLabels.length=0;}
 function clearOverview(keepLayer){
  shanghaiBase?.stations.remove();
  clearRegionLabels();
@@ -1621,7 +1624,7 @@ $('provider').onchange=()=>{
  if(runtime.nightMode)nightPlaceProvider=key;
  else{
   dayPlaceProvider=key;
-  store.set('atlas-provider-v2',key);
+  store.set(STORAGE_KEYS.provider,key);
  }
  darkTilesFailed=false;
  setProvider();
@@ -1753,7 +1756,8 @@ function renderPlaces(){
    +'<b>'+E(name)+'</b>'
    +(isClosed(row?.valid)?'<span class="closed-badge" title="已停业" aria-label="已停业">'+entityIcon('lock')+'</span>':'')
    +'<span class="place-coordinates">'+E(coordinates)+'</span></'+tag+'>';
- }).join('')||emptyState({icon:'place',text:'无匹配地点'});
+ }).join('')||emptyState({icon:'place',text:'无匹配地点',action:'<button type="button" data-open-source-settings>打开数据设置</button>'});
+  list.querySelector('[data-open-source-settings]')?.addEventListener('click',openDataSettings);
  list.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>edit(button.dataset.edit));
  list.querySelectorAll('.place-coordinates').forEach(span=>{
   const value=span.textContent.trim();
@@ -1799,7 +1803,7 @@ function applyTheme(key){
  }
  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme.canvas);
  document.body.setAttribute('data-theme',runtime.currentTheme);
- store.set('atlas-theme',runtime.currentTheme);
+ store.set(STORAGE_KEYS.theme,runtime.currentTheme);
  if(!collapsedSections.map)draw();
 }
 const themeOptions=createThemeOptions({
@@ -1819,14 +1823,14 @@ function applyNightMode(){
  runtime.nightMode=preferredNight();
  darkTilesFailed=false;
  if(runtime.nightMode)nightPlaceProvider='mella';
- store.set('atlas-night',runtime.nightMode?'1':'0');
+ store.set(STORAGE_KEYS.night,runtime.nightMode?'1':'0');
  applyTheme(runtime.currentTheme);
  syncModeUi();
  renderThemePreview(runtime.currentTheme);
 }
 function setNightPreference(pref){
  runtime.nightPref=['auto','day','night'].includes(pref)?pref:'auto';
- store.set('atlas-night-pref',runtime.nightPref);
+ store.set(STORAGE_KEYS.nightPref,runtime.nightPref);
  applyNightMode();
 }
 if(nightQuery){
@@ -2056,7 +2060,11 @@ async function updateSource(key,button,file){
   await reloadSource(key);
   reportSource(key);
   if(syncing)showSourceToast('Outlook 日历已同步');
-  else if(file)showSourceToast(sourceLabels[key]+'已导入');
+  else if(file){
+   const detail=key==='calendar'?(' · '+($('calendar-source-count')?.textContent||''))
+    :key==='places'?(' · '+(reference.places?.length||0)+' 个地点'):'';
+   showSourceToast(sourceLabels[key]+'已导入'+detail);
+  }
  }catch(error){
   if(reloading){
    const detail=syncResult?'Outlook 已同步，页面读取失败。请点击「重新读取」。'
@@ -2141,6 +2149,7 @@ function loadChina(){
 async function loadMainMap(){
  if($('map-body').hidden)return;
  const level=mapLevel(),chinaWasReady=Boolean(runtime.china);
+ if(level!=='place')$('map').classList.add('is-loading');
  if(level==='place'){
   renderMapResults(true);
   if(chinaWasReady)return;
@@ -2150,18 +2159,20 @@ async function loadMainMap(){
  }
  try{
   if(level==='country'&&!runtime.world)worldRequest??=fetchJsonWithProgress('data/world.topo.json','国家边界').then(data=>{
-   runtime.world=data?.type==='Topology'?topoFeature(data,data.objects.runtime.world):data;
+   runtime.world=data?.type==='Topology'?topoFeature(data,data.objects.world):data;
    setupGaz();
    cache.clear();
   }).finally(()=>{worldRequest=null;});
   await Promise.all([loadChina(),level==='country'?worldRequest:null]);
  }catch{
+  $('map').classList.remove('is-loading');
   if(!$('map-body').hidden&&mapLevel()===level)$('mapnotice').textContent='地图数据读取失败。请检查网络，然后收起再展开地点面板。';
   return;
  }
- if($('map-body').hidden||mapLevel()!==level)return;
+ if($('map-body').hidden||mapLevel()!==level){$('map').classList.remove('is-loading');return;}
  if(level==='shanghai')await enterShanghaiMap();
  else renderMapResults(true);
+ $('map').classList.remove('is-loading');
 }
 function cityFeatures(){
  return runtime.cityBoundaries?.features||[...runtime.cityBoundaryParts.values()].flatMap(part=>part.features);
@@ -2225,14 +2236,14 @@ function setupDesktopTypography(){
   const value=12+i;
   return '<option value="'+value+'">'+value+' px</option>';
  }).join('');
- const savedSize=Number(store.get('atlas-ui-font-size'));
+ const savedSize=Number(store.get(STORAGE_KEYS.uiFontSize));
  size.value=Number.isInteger(savedSize)&&savedSize>=12&&savedSize<=18?String(savedSize):'15';
  const apply=()=>{
   document.body.style.setProperty('--app-font-size',size.value+'px');
   scheduleSectionTools();
  };
  size.onchange=()=>{
-  store.set('atlas-ui-font-size',size.value);
+  store.set(STORAGE_KEYS.uiFontSize,size.value);
   apply();
  };
  apply();
@@ -2299,7 +2310,7 @@ shanghaiToggles.onAdd=()=>{
   [['metro','轨道交通'],['roads','主要道路'],['boundaries','区行政边界'],['landmarks','主要地标'],['aggregate','聚合地点']],
   name=>shanghaiLayerOptions[name],(name,checked)=>{
    shanghaiLayerOptions[name]=checked;
-   store.set('atlas-shanghai-layers',JSON.stringify(shanghaiLayerOptions));
+   store.set(STORAGE_KEYS.shanghaiLayers,JSON.stringify(shanghaiLayerOptions));
   });
  return shanghaiLayerControl;
 };
@@ -2454,7 +2465,7 @@ function reviewStatCards(stats){
   +'</b><span>'+E(label)+'</span></div>').join('');
 }
 function editMetroExpense(filename){
- const expense=$('annual-metro-expense'),button=$('annual-metro-edit'),key='atlas-metro-expense:'+filename;
+ const expense=$('annual-metro-expense'),button=$('annual-metro-edit'),key=STORAGE_KEYS.metroExpensePrefix+filename;
  let amount='';
  try{amount=store.get(key)||'';}catch{}
  const display=()=>{
@@ -2583,7 +2594,7 @@ function renderAnnual(year,custom=$('annual-year-select').value==='range',select
   control.onchange=()=>{
    if(control.disabled)return;
    reviewMapOptions[key]=control.checked;
-   try{store.set('atlas-review-map-options',JSON.stringify(reviewMapOptions));}catch{}
+   try{store.set(STORAGE_KEYS.reviewMapOptions,JSON.stringify(reviewMapOptions));}catch{}
    if(key==='includeChongming'){
     renderAnnual(year,custom,selectedMonthValue());
     $(id).focus?.({preventScroll:true});

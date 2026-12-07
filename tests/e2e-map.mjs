@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import fs from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright';
+
+const require=createRequire(import.meta.url);
+
+async function freePort(){
+ return new Promise((resolve,reject)=>{
+  const server=net.createServer();
+  server.listen(0,'127.0.0.1',()=>{
+   const {port}=server.address();
+   server.close(()=>resolve(port));
+  });
+  server.on('error',reject);
+ });
+}
+
+const port=await freePort();
+const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-e2e-'));
+await fs.copyFile(fileURLToPath(new URL('./fixtures/config.json',import.meta.url)),path.join(tmp,'config.json'));
+
+const child=spawn(process.execPath,[fileURLToPath(new URL('../server/server.mjs',import.meta.url))],{
+ env:{...process.env,PORT:String(port),ATLAS_DATA_DIR:tmp,
+  PLACES_PATH:fileURLToPath(new URL('./fixtures/place.csv',import.meta.url)),
+  CALENDAR_PATH:fileURLToPath(new URL('./fixtures/fixture.ics',import.meta.url))},
+ stdio:['ignore','ignore','inherit'],
+});
+
+async function waitServer(){
+ for(let i=0;i<80;i++){
+  try{const r=await fetch('http://127.0.0.1:'+port+'/api/health');if(r.ok)return;}catch{}
+  await new Promise(r=>setTimeout(r,100));
+ }
+ throw new Error('server did not start');
+}
+
+let browser;
+try{
+ await waitServer();
+ browser=await chromium.launch({channel:'msedge',headless:true});
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ await page.addInitScript({path:require.resolve('axe-core/axe.min.js')});
+ const errors=[];
+ page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+ page.on('pageerror',e=>errors.push(String(e)));
+ await page.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
+ await page.waitForSelector('#eventtitle',{timeout:15000});
+ await page.waitForFunction(()=>/事件\s*·\s*\d+/.test(document.querySelector('#eventtitle')?.textContent||''),null,{timeout:15000});
+
+ // --- Accessibility scan on the initial screen ---
+ const axeResult=await page.evaluate(async()=>await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa']}}));
+ const serious=axeResult.violations.filter(v=>v.impact==='serious'||v.impact==='critical');
+ console.log('axe: '+axeResult.violations.map(v=>v.id+':'+v.impact).join(', ')||'axe: none');
+ assert.equal(serious.length,0,'serious/critical a11y violations: '+serious.map(v=>v.id).join(','));
+
+ // --- Event / place counts + count-up settles to filtered length ---
+ const readEventCount=async()=>{
+  const text=await page.textContent('#eventtitle');
+  const match=/事件\s*·\s*(\d+)/.exec(text||'');
+  return match?Number(match[1]):NaN;
+ };
+ const initialEvents=await readEventCount();
+ const personFilter=page.locator('#events [data-filter-person]').first();
+ if(await personFilter.count()){
+  await personFilter.click();
+  await page.waitForTimeout(800);
+  const filteredEvents=await readEventCount();
+  const renderedRows=await page.locator('#events .event').count();
+  assert.ok(filteredEvents<initialEvents,'filtering by person should reduce event count');
+  assert.equal(filteredEvents,renderedRows,'numeric counter must settle to the filtered row count');
+  const live=await page.textContent('#filter-status');
+  assert.equal(live,'共 '+filteredEvents+' 条事件','live region should announce result count');
+ }
+
+ // --- Theme switch day/night ---
+ await page.click('#toggle-settings');
+ await page.waitForFunction(()=>document.querySelector('#settings-drawer')?.getAttribute('aria-hidden')==='false',null,{timeout:10000});
+ await page.click('[data-settings-panel="appearance"]');
+ await page.click('#theme-list-details summary');
+ await page.waitForSelector('[data-color-choice="night"]',{timeout:5000});
+ const nightChoice=page.locator('[data-color-choice="night"]').first();
+ assert.ok(await nightChoice.count(),'night theme option should exist');
+ await nightChoice.click();
+ await page.waitForFunction(()=>document.body.dataset.colorMode==='night',null,{timeout:5000});
+ const dayChoice=page.locator('[data-color-choice="day"]').first();
+ await dayChoice.click();
+ await page.waitForFunction(()=>document.body.dataset.colorMode==='day',null,{timeout:5000});
+ await page.click('#close-settings-drawer');
+
+ // --- Command palette ---
+ await page.keyboard.press('Control+k');
+ await page.waitForSelector('.command-palette:not([hidden]) .cp-panel',{timeout:10000});
+ assert.ok(await page.locator('#cp-list [role="option"]').count()>0,'command palette should list commands');
+ await page.keyboard.press('Escape');
+ await page.waitForFunction(()=>{const el=document.querySelector('.command-palette');return !el||el.hidden;},null,{timeout:5000});
+
+ // --- Map levels / labels / scale ---
+ await page.click('#collapse-map');
+ await page.waitForFunction(()=>document.querySelector('#map-body')&&!document.querySelector('#map-body').hidden);
+ await page.selectOption('#level','shanghai');
+ await page.waitForTimeout(3000);
+ const shLabels=await page.$$eval('.region-label,.shanghai-feature-label',els=>els.map(el=>el.textContent.trim()));
+ console.log('shanghai labels: '+shLabels.length+' -> '+shLabels.slice(0,12).join(' | '));
+
+ await page.selectOption('#level','country');
+ await page.waitForTimeout(2000);
+ const countryLabels=await page.$$eval('.region-label',els=>els.map(el=>el.textContent.trim()));
+ console.log('country labels: '+countryLabels.length+' -> '+countryLabels.slice(0,12).join(' | '));
+ assert.ok(shLabels.length>0,'shanghai level should render district labels');
+ assert.ok(!countryLabels.some(t=>shLabels.includes(t)),'country level must not keep Shanghai district labels: '+countryLabels.join(','));
+ assert.ok(countryLabels.length<10,'country level should only label visited countries + China: '+countryLabels.join(','));
+ assert.ok(countryLabels.some(t=>t==='中国'),'country level should label China');
+ assert.equal(await page.$$eval('.leaflet-control-scale',els=>els.length),1,'exactly one scale control expected');
+ assert.equal(errors.length,0,'no console/page errors: '+errors.join(' | '));
+
+ await page.screenshot({path:fileURLToPath(new URL('../temps/e2e-map-country.png',import.meta.url))});
+ console.log('e2e map ok; country labels='+countryLabels.slice(0,8).join(','));
+}finally{
+ await browser?.close();
+ child.kill();
+ await fs.rm(tmp,{recursive:true,force:true});
+}

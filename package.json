@@ -7,23 +7,29 @@
     "start": "node server/server.mjs",
     "test": "node tests/run.mjs",
     "test:dom": "node --test tests/dom/command-palette.test.mjs tests/dom/trips-empty.test.mjs",
+    "test:e2e": "node tests/e2e-map.mjs",
+    "check": "npm run lint && npm test && npm run test:dom",
+    "verify:all": "npm run check && npm run test:e2e",
     "lint": "eslint app.js ui lib",
     "place": "node tools/place.mjs",
     "audit": "node tools/audit-calendar.mjs",
     "clean:calendar": "node tools/clean-calendar.mjs",
-    "sync": "node tools/place-sync.mjs",
-    "verify": "node tools/place-verify.mjs",
-    "apply": "node tools/place-apply.mjs",
-    "pending": "node tools/refresh-pending-places.mjs",
-    "classify": "node tools/place-classify.mjs",
-    "screen": "node tools/place-screen.mjs",
-    "enrich": "node tools/place-enrich.mjs",
-    "merge": "node tools/place-merge.mjs",
-    "report": "node tools/place-report.mjs",
-    "build:mobile": "node tools/build-mobile.mjs"
+    "build:mobile": "node tools/build-mobile.mjs",
+    "place:sync": "node tools/place-sync.mjs",
+    "place:verify": "node tools/place-verify.mjs",
+    "place:apply": "node tools/place-apply.mjs",
+    "place:pending": "node tools/refresh-pending-places.mjs",
+    "place:classify": "node tools/place-classify.mjs",
+    "place:screen": "node tools/place-screen.mjs",
+    "place:enrich": "node tools/place-enrich.mjs",
+    "place:merge": "node tools/place-merge.mjs",
+    "place:report": "node tools/place-report.mjs",
+    "verify": "npm run check && npm run test:e2e"
   },
   "devDependencies": {
+    "axe-core": "^4.14.1",
     "eslint": "^8.57.1",
-    "happy-dom": "^21.0.4"
+    "happy-dom": "^21.0.4",
+    "playwright": "^1.65.2"
   }
 }

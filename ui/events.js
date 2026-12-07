@@ -1,11 +1,15 @@
 // Event list rendering + active-filter chips. Shared state is read via getters so the
 // module stays free of app.js globals; per-row HTML helpers are injected.
+import {countUpLabel} from './count-up.js';
+
 export function createEventsView(deps){
  const {$,E,entityIcon,emptyState,eventTitleText,filterChip,highlightNote,eventEntities,dateField,eventDayHeading,eventRowKey,eventClock,dateInputValue,eventActivity,activityIcon,criterion,matchesCriterionText,placeType,businessArea,searchName,displayEventNote,filterHighlights,updateFilterHint,criterionDisplay,scheduleEventLayout,scheduleEventJump,applyCriterion,setEntityFilter,refresh,fitPoints,showEventDetails,getEventRows,getFiltered,getAppliedCriteria,setActiveCriteria,getActiveCriteria,getEventColumns,getLimit,getDraftCriterion,getExpandedEventPlaces}=deps;
 
  function renderEvents(selectedDays=new Set(getAppliedCriteria().filter(c=>c.kind==='eventDay').map(c=>c.value))){
   const rows=getEventRows(),container=$('events'),filtered=getFiltered(),appliedCriteria=getAppliedCriteria(),activeCriteria=getActiveCriteria(),eventColumns=getEventColumns(),limit=getLimit(),expandedEventPlaces=getExpandedEventPlaces();
-  $('eventtitle').textContent='事件 · '+filtered.length;
+  countUpLabel($('eventtitle'),'事件 · ',filtered.length);
+  const statusEl=$('filter-status');
+  if(statusEl)statusEl.textContent='共 '+filtered.length+' 条事件';
   const forcePlaces=appliedCriteria.some(c=>['place','placeGroup','placeType','businessArea'].includes(c.kind)||c.kind==='keyword'&&c.scope==='place');
   const forcePeople=appliedCriteria.some(c=>c.kind==='person'||c.kind==='keyword'&&c.scope==='person');
   const showPlaces=eventColumns.places||forcePlaces,showPeople=eventColumns.people||forcePeople;
@@ -23,6 +27,9 @@ export function createEventsView(deps){
    const time=allDay?'全天':dateField(start,'hour',startClock,allDay);
    const timeLabel=allDay?day+' 全天':day+' '+startClock+(hasEnd?' 至 '+endClock:'');
    const endTime=hasEnd?'<time class="event-time-end" datetime="'+end.toISOString()+'">'+endClock+'</time>':'';
+   const endDay=dateInputValue(end);
+   const spanDays=(!allDay&&endDay!==day)?Math.round((Date.parse(endDay+'T00:00:00Z')-Date.parse(day+'T00:00:00Z'))/86400000)+1:1;
+   const spanLabel=spanDays>1?'<small class="event-span">共 '+spanDays+' 天</small>':'';
    const activity=eventActivity(event);
    const icon=activityIcon(activity?.label);
    const activitySelected=activity&&activeCriteria.some(c=>c.id===criterion('activity',activity.label).id);
@@ -42,7 +49,7 @@ export function createEventsView(deps){
     ||c.kind==='businessArea'&&searchName(businessArea(name))===searchName(c.value)
     ||c.kind==='keyword'&&matchesCriterionText(c,'place',name))));
    return heading+'<article class="event"><div class="eventrow"><div class="event-time" title="'+E(timeLabel)
-    +'"><time datetime="'+(allDay?day:start.toISOString())+'">'+time+'</time>'+endTime+'</div>'
+    +'"><time datetime="'+(allDay?day:start.toISOString())+'">'+time+'</time>'+endTime+spanLabel+'</div>'
     +'<div class="event-details"><div class="eventname">'+activityMarker+'<button type="button" class="eventtitle" data-event-detail="'+i
     +'" aria-haspopup="dialog" aria-controls="event-detail-dialog">'+eventTitleText(event.title)+'</button></div>'
     +eventEntities(places,'place',i,showPlaces,expandedEventPlaces.has(key),matchedPlaces)

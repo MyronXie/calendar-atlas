@@ -1,3 +1,4 @@
+import {STORAGE_KEYS} from './state.js';
 // Ranking drawer: computes counts and renders the rank list. All shared state is
 // read through getters so this module stays free of app.js globals.
 export function createRankDrawer({$,E,entityIcon,activityIcon,emptyState,countUpAll,store,criterion,counts,rankKinds,rankSections,toggleRankHidden,getTab,getRankHidden,getActiveCriteria,isNarrow,setEntityFilter,closeDrawer}){
@@ -36,7 +37,7 @@ export function createRankDrawer({$,E,entityIcon,activityIcon,emptyState,countUp
    button.onclick=()=>{
     const name=button.dataset.rankToggle,restoreFocus=document.activeElement===button;
     rankHidden[field]=toggleRankHidden(rankHidden[field],name);
-    try{store.set('atlas-rank-hidden-v1',JSON.stringify(rankHidden));}catch{}
+    try{store.set(STORAGE_KEYS.rankHidden,JSON.stringify(rankHidden));}catch{}
     render();
     if(restoreFocus)[...ranking.querySelectorAll('[data-rank-toggle]')].find(item=>item.dataset.rankToggle===name)?.focus({preventScroll:true});
    };

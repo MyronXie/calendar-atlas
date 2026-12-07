@@ -2,6 +2,14 @@
 // All reads/writes go through this module so storage failures stay contained and
 // keys are easy to audit/migrate. Falls back to in-memory when storage is blocked.
 const memory=new Map();
+export const STORAGE_KEYS={
+ theme:'atlas-theme', night:'atlas-night', nightPref:'atlas-night-pref',
+ provider:'atlas-provider-v2', datum:'atlas-datum-v2', countOptions:'atlas-count-options',
+ eventColumns:'atlas-event-columns', eventSearch:'atlas-event-search',
+ rankHidden:'atlas-rank-hidden-v1', reviewMapOptions:'atlas-review-map-options',
+ shanghaiLayers:'atlas-shanghai-layers', uiFontSize:'atlas-ui-font-size',
+ tripProvider:'atlas-trip-provider', heightPrefix:'atlas-', metroExpensePrefix:'atlas-metro-expense:',
+};
 function area(){
  try{return globalThis.localStorage||null;}catch{return null;}
 }
