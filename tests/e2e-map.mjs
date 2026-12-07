@@ -100,6 +100,24 @@ try{
  await page.keyboard.press('Escape');
  await page.waitForFunction(()=>{const el=document.querySelector('.command-palette');return !el||el.hidden;},null,{timeout:5000});
 
+ // --- Annual export image ---
+ await page.evaluate(()=>document.getElementById('annual').click());
+ await page.waitForSelector('#annual-body canvas',{timeout:20000});
+ await page.waitForFunction(()=>{const button=document.querySelector('#annual-export');return button&&!button.disabled;},null,{timeout:20000});
+ await page.click('#annual-export');
+ await page.waitForSelector('#report-preview-dialog[open] #report-preview-image canvas',{timeout:20000});
+ const exported=await page.evaluate(()=>{
+  const canvas=document.querySelector('#report-preview-image canvas');
+  const data=canvas.getContext('2d').getImageData(0,0,Math.min(canvas.width,40),Math.min(canvas.height,40)).data;
+  let opaque=0;
+  for(let i=3;i<data.length;i+=4)if(data[i])opaque++;
+  return {width:canvas.width,height:canvas.height,opaque};
+ });
+ assert.ok(exported.width>0&&exported.height>0&&exported.opaque>0,'annual export canvas should be non-empty');
+ await page.click('#report-preview-close');
+ await page.click('#annual-close');
+ await page.waitForTimeout(300);
+
  // --- Map levels / labels / scale ---
  await page.click('#collapse-map');
  await page.waitForFunction(()=>document.querySelector('#map-body')&&!document.querySelector('#map-body').hidden);

@@ -14,6 +14,7 @@ import {runtimeLibFiles,vendorAssets,iconAssets} from './assets-manifest.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = path.join(root, 'mobile');
 const DATA_LESS = process.argv.includes('--data-less');
+const MINIFY = process.argv.includes('--minify');
 const rd = (p) => fs.readFile(path.join(root, p), 'utf8');
 const appIcons = [
   {src:'assets/icons/icon-192.png', sizes:'192x192', type:'image/png', purpose:'any'},
@@ -39,6 +40,23 @@ if (!DATA_LESS) {
 await fs.copyFile(path.join(root,'app.js'),path.join(out,'app.js'));
 await fs.copyFile(path.join(root,'tools','mobile-data-provider.js'),path.join(out,'data-provider.js'));
 await fs.copyFile(path.join(root, 'tools', 'mobile-readonly.js'), path.join(out, 'mobile-readonly.js'));
+
+if (MINIFY) {
+ const {transform} = await import('esbuild').catch(() => {
+  throw Error('--minify 需要先安装 devDependencies：npm install --include=dev');
+ });
+ const jsTargets = ['app.js', 'data-provider.js', 'mobile-readonly.js',
+  ...(await fs.readdir(path.join(out, 'ui'))).filter((name) => name.endsWith('.js')).map((name) => 'ui/' + name),
+  ...(await fs.readdir(path.join(out, 'lib'))).filter((name) => name.endsWith('.js')).map((name) => 'lib/' + name)];
+ for (const file of jsTargets) {
+  const full = path.join(out, file);
+  const result = await transform(await fs.readFile(full, 'utf8'), {loader: 'js', minify: true});
+  await fs.writeFile(full, result.code);
+ }
+ const cssFull = path.join(out, 'style.css');
+ const css = await transform(await fs.readFile(cssFull, 'utf8'), {loader: 'css', minify: true});
+ await fs.writeFile(cssFull, css.code);
+}
 
 // index.html: manifest + (data-less) data-provider + read-only shim
 let html = await stampAppVersion(await rd('index.html'), root);

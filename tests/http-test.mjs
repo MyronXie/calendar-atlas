@@ -40,6 +40,19 @@ try{
   if(!ready)await new Promise(resolve=>setTimeout(resolve,50));
  }
  assert.ok(ready,stderr||'Synthetic HTTP service did not start');
+ // Security / static boundary checks
+ const home=await request('/');
+ assert.equal(home.status,200);
+ assert.match(home.headers.get('content-security-policy')||'',/default-src 'self'/);
+ assert.equal(home.headers.get('x-content-type-options'),'nosniff');
+ assert.equal(home.headers.get('cache-control'),'no-store');
+ for(const blocked of ['/../atlas-data/config.json','/data/../atlas-data/config.json','/%2e%2e/atlas-data/config.json','/nope.js']){
+  assert.equal((await request(blocked)).status,404,'should block '+blocked);
+ }
+ assert.equal((await request('/app.js',{method:'POST'})).status,405,'static POST should be rejected');
+ const calendarResponse=await request('/api/calendar');
+ assert.equal(calendarResponse.status,200);
+ assert.ok(calendarResponse.headers.get('etag'),'calendar ETag should be present');
  const initial=await read();
  assert.equal(initial.file,'synthetic-places.csv');
  assert.deepEqual(initial.places,[]);

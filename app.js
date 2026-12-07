@@ -1,2767 +1,4360 @@
-import {annualLegend,drawAnnualImage,drawAnnualMap,drawShanghaiMap,mapAttribution} from './lib/annual-review.js';
-import {basemaps,darkBasemap} from './lib/basemaps.js';
-import {barHeights,timelineCountLayout,frequencyBuckets,dateConditionGroups} from './lib/timeline.js';
-import {palettes,nightPalettes,resolveTheme,coordinateLabel,highlightLabelColor} from './lib/appearance.js';
-import {criterion,toggleCriterion,createEventMatcher,matchesCriterionText,matchesCriterionDate,searchableEventNote,searchCriterion,criterionDisplay,eventParts,eventCriteria,rankSections,toggleRankHidden,setFuzzyMatcher} from './lib/filters.js';
-import {placeTypes,placeIndex,regionFromAddress,splitLabels} from './lib/place-categories.js';
-import {parseCalendarData,calendarEventYears,expand,details,escape as E,validCoord,setPlaceResolver} from './lib/core.js';
-import {applyRules,normalizePlace,isPlaceExcluded} from './lib/organize.js';
-import {gcjToWgs,shortRegionName,geometryPolygons,containsPoint} from './lib/geo.js';
-import {eventListDays,isTrip,occurrenceCounts,occurrenceDays,tripDetails} from './lib/travel.js';
-import {compact as normalize,search as searchName} from './lib/place-name.js';
-import {activityIcon, classifyActivity} from './lib/activity.js';
-import {createRangePicker} from './ui/range-picker.js';
-import {createToast} from './ui/toast.js';
-import {emptyState} from './ui/empty.js';
-import {countUpAll,countUpLabel} from './ui/count-up.js';
-import {createReportPreview} from './ui/report-preview.js';
-import {store,STORAGE_KEYS,reviewMapOptions,placeLayerOptions,shanghaiLayerOptions,collapsedSections,rankHidden} from './ui/state.js';
-import {createCommandPalette} from './ui/command-palette.js';
-import {createEventDetail} from './ui/event-detail.js';
-import {createThemeOptions} from './ui/theme-options.js';
-import {createShortcuts} from './ui/shortcuts.js';
-import {createRankDrawer} from './ui/rank.js';
-import {feature as topoFeature} from './vendor/topojson-client.mjs';
-import {ensureFuzzy,isReady,matchText} from './ui/fuzzy.js';
-import {createAnnualData} from './ui/annual-data.js';
-import {createTrips} from './ui/trips.js';
-import {createEventRows} from './ui/event-rows.js';
-import {createEventsView} from './ui/events.js';
-import {createTimeStats} from './ui/time-stats.js';
-import {createFocusChart} from './ui/focus-chart.js';
-import {countryNames,countryNamesByEnglish,canonCountry,aliases} from './lib/country-names.js';
-import {createOverviewChart} from './ui/overview-chart.js';
-import {createDayHeatmap} from './ui/day-heatmap.js';
-import {createMapIcons} from './ui/map-icons.js';
-import {createLayerMenuFactory} from './ui/map-layer-menu.js';
-import {createMapPlace} from './ui/map-place.js';
-import {createMapGeometry} from './ui/map-geometry.js';
-import {createMapLabels} from './ui/map-labels.js';
-import {createMapShanghai} from './ui/map-shanghai.js';
-import {createMapOverview} from './ui/map-overview.js';
-import {createRegionLabels} from './ui/map-region-labels.js';
-import {createSections} from './ui/sections.js';
-import {runtime} from './ui/runtime.js';
-const sourceTimeIds = {calendar:'cal-version', places:'place-version', blacklist:'blacklist-version'};
-const mobileSource=document.documentElement?.dataset?.mobileSource;
-if(globalThis.matchMedia?.('(pointer: coarse)').matches||globalThis.navigator?.maxTouchPoints>0){
- document.querySelector('meta[name="viewport"]')?.setAttribute('content','width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no');
- const blockPagePinch=event=>{
-  if(event.touches&&event.touches.length<2)return;
-  if(event.type==='touchmove'&&event.target.closest?.('#map,#trip-map'))return;
-  if(event.cancelable)event.preventDefault();
+import {
+ annualLegend,
+ drawAnnualImage,
+ drawAnnualMap,
+ drawShanghaiMap,
+ mapAttribution,
+} from './lib/annual-review.js';
+import { basemaps, darkBasemap } from './lib/basemaps.js';
+import { barHeights, timelineCountLayout, frequencyBuckets, dateConditionGroups } from './lib/timeline.js';
+import {
+ palettes,
+ nightPalettes,
+ resolveTheme,
+ coordinateLabel,
+ highlightLabelColor,
+} from './lib/appearance.js';
+import {
+ criterion,
+ toggleCriterion,
+ createEventMatcher,
+ matchesCriterionText,
+ matchesCriterionDate,
+ searchableEventNote,
+ searchCriterion,
+ criterionDisplay,
+ eventParts,
+ eventCriteria,
+ rankSections,
+ toggleRankHidden,
+ setFuzzyMatcher,
+} from './lib/filters.js';
+import { placeTypes, placeIndex, regionFromAddress, splitLabels } from './lib/place-categories.js';
+import {
+ parseCalendarData,
+ calendarEventYears,
+ expand,
+ details,
+ escape as E,
+ validCoord,
+ setPlaceResolver,
+} from './lib/core.js';
+import { applyRules, normalizePlace, isPlaceExcluded } from './lib/organize.js';
+import { gcjToWgs, shortRegionName, geometryPolygons, containsPoint } from './lib/geo.js';
+import { eventListDays, isTrip, occurrenceCounts, occurrenceDays, tripDetails } from './lib/travel.js';
+import { compact as normalize, search as searchName } from './lib/place-name.js';
+import { activityIcon, classifyActivity } from './lib/activity.js';
+import { createRangePicker } from './ui/range-picker.js';
+import { createToast } from './ui/toast.js';
+import { emptyState } from './ui/empty.js';
+import { countUpAll, countUpLabel } from './ui/count-up.js';
+import { createReportPreview } from './ui/report-preview.js';
+import {
+ store,
+ STORAGE_KEYS,
+ reviewMapOptions,
+ placeLayerOptions,
+ shanghaiLayerOptions,
+ collapsedSections,
+ rankHidden,
+} from './ui/state.js';
+import { createCommandPalette } from './ui/command-palette.js';
+import { createEventDetail } from './ui/event-detail.js';
+import { createThemeOptions } from './ui/theme-options.js';
+import { createShortcuts } from './ui/shortcuts.js';
+import { createRankDrawer } from './ui/rank.js';
+import { feature as topoFeature } from './vendor/topojson-client.mjs';
+import { ensureFuzzy, isReady, matchText } from './ui/fuzzy.js';
+import { createAnnualData } from './ui/annual-data.js';
+import { createTrips } from './ui/trips.js';
+import { createEventRows } from './ui/event-rows.js';
+import { createEventsView } from './ui/events.js';
+import { createTimeStats } from './ui/time-stats.js';
+import { createFocusChart } from './ui/focus-chart.js';
+import { countryNames, countryNamesByEnglish, canonCountry, aliases } from './lib/country-names.js';
+import { createOverviewChart } from './ui/overview-chart.js';
+import { createDayHeatmap } from './ui/day-heatmap.js';
+import { createMapIcons } from './ui/map-icons.js';
+import { createLayerMenuFactory } from './ui/map-layer-menu.js';
+import { createMapPlace } from './ui/map-place.js';
+import { createMapGeometry } from './ui/map-geometry.js';
+import { createMapLabels } from './ui/map-labels.js';
+import { createMapShanghai } from './ui/map-shanghai.js';
+import { createMapOverview } from './ui/map-overview.js';
+import { createSources } from './ui/sources.js';
+import { createPlaceEditor } from './ui/place-editor.js';
+import { createBlacklist } from './ui/blacklist.js';
+import { createTimelineCore } from './ui/timeline-core.js';
+import { createRegionLabels } from './ui/map-region-labels.js';
+import { createSections } from './ui/sections.js';
+import { runtime } from './ui/runtime.js';
+const sourceTimeIds = { calendar: 'cal-version', places: 'place-version', blacklist: 'blacklist-version' };
+const mobileSource = document.documentElement?.dataset?.mobileSource;
+if (globalThis.matchMedia?.('(pointer: coarse)').matches || globalThis.navigator?.maxTouchPoints > 0) {
+ document
+  .querySelector('meta[name="viewport"]')
+  ?.setAttribute('content', 'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no');
+ const blockPagePinch = (event) => {
+  if (event.touches && event.touches.length < 2) return;
+  if (event.type === 'touchmove' && event.target.closest?.('#map,#trip-map')) return;
+  if (event.cancelable) event.preventDefault();
  };
- for(const type of ['touchmove','gesturestart','gesturechange']){
-  document.addEventListener(type,blockPagePinch,{passive:false});
+ for (const type of ['touchmove', 'gesturestart', 'gesturechange']) {
+  document.addEventListener(type, blockPagePinch, { passive: false });
  }
 }
-const mobileImport=mobileSource==='import';
-if(/iPhone|iPod/.test(globalThis.navigator?.userAgent||''))document.documentElement?.classList.add('iphone-system-font');
-const importTypes={
- calendar:{accept:'.ics,text/calendar',route:'calendar'},
- places:{accept:'.csv,text/csv',route:'places'},
- blacklist:{accept:'.json,application/json',route:'config'},
+const mobileImport = mobileSource === 'import';
+if (/iPhone|iPod/.test(globalThis.navigator?.userAgent || ''))
+ document.documentElement?.classList.add('iphone-system-font');
+const importTypes = {
+ calendar: { accept: '.ics,text/calendar', route: 'calendar' },
+ places: { accept: '.csv,text/csv', route: 'places' },
+ blacklist: { accept: '.json,application/json', route: 'config' },
 };
-try{
- const saved=JSON.parse(store.get(STORAGE_KEYS.reviewMapOptions));
- for(const key of Object.keys(reviewMapOptions)){
-  if(typeof saved?.[key]==='boolean')reviewMapOptions[key]=saved[key];
+try {
+ const saved = JSON.parse(store.get(STORAGE_KEYS.reviewMapOptions));
+ for (const key of Object.keys(reviewMapOptions)) {
+  if (typeof saved?.[key] === 'boolean') reviewMapOptions[key] = saved[key];
  }
-}catch{}
-try{
- const saved=JSON.parse(store.get(STORAGE_KEYS.shanghaiLayers));
- for(const key of Object.keys(shanghaiLayerOptions)){
-  if(typeof saved?.[key]==='boolean')shanghaiLayerOptions[key]=saved[key];
+} catch {}
+try {
+ const saved = JSON.parse(store.get(STORAGE_KEYS.shanghaiLayers));
+ for (const key of Object.keys(shanghaiLayerOptions)) {
+  if (typeof saved?.[key] === 'boolean') shanghaiLayerOptions[key] = saved[key];
  }
-}catch{}
-const managementPageSize=20;
-const $=id=>document.getElementById(id);runtime.currentTheme=resolveTheme(store.get(STORAGE_KEYS.theme));const nightQuery=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: dark)'):null;runtime.nightPref=(()=>{const saved=store.get(STORAGE_KEYS.nightPref);if(saved==='auto'||saved==='day'||saved==='night')return saved;const legacy=store.get(STORAGE_KEYS.night);return legacy==='1'?'night':legacy==='0'?'day':'auto';})();runtime.nightMode=runtime.nightPref==='auto'?(nightQuery?nightQuery.matches:false):runtime.nightPref==='night';const colors=()=> (runtime.nightMode?nightPalettes:palettes)[runtime.currentTheme];let searchOpen=false;try{const saved=JSON.parse(store.get(STORAGE_KEYS.rankHidden));for(const k of Object.keys(rankHidden))if(Array.isArray(saved?.[k]))rankHidden[k]=saved[k].filter(n=>typeof n==='string');}catch{}let source=[],filtered=[],tab='activities',limit=50;
-const toast=createToast({$});
-const countOptionIds=['merge-same-day','split-trip-days','recurring'];
-try{
- const saved=JSON.parse(store.get(STORAGE_KEYS.countOptions));
- for(const id of countOptionIds)if(typeof saved?.[id]==='boolean')$(id).checked=saved[id];
-}catch{}
+} catch {}
+const managementPageSize = 20;
+const $ = (id) => document.getElementById(id);
+runtime.currentTheme = resolveTheme(store.get(STORAGE_KEYS.theme));
+const nightQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+runtime.nightPref = (() => {
+ const saved = store.get(STORAGE_KEYS.nightPref);
+ if (saved === 'auto' || saved === 'day' || saved === 'night') return saved;
+ const legacy = store.get(STORAGE_KEYS.night);
+ return legacy === '1' ? 'night' : legacy === '0' ? 'day' : 'auto';
+})();
+runtime.nightMode =
+ runtime.nightPref === 'auto' ? (nightQuery ? nightQuery.matches : false) : runtime.nightPref === 'night';
+const colors = () => (runtime.nightMode ? nightPalettes : palettes)[runtime.currentTheme];
+let searchOpen = false;
+try {
+ const saved = JSON.parse(store.get(STORAGE_KEYS.rankHidden));
+ for (const k of Object.keys(rankHidden))
+  if (Array.isArray(saved?.[k])) rankHidden[k] = saved[k].filter((n) => typeof n === 'string');
+} catch {}
+let source = [],
+ filtered = [],
+ tab = 'activities',
+ limit = 50;
+const toast = createToast({ $ });
+const countOptionIds = ['merge-same-day', 'split-trip-days', 'recurring'];
+try {
+ const saved = JSON.parse(store.get(STORAGE_KEYS.countOptions));
+ for (const id of countOptionIds) if (typeof saved?.[id] === 'boolean') $(id).checked = saved[id];
+} catch {}
 let panelRefreshTimer;
-let cityBoundaryRequest,boundaryLayer=null,overviewLayers=[],regionLabels=[],timelineEvents=[];
+let cityBoundaryRequest,
+ boundaryLayer = null,
+ overviewLayers = [],
+ regionLabels = [],
+ timelineEvents = [];
 // Leaflet 1.7 can restore an animated zoom's old target after setView resets the map.
 // Leaflet 1.9 prepends a flag glyph to its attribution prefix; keep only the credit text.
-if(globalThis.L?.Control?.Attribution?.prototype?.options)globalThis.L.Control.Attribution.prototype.options.prefix='<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>';
-const map=L.map('map',{preferCanvas:true,zoomAnimation:false}).setView([32,108],4);
-let tiles=null;let csvVersion='',editingVersion='',placeLimit=managementPageSize,activePanel='data',settingsOpen=false;let placeToggles=null,reference={places:[]},rules={},configVersion='',blacklistBusy=false,blacklistEditing=-1,blacklistEditVersion='',baseCoords=new Map(),yearMin=2000,yearMax=2026,pickMode=false;
-const observesMapSize=typeof ResizeObserver==='function';
-if(observesMapSize)new ResizeObserver(([{contentRect}])=>{
- if(contentRect.width&&contentRect.height)map.invalidateSize({animate:false});
-}).observe($('map'));
-L.control.scale({imperial:false}).addTo(map);
-const regionLabelPane='atlas-labels';
-const shanghaiClusterPane='atlas-shanghai-clusters';
+if (globalThis.L?.Control?.Attribution?.prototype?.options)
+ globalThis.L.Control.Attribution.prototype.options.prefix =
+  '<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>';
+const map = L.map('map', { preferCanvas: true, zoomAnimation: false }).setView([32, 108], 4);
+let tiles = null;
+let csvVersion = '',
+ editingVersion = '',
+ placeLimit = managementPageSize,
+ activePanel = 'data',
+ settingsOpen = false;
+let placeToggles = null,
+ reference = { places: [] },
+ rules = {},
+ configVersion = '',
+ baseCoords = new Map(),
+ yearMin = 2000,
+ yearMax = 2026,
+ pickMode = false;
+const observesMapSize = typeof ResizeObserver === 'function';
+if (observesMapSize)
+ new ResizeObserver(([{ contentRect }]) => {
+  if (contentRect.width && contentRect.height) map.invalidateSize({ animate: false });
+ }).observe($('map'));
+L.control.scale({ imperial: false }).addTo(map);
+const regionLabelPane = 'atlas-labels';
+const shanghaiClusterPane = 'atlas-shanghai-clusters';
 map.createPane(regionLabelPane);
 map.createPane(shanghaiClusterPane);
-const basemapOptions=Object.entries(basemaps).map(([key,{label}])=>'<option value="'+key+'">'+E(label)+'</option>').join('');
-const placeBasemaps={...basemaps,mella:darkBasemap};
-$('provider').innerHTML=basemapOptions+'<option value="mella">'+E(darkBasemap.label)+'</option>';
-const savedProvider=store.get(STORAGE_KEYS.provider);
-let dayPlaceProvider=Object.hasOwn(placeBasemaps,savedProvider)?savedProvider:'qh360';
-let nightPlaceProvider='mella';
-$('provider').value=runtime.nightMode?nightPlaceProvider:dayPlaceProvider;
+const basemapOptions = Object.entries(basemaps)
+ .map(([key, { label }]) => '<option value="' + key + '">' + E(label) + '</option>')
+ .join('');
+const placeBasemaps = { ...basemaps, mella: darkBasemap };
+$('provider').innerHTML = basemapOptions + '<option value="mella">' + E(darkBasemap.label) + '</option>';
+const savedProvider = store.get(STORAGE_KEYS.provider);
+let dayPlaceProvider = Object.hasOwn(placeBasemaps, savedProvider) ? savedProvider : 'qh360';
+let nightPlaceProvider = 'mella';
+$('provider').value = runtime.nightMode ? nightPlaceProvider : dayPlaceProvider;
 // Deterministic country canonicalisation. Intl.DisplayNames differs by browser/OS
 // (e.g. CN => "中国" on Chrome but "中国大陆" on iOS), which broke country polygon
 // matching between desktop and mobile. Keep a stable mapping instead.
-let gaz=[];
-function setupGaz(){gaz=[];for(const f of runtime.world?.features||[]){const p=f.properties;const name=p.name||p.ADMIN||p.NAME;const coords=geometryPolygons(f.geometry).flat(2);let xs=coords.map(p=>p[0]),ys=coords.map(p=>p[1]);gaz.push({terms:[name,aliases[name]].filter(Boolean),country:zhCountry(p),lat:(Math.min(...ys)+Math.max(...ys))/2,lon:(Math.min(...xs)+Math.max(...xs))/2,precision:'country'});}for(const f of runtime.china?.features||[]){const p=f.properties;gaz.push({terms:[p.name,p.name.replace(/省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区/g,'')],country:'中国',province:p.name,city:['北京市','上海市','天津市','重庆市','香港特别行政区','澳门特别行政区'].includes(p.name)?p.name:'',lat:p.center?.[1],lon:p.center?.[0],precision:'province'});}for(const p of runtime.cities){gaz.push({terms:[p.name,p.name.replace(/市$/,'')],country:'中国',province:p.province,city:p.name,lat:p.center[1],lon:p.center[0],precision:'city'});}gaz=gaz.filter(p=>validCoord(p));}
-const savedDatum=store.get(STORAGE_KEYS.datum);
-const defaultPlaceDatum=['wgs84','gcj02','bd09'].includes(savedDatum)?savedDatum:'gcj02';
-function locate(name){const m=name.match(/(?:geo:)?(-?\d{1,2}\.\d{3,})\s*[,，;]\s*(-?\d{1,3}\.\d{3,})/i);if(m&&validCoord({lat:m[1],lon:m[2]}))return {...inferRegion(+m[1],+m[2]),lat:+m[1],lon:+m[2],precision:'exact'};const key=normalizePlace(name);const base=baseCoords.get(key);if(base){if(!validCoord(base)){const approx=lookup([base.city,base.province,base.country].filter(Boolean).join(' '))||lookup(name);return approx?{...approx,...Object.fromEntries(['country','province','city'].filter(k=>base[k]).map(k=>[k,base[k]]))}:null;}let p={lat:Number(base.lat),lon:Number(base.lon),precision:'exact'};[p.lat,p.lon]=toWgs(p.lat,p.lon,base.datum||defaultPlaceDatum);const inferred=base.country&&base.province&&base.city?{}:inferRegion(p.lat,p.lon);return {...inferred,...Object.fromEntries(['country','province','city'].filter(k=>base[k]).map(k=>[k,base[k]])),...p};}return lookup(name);}
-function lookup(name){const s=normalize(name);let hits=gaz.filter(p=>p.terms.some(t=>{if(!t||t.length<2)return false;const term=normalize(t);if(s===term)return true;const official=/省$|市$|区$|县$|自治区$|特别行政区$/.test(t);return official&&s.startsWith(term);}));hits.sort((a,b)=>({city:3,province:2,country:1}[b.precision]-{city:3,province:2,country:1}[a.precision]));if(!hits.length)return null;const best=hits[0],peers=hits.filter(x=>x.precision===best.precision);if(peers.length>1){const qualified=peers.filter(x=>x.province&&s.includes(normalize(x.province.replace(/省|市/g,''))));if(qualified.length!==1)return null;return qualified[0];}return best;}
-let cache=new Map();function pos(name){if(!cache.has(name))cache.set(name,locate(name));return cache.get(name);}
-
-const focusView=()=>runtime.timeMode==='focus';
-const dateInputValue=date=>date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
-function recentTimeRange(){
- const now=new Date(),from=new Date(now.getFullYear()-1,now.getMonth(),now.getDate()+1);
- return [dateInputValue(from),dateInputValue(now)];
-}
-function load(text,keepRange=false,startup=false){
- const {events:next,recordCount}=parseCalendarData(text);
- if(!next.some(event=>Number.isFinite(event.startDate?.toJSDate().getTime())))throw Error('没有有效事件');
- source=next;
- $('calendar-source-count').textContent=recordCount+' 条';
- $('timeline-range').disabled=false;
- if(!keepRange||!runtime.selectedRange.length){
-  runtime.selectedRange=recentTimeRange();
-  runtime.activeCriteria=[];
+let gaz = [];
+function setupGaz() {
+ gaz = [];
+ for (const f of runtime.world?.features || []) {
+  const p = f.properties;
+  const name = p.name || p.ADMIN || p.NAME;
+  const coords = geometryPolygons(f.geometry).flat(2);
+  let xs = coords.map((p) => p[0]),
+   ys = coords.map((p) => p[1]);
+  gaz.push({
+   terms: [name, aliases[name]].filter(Boolean),
+   country: zhCountry(p),
+   lat: (Math.min(...ys) + Math.max(...ys)) / 2,
+   lon: (Math.min(...xs) + Math.max(...xs)) / 2,
+   precision: 'country',
+  });
  }
- runtime.timelineKey='';
- runtime.timelineYearsDirty=true;
- refresh({deferPanels:startup});
- if(!keepRange&&!startup)fitPoints();
+ for (const f of runtime.china?.features || []) {
+  const p = f.properties;
+  gaz.push({
+   terms: [p.name, p.name.replace(/省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区/g, '')],
+   country: '中国',
+   province: p.name,
+   city: ['北京市', '上海市', '天津市', '重庆市', '香港特别行政区', '澳门特别行政区'].includes(p.name)
+    ? p.name
+    : '',
+   lat: p.center?.[1],
+   lon: p.center?.[0],
+   precision: 'province',
+  });
+ }
+ for (const p of runtime.cities) {
+  gaz.push({
+   terms: [p.name, p.name.replace(/市$/, '')],
+   country: '中国',
+   province: p.province,
+   city: p.name,
+   lat: p.center[1],
+   lon: p.center[0],
+   precision: 'city',
+  });
+ }
+ gaz = gaz.filter((p) => validCoord(p));
+}
+const savedDatum = store.get(STORAGE_KEYS.datum);
+const defaultPlaceDatum = ['wgs84', 'gcj02', 'bd09'].includes(savedDatum) ? savedDatum : 'gcj02';
+function locate(name) {
+ const m = name.match(/(?:geo:)?(-?\d{1,2}\.\d{3,})\s*[,，;]\s*(-?\d{1,3}\.\d{3,})/i);
+ if (m && validCoord({ lat: m[1], lon: m[2] }))
+  return { ...inferRegion(+m[1], +m[2]), lat: +m[1], lon: +m[2], precision: 'exact' };
+ const key = normalizePlace(name);
+ const base = baseCoords.get(key);
+ if (base) {
+  if (!validCoord(base)) {
+   const approx = lookup([base.city, base.province, base.country].filter(Boolean).join(' ')) || lookup(name);
+   return approx
+    ? {
+       ...approx,
+       ...Object.fromEntries(['country', 'province', 'city'].filter((k) => base[k]).map((k) => [k, base[k]])),
+      }
+    : null;
+  }
+  let p = { lat: Number(base.lat), lon: Number(base.lon), precision: 'exact' };
+  [p.lat, p.lon] = toWgs(p.lat, p.lon, base.datum || defaultPlaceDatum);
+  const inferred = base.country && base.province && base.city ? {} : inferRegion(p.lat, p.lon);
+  return {
+   ...inferred,
+   ...Object.fromEntries(['country', 'province', 'city'].filter((k) => base[k]).map((k) => [k, base[k]])),
+   ...p,
+  };
+ }
+ return lookup(name);
+}
+function lookup(name) {
+ const s = normalize(name);
+ let hits = gaz.filter((p) =>
+  p.terms.some((t) => {
+   if (!t || t.length < 2) return false;
+   const term = normalize(t);
+   if (s === term) return true;
+   const official = /省$|市$|区$|县$|自治区$|特别行政区$/.test(t);
+   return official && s.startsWith(term);
+  }),
+ );
+ hits.sort(
+  (a, b) =>
+   ({ city: 3, province: 2, country: 1 })[b.precision] - { city: 3, province: 2, country: 1 }[a.precision],
+ );
+ if (!hits.length) return null;
+ const best = hits[0],
+  peers = hits.filter((x) => x.precision === best.precision);
+ if (peers.length > 1) {
+  const qualified = peers.filter(
+   (x) => x.province && s.includes(normalize(x.province.replace(/省|市/g, ''))),
+  );
+  if (qualified.length !== 1) return null;
+  return qualified[0];
+ }
+ return best;
+}
+let cache = new Map();
+function pos(name) {
+ if (!cache.has(name)) cache.set(name, locate(name));
+ return cache.get(name);
+}
+
+const focusView = () => runtime.timeMode === 'focus';
+const dateInputValue = (date) =>
+ date.getFullYear() +
+ '-' +
+ String(date.getMonth() + 1).padStart(2, '0') +
+ '-' +
+ String(date.getDate()).padStart(2, '0');
+function recentTimeRange() {
+ const now = new Date(),
+  from = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate() + 1);
+ return [dateInputValue(from), dateInputValue(now)];
+}
+function load(text, keepRange = false, startup = false) {
+ const { events: next, recordCount } = parseCalendarData(text);
+ if (!next.some((event) => Number.isFinite(event.startDate?.toJSDate().getTime())))
+  throw Error('没有有效事件');
+ source = next;
+ $('calendar-source-count').textContent = recordCount + ' 条';
+ $('timeline-range').disabled = false;
+ if (!keepRange || !runtime.selectedRange.length) {
+  runtime.selectedRange = recentTimeRange();
+  runtime.activeCriteria = [];
+ }
+ runtime.timelineKey = '';
+ runtime.timelineYearsDirty = true;
+ refresh({ deferPanels: startup });
+ if (!keepRange && !startup) fitPoints();
 }
 let rangeCache;
-function rangeEvents(from,to){
- const recurring=$('recurring').checked, exclude=$('exclude').checked;
- const key=[+from,+to,recurring,exclude].join('|');
- if(rangeCache?.key!==key||rangeCache.source!==source||rangeCache.rules!==rules){
-  const result=expand(source,from,to,recurring);
-  rangeCache={key,source,rules,errors:result.errors,capped:result.capped,
-   events:applyRules(result.events,rules,exclude).events};
+function rangeEvents(from, to) {
+ const recurring = $('recurring').checked,
+  exclude = $('exclude').checked;
+ const key = [+from, +to, recurring, exclude].join('|');
+ if (rangeCache?.key !== key || rangeCache.source !== source || rangeCache.rules !== rules) {
+  const result = expand(source, from, to, recurring);
+  rangeCache = {
+   key,
+   source,
+   rules,
+   errors: result.errors,
+   capped: result.capped,
+   events: applyRules(result.events, rules, exclude).events,
+  };
  }
  return rangeCache;
 }
-function searchEventCriterion(value,events){
- const scope=$('searchscope').value||'all';
- const canonical=(scope==='all'||scope==='place')?baseCoords.get(normalizePlace(value))?.location||value:value;
- return searchCriterion(scope,canonical,events);
+function searchEventCriterion(value, events) {
+ const scope = $('searchscope').value || 'all';
+ const canonical =
+  scope === 'all' || scope === 'place' ? baseCoords.get(normalizePlace(value))?.location || value : value;
+ return searchCriterion(scope, canonical, events);
 }
-let previousFilterIds=new Set();
-function refresh({timeline=true,deferPanels=false}={}){
- if(!runtime.selectedRange.length)return;
+let previousFilterIds = new Set();
+function refresh({ timeline = true, deferPanels = false } = {}) {
+ if (!runtime.selectedRange.length) return;
  applySearchVisibility();
  clearTimeout(panelRefreshTimer);
- const [start,end]=runtime.selectedRange;
- const from=new Date(start+'T00:00:00'),to=new Date(end+'T23:59:59.999');
- const rangeLabel=start.replaceAll('-','/')+'-'+end.replaceAll('-','/');
- setSectionTitle('timeline-range-label',rangeLabel);
- const result=rangeEvents(from,to);
- const chosenDates=runtime.activeCriteria.filter(c=>c.kind==='time');
- for(const unit of new Set(chosenDates.map(c=>c.scope))){
-  const values=new Set(chosenDates.filter(c=>c.scope===unit).map(c=>Number(c.value)));
-  const available=frequencyBuckets(result.events,null,null,unit,from,to);
-  if(available.length&&available.every(({value})=>values.has(value))){
-   runtime.activeCriteria=runtime.activeCriteria.filter(c=>c.kind!=='time'||c.scope!==unit);
+ const [start, end] = runtime.selectedRange;
+ const from = new Date(start + 'T00:00:00'),
+  to = new Date(end + 'T23:59:59.999');
+ const rangeLabel = start.replaceAll('-', '/') + '-' + end.replaceAll('-', '/');
+ setSectionTitle('timeline-range-label', rangeLabel);
+ const result = rangeEvents(from, to);
+ const chosenDates = runtime.activeCriteria.filter((c) => c.kind === 'time');
+ for (const unit of new Set(chosenDates.map((c) => c.scope))) {
+  const values = new Set(chosenDates.filter((c) => c.scope === unit).map((c) => Number(c.value)));
+  const available = frequencyBuckets(result.events, null, null, unit, from, to);
+  if (available.length && available.every(({ value }) => values.has(value))) {
+   runtime.activeCriteria = runtime.activeCriteria.filter((c) => c.kind !== 'time' || c.scope !== unit);
   }
  }
- const draftRaw=$('search').value.trim();
- runtime.draftCriterion=draftRaw?searchEventCriterion(draftRaw,result.events):null;
- runtime.appliedCriteria=runtime.draftCriterion&&!runtime.activeCriteria.some(c=>c.id===runtime.draftCriterion.id)?[...runtime.activeCriteria,runtime.draftCriterion]:runtime.activeCriteria;
- const dates=runtime.appliedCriteria.filter(c=>c.kind==='time');
- const others=runtime.appliedCriteria.filter(c=>c.kind!=='time'&&c.kind!=='eventDay');
- const selectedDays=new Set(runtime.appliedCriteria.filter(c=>c.kind==='eventDay').map(c=>c.value));
- const dayFilter=selectedDays.size>0;
- $('timeline-range').setAttribute('aria-label','修改时间范围 '+rangeLabel);
- const matchesDate=dates.length?createEventMatcher(dates,placeType):null;
- const scoped=matchesDate?result.events.filter(event=>matchesDate(event)):result.events;
- const matches=others.length?createEventMatcher(others,placeType,rankValues):null;
- const matchedDays=new Map();
- const matchesDay=row=>!dayFilter||selectedDays.has(dateInputValue(row.day));
- runtime.eventRows=scoped.flatMap(event=>{
-  if(!isTrip(event)){
-   if(matches&&!matches(event))return [];
-   const rows=eventListDays(event,from,to).filter(matchesDay).map(row=>({...row,places:event.places}));
-   if(dayFilter&&rows.length)matchedDays.set(event,rows);
+ const draftRaw = $('search').value.trim();
+ runtime.draftCriterion = draftRaw ? searchEventCriterion(draftRaw, result.events) : null;
+ runtime.appliedCriteria =
+  runtime.draftCriterion && !runtime.activeCriteria.some((c) => c.id === runtime.draftCriterion.id)
+   ? [...runtime.activeCriteria, runtime.draftCriterion]
+   : runtime.activeCriteria;
+ const dates = runtime.appliedCriteria.filter((c) => c.kind === 'time');
+ const others = runtime.appliedCriteria.filter((c) => c.kind !== 'time' && c.kind !== 'eventDay');
+ const selectedDays = new Set(
+  runtime.appliedCriteria.filter((c) => c.kind === 'eventDay').map((c) => c.value),
+ );
+ const dayFilter = selectedDays.size > 0;
+ $('timeline-range').setAttribute('aria-label', '修改时间范围 ' + rangeLabel);
+ const matchesDate = dates.length ? createEventMatcher(dates, placeType) : null;
+ const scoped = matchesDate ? result.events.filter((event) => matchesDate(event)) : result.events;
+ const matches = others.length ? createEventMatcher(others, placeType, rankValues) : null;
+ const matchedDays = new Map();
+ const matchesDay = (row) => !dayFilter || selectedDays.has(dateInputValue(row.day));
+ runtime.eventRows = scoped.flatMap((event) => {
+  if (!isTrip(event)) {
+   if (matches && !matches(event)) return [];
+   const rows = eventListDays(event, from, to)
+    .filter(matchesDay)
+    .map((row) => ({ ...row, places: event.places }));
+   if (dayFilter && rows.length) matchedDays.set(event, rows);
    return rows;
   }
-  const itinerary=new Map(tripDetails(event).days.map(day=>[day.label,day.places]));
-  const rows=eventListDays(event,from,to).map(row=>({...row,places:itinerary.get(dateInputValue(row.day))||[]}));
-  if(!matches&&!dayFilter)return rows;
-  const matching=rows.filter(row=>matchesDay(row)&&(!matches||matches(event,row.places)));
-  if(matching.length&&(dayFilter||matching.length<rows.length||matches&&!matches(event,[])))matchedDays.set(event,matching);
+  const itinerary = new Map(tripDetails(event).days.map((day) => [day.label, day.places]));
+  const rows = eventListDays(event, from, to).map((row) => ({
+   ...row,
+   places: itinerary.get(dateInputValue(row.day)) || [],
+  }));
+  if (!matches && !dayFilter) return rows;
+  const matching = rows.filter((row) => matchesDay(row) && (!matches || matches(event, row.places)));
+  if (matching.length && (dayFilter || matching.length < rows.length || (matches && !matches(event, []))))
+   matchedDays.set(event, matching);
   return matching;
  });
- filtered=matches||dayFilter?[...new Set(runtime.eventRows.map(row=>row.event))]:scoped;
- runtime.countedRows=null;
- runtime.filteredView={events:result.events,scoped:dates.length?scoped:null,matched:others.length||dayFilter?filtered:null,from,to,matchedDays};
- runtime.eventRows.sort((a,b)=>b.day-a.day||Number(b.allDay)-Number(a.allDay)||b.start-a.start);
- limit=50;
- const statusMessage=result.errors||result.capped?'部分重复事件无法完整展开，请缩小时间范围。':'';
- if(statusMessage)toast.show(statusMessage,{tone:'error'});
- const currentIds=new Set(runtime.activeCriteria.map(c=>c.id));
- const addedIds=new Set([...currentIds].filter(id=>!previousFilterIds.has(id)));
- previousFilterIds=currentIds;
- const newDateChips=renderDateConditions(dates,addedIds);
+ filtered = matches || dayFilter ? [...new Set(runtime.eventRows.map((row) => row.event))] : scoped;
+ runtime.countedRows = null;
+ runtime.filteredView = {
+  events: result.events,
+  scoped: dates.length ? scoped : null,
+  matched: others.length || dayFilter ? filtered : null,
+  from,
+  to,
+  matchedDays,
+ };
+ runtime.eventRows.sort((a, b) => b.day - a.day || Number(b.allDay) - Number(a.allDay) || b.start - a.start);
+ limit = 50;
+ const statusMessage = result.errors || result.capped ? '部分重复事件无法完整展开，请缩小时间范围。' : '';
+ if (statusMessage) toast.show(statusMessage, { tone: 'error' });
+ const currentIds = new Set(runtime.activeCriteria.map((c) => c.id));
+ const addedIds = new Set([...currentIds].filter((id) => !previousFilterIds.has(id)));
+ previousFilterIds = currentIds;
+ const newDateChips = renderDateConditions(dates, addedIds);
  renderEvents(selectedDays);
- const newEventChips=renderFilterChips(addedIds);
- revealFilterChips([...newDateChips,...newEventChips]);
- const placeTotal=new Set(currentCountedRows().flatMap(row=>row.places)).size;
- setSectionTitle('map-title','地点 · '+placeTotal);
- countUpLabel($('map-title'),'地点 · ',placeTotal);
- if(deferPanels)panelRefreshTimer=setTimeout(()=>refreshVisiblePanels(timeline),110);
+ const newEventChips = renderFilterChips(addedIds);
+ revealFilterChips([...newDateChips, ...newEventChips]);
+ const placeTotal = new Set(currentCountedRows().flatMap((row) => row.places)).size;
+ setSectionTitle('map-title', '地点 · ' + placeTotal);
+ countUpLabel($('map-title'), '地点 · ', placeTotal);
+ if (deferPanels) panelRefreshTimer = setTimeout(() => refreshVisiblePanels(timeline), 110);
  else refreshVisiblePanels(timeline);
 }
-function renderTimePanel(timeline=true){
- if(collapsedSections.timeline||!runtime.filteredView)return;
- const {events,scoped,matched,from,to}=runtime.filteredView;
- renderTimeStats(events,scoped,matched,from,to);
- if(focusView())renderFocusChart();
- else if(timeline)renderOverviewChart();
+function renderTimePanel(timeline = true) {
+ if (collapsedSections.timeline || !runtime.filteredView) return;
+ const { events, scoped, matched, from, to } = runtime.filteredView;
+ renderTimeStats(events, scoped, matched, from, to);
+ if (focusView()) renderFocusChart();
+ else if (timeline) renderOverviewChart();
 }
-function refreshVisiblePanels(timeline){
+function refreshVisiblePanels(timeline) {
  renderTimePanel(timeline);
- if(rankDrawerOpen)renderRank();
+ if (rankDrawerOpen) renderRank();
  renderMapResults();
- if(settingsOpen&&activePanel==='data')renderPlaces();
+ if (settingsOpen && activePanel === 'data') renderPlaces();
 }
-function currentCountedRows(){
- if(!runtime.countedRows)runtime.countedRows=runtime.filteredView
-  ?[...occurrenceDays(filtered,runtime.filteredView.from,runtime.filteredView.to,$('split-trip-days').checked,true,runtime.filteredView.matchedDays)]:[];
+function currentCountedRows() {
+ if (!runtime.countedRows)
+  runtime.countedRows = runtime.filteredView
+   ? [
+      ...occurrenceDays(
+       filtered,
+       runtime.filteredView.from,
+       runtime.filteredView.to,
+       $('split-trip-days').checked,
+       true,
+       runtime.filteredView.matchedDays,
+      ),
+     ]
+   : [];
  return runtime.countedRows;
 }
-const rangePicker=createRangePicker({
+const rangePicker = createRangePicker({
  $,
- getSource:()=>source,
- getSelectedRange:()=>runtime.selectedRange,
+ getSource: () => source,
+ getSelectedRange: () => runtime.selectedRange,
  calendarEventYears,
- applyRange:setTimeRange,
+ applyRange: setTimeRange,
  slideView,
 });
-const {fillRangeFields}=rangePicker;
+const { fillRangeFields } = rangePicker;
 
-function activityStats(events,rows,places=new Set(rows.flatMap(row=>row.places))){
+function activityStats(events, rows, places = new Set(rows.flatMap((row) => row.places))) {
  return [
-  ['事件',events.length],
-  ['天数',new Set(rows.map(row=>row.day)).size],
-  ['地点',places.size],
-  ['同伴',new Set(rows.flatMap(row=>row.event.partners)).size],
+  ['事件', events.length],
+  ['天数', new Set(rows.map((row) => row.day)).size],
+  ['地点', places.size],
+  ['同伴', new Set(rows.flatMap((row) => row.event.partners)).size],
  ];
 }
 let renderedDateCriteria;
-function renderDateConditions(criteria,addedIds){
- const signature=JSON.stringify(criteria.map(c=>c.id));
- if(signature===renderedDateCriteria)return [];
- renderedDateCriteria=signature;
- const chips=$('timeline-date-conditions');
- const groups=dateConditionGroups(criteria);
- chips.hidden=!groups.length;
- const indicator=$('timeline-range-indicator'),wasHidden=indicator.hidden;
- updateFilterHint('timeline-range-indicator',groups.map(group=>group.label));
- if(indicator.hidden!==wasHidden)scheduleSectionTools();
- chips.innerHTML=groups.map(({label},index)=>filterChip('data-remove-date="'+index+'"','移除日期条件：'+label,label)).join('');
- const added=[];
- for(const button of chips.querySelectorAll('[data-remove-date]')){
-  const index=Number(button.dataset.removeDate),{scope,values}=groups[index];
-  if(values.some(value=>addedIds.has(dateCriterion(scope,value).id)))added.push(button);
-  button.onclick=()=>{
-   runtime.activeCriteria=runtime.activeCriteria.filter(c=>c.kind!=='time'||c.scope!==scope||!values.includes(Number(c.value)));
+function renderDateConditions(criteria, addedIds) {
+ const signature = JSON.stringify(criteria.map((c) => c.id));
+ if (signature === renderedDateCriteria) return [];
+ renderedDateCriteria = signature;
+ const chips = $('timeline-date-conditions');
+ const groups = dateConditionGroups(criteria);
+ chips.hidden = !groups.length;
+ const indicator = $('timeline-range-indicator'),
+  wasHidden = indicator.hidden;
+ updateFilterHint(
+  'timeline-range-indicator',
+  groups.map((group) => group.label),
+ );
+ if (indicator.hidden !== wasHidden) scheduleSectionTools();
+ chips.innerHTML = groups
+  .map(({ label }, index) => filterChip('data-remove-date="' + index + '"', '移除日期条件：' + label, label))
+  .join('');
+ const added = [];
+ for (const button of chips.querySelectorAll('[data-remove-date]')) {
+  const index = Number(button.dataset.removeDate),
+   { scope, values } = groups[index];
+  if (values.some((value) => addedIds.has(dateCriterion(scope, value).id))) added.push(button);
+  button.onclick = () => {
+   runtime.activeCriteria = runtime.activeCriteria.filter(
+    (c) => c.kind !== 'time' || c.scope !== scope || !values.includes(Number(c.value)),
+   );
    refresh();
    fitPoints();
-   (chips.querySelector('[data-remove-date="'+index+'"]')||chips.querySelector('[data-remove-date]')||$('unselect')).focus?.({preventScroll:true});
+   (
+    chips.querySelector('[data-remove-date="' + index + '"]') ||
+    chips.querySelector('[data-remove-date]') ||
+    $('unselect')
+   ).focus?.({ preventScroll: true });
   };
  }
  return added;
 }
-const timeStats=$('timeline-stats');
-const timeStatsUi=createTimeStats({
- $,entityIcon:(...args)=>entityIcon(...args),occurrenceDays,activityStats,timelineHintAttributes,hideFloatingHint,
- getHintOwner:()=>hintOwner,getFilteredView:()=>runtime.filteredView,
+const timeStats = $('timeline-stats');
+const timeStatsUi = createTimeStats({
+ $,
+ entityIcon: (...args) => entityIcon(...args),
+ occurrenceDays,
+ activityStats,
+ timelineHintAttributes,
+ hideFloatingHint,
+ getHintOwner: () => hintOwner,
+ getFilteredView: () => runtime.filteredView,
 });
-const renderTimeStats=(events,scoped,matched,from,to)=>timeStatsUi.renderTimeStats(events,scoped,matched,from,to);
-const fitTimeStatValues=()=>timeStatsUi.fitTimeStatValues();
-const frequencyBars=$('day-frequency-bars');
-const focusChart=createFocusChart({
- $,getFilteredView:()=>runtime.filteredView,getActiveCriteria:()=>runtime.activeCriteria,setActiveCriteria:value=>{runtime.activeCriteria=value;},
- applyCriterion,refresh,timelineBar,timelineHintAttributes,hideFloatingHint,getHintOwner:()=>hintOwner,setupSlidingTabs,getSelectedRange:()=>runtime.selectedRange,
+const renderTimeStats = (events, scoped, matched, from, to) =>
+ timeStatsUi.renderTimeStats(events, scoped, matched, from, to);
+const fitTimeStatValues = () => timeStatsUi.fitTimeStatValues();
+const frequencyBars = $('day-frequency-bars');
+const focusChart = createFocusChart({
+ $,
+ getFilteredView: () => runtime.filteredView,
+ getActiveCriteria: () => runtime.activeCriteria,
+ setActiveCriteria: (value) => {
+  runtime.activeCriteria = value;
+ },
+ applyCriterion,
+ refresh,
+ timelineBar,
+ timelineHintAttributes,
+ hideFloatingHint,
+ getHintOwner: () => hintOwner,
+ setupSlidingTabs,
+ getSelectedRange: () => runtime.selectedRange,
 });
-const renderFocusChart=()=>focusChart.renderFocusChart();
-const fitFrequencyChart=()=>focusChart.fitFrequencyChart();
-const dateCriterion=focusChart.dateCriterion;
-const getFocusUnit=()=>focusChart.getFocusUnit();
-function toggleTimelineButton(button,active){
- button.classList.toggle('active',active);
- button.setAttribute('aria-pressed',String(active));
+const renderFocusChart = () => focusChart.renderFocusChart();
+const fitFrequencyChart = () => focusChart.fitFrequencyChart();
+const dateCriterion = focusChart.dateCriterion;
+const getFocusUnit = () => focusChart.getFocusUnit();
+function toggleTimelineButton(button, active) {
+ button.classList.toggle('active', active);
+ button.setAttribute('aria-pressed', String(active));
 }
-if(typeof ResizeObserver==='function'){
+if (typeof ResizeObserver === 'function') {
  new ResizeObserver(fitTimeStatValues).observe($('timeline-stats'));
  new ResizeObserver(fitFrequencyChart).observe($('day-frequency-bars'));
 }
-function placeType(name){return baseCoords.get(normalizePlace(name))?.type?.trim() || 'other';}
-const rankKinds={places:'place',partners:'person',groups:'group',activities:'activity',areas:'businessArea'};
-let activityCache=new WeakMap();
-function eventActivity(event){
- if(!activityCache.has(event))activityCache.set(event,classifyActivity(event,name=>baseCoords.get(normalizePlace(name))));
+function placeType(name) {
+ return baseCoords.get(normalizePlace(name))?.type?.trim() || 'other';
+}
+const rankKinds = {
+ places: 'place',
+ partners: 'person',
+ groups: 'group',
+ activities: 'activity',
+ areas: 'businessArea',
+};
+let activityCache = new WeakMap();
+function eventActivity(event) {
+ if (!activityCache.has(event))
+  activityCache.set(
+   event,
+   classifyActivity(event, (name) => baseCoords.get(normalizePlace(name))),
+  );
  return activityCache.get(event);
 }
-function businessArea(name){
- return (baseCoords.get(normalizePlace(name))?.business_area??'').normalize('NFKC').trim();
+function businessArea(name) {
+ return (baseCoords.get(normalizePlace(name))?.business_area ?? '').normalize('NFKC').trim();
 }
-function rankValues(event,kind,places=event.places){
- if(kind==='businessArea')return places.map(businessArea).filter(Boolean);
- const activity=eventActivity(event);
- return activity?[activity.label]:[];
+function rankValues(event, kind, places = event.places) {
+ if (kind === 'businessArea') return places.map(businessArea).filter(Boolean);
+ const activity = eventActivity(event);
+ return activity ? [activity.label] : [];
 }
-function counts(field){
- const countsByName=field==='activities'?occurrenceCounts(filtered,event=>rankValues(event,'activity'),false)
-  :field==='areas'?occurrenceCounts(
-   runtime.filteredView?occurrenceDays(filtered,runtime.filteredView.from,runtime.filteredView.to,true,false,runtime.filteredView.matchedDays):[],
-   ({places})=>places.map(businessArea).filter(Boolean),true)
-  :field==='groups'?occurrenceCounts(filtered,event=>[eventParts(event.title).group].filter(Boolean),false)
-  :occurrenceCounts(currentCountedRows(),({event,places})=>field==='places'?places:event.partners,$('merge-same-day').checked);
- return [...countsByName].sort((a,b)=>b[1]-a[1]);
+function counts(field) {
+ const countsByName =
+  field === 'activities'
+   ? occurrenceCounts(filtered, (event) => rankValues(event, 'activity'), false)
+   : field === 'areas'
+     ? occurrenceCounts(
+        runtime.filteredView
+         ? occurrenceDays(
+            filtered,
+            runtime.filteredView.from,
+            runtime.filteredView.to,
+            true,
+            false,
+            runtime.filteredView.matchedDays,
+           )
+         : [],
+        ({ places }) => places.map(businessArea).filter(Boolean),
+        true,
+       )
+     : field === 'groups'
+       ? occurrenceCounts(filtered, (event) => [eventParts(event.title).group].filter(Boolean), false)
+       : occurrenceCounts(
+          currentCountedRows(),
+          ({ event, places }) => (field === 'places' ? places : event.partners),
+          $('merge-same-day').checked,
+         );
+ return [...countsByName].sort((a, b) => b[1] - a[1]);
 }
-function applyCriterion(c){runtime.activeCriteria=toggleCriterion(runtime.activeCriteria,c);refresh();fitPoints();}
-function setEntityFilter(field,name){applyCriterion(criterion(rankKinds[field],name));}
-function setMapFilter(p){const level=mapLevel();const names=['place','shanghai'].includes(level)?[...p.names]:[...new Set(source.flatMap(e=>details(e).places))].filter(n=>{const a=pos(n);return a&&(level==='city'?[a.country,a.province,a.city].join('|')===p.regionKey:a[level]===p.name);});applyCriterion(names.length===1?criterion('place',names[0]):criterion('placeGroup',p.name,{values:names}));}
-const rankDrawer=createRankDrawer({
- $,E,entityIcon:(...args)=>entityIcon(...args),activityIcon,emptyState,countUpAll,store,criterion,counts,rankKinds,rankSections,toggleRankHidden,
- getTab:()=>tab,
- getRankHidden:()=>rankHidden,
- getActiveCriteria:()=>runtime.activeCriteria,
- isNarrow:()=>Boolean(narrowDrawers?.matches),
- setEntityFilter:(field,name)=>setEntityFilter(field,name),
- closeDrawer:()=>drawer(false),
+function applyCriterion(c) {
+ runtime.activeCriteria = toggleCriterion(runtime.activeCriteria, c);
+ refresh();
+ fitPoints();
+}
+function setEntityFilter(field, name) {
+ applyCriterion(criterion(rankKinds[field], name));
+}
+function setMapFilter(p) {
+ const level = mapLevel();
+ const names = ['place', 'shanghai'].includes(level)
+  ? [...p.names]
+  : [...new Set(source.flatMap((e) => details(e).places))].filter((n) => {
+     const a = pos(n);
+     return (
+      a &&
+      (level === 'city' ? [a.country, a.province, a.city].join('|') === p.regionKey : a[level] === p.name)
+     );
+    });
+ applyCriterion(
+  names.length === 1 ? criterion('place', names[0]) : criterion('placeGroup', p.name, { values: names }),
+ );
+}
+const rankDrawer = createRankDrawer({
+ $,
+ E,
+ entityIcon: (...args) => entityIcon(...args),
+ activityIcon,
+ emptyState,
+ countUpAll,
+ store,
+ criterion,
+ counts,
+ rankKinds,
+ rankSections,
+ toggleRankHidden,
+ getTab: () => tab,
+ getRankHidden: () => rankHidden,
+ getActiveCriteria: () => runtime.activeCriteria,
+ isNarrow: () => Boolean(narrowDrawers?.matches),
+ setEntityFilter: (field, name) => setEntityFilter(field, name),
+ closeDrawer: () => drawer(false),
 });
-const renderRank=()=>rankDrawer.render();
-$('rank-by-area').onchange=$('rank-by-group').onchange=renderRank;
-const expandedEventPlaces=new Set();
-const eventKey=event=>(event.uid||event.title)+'|'+event.start.toISOString();
-const eventColumns={places:true,people:true};
-const filterHighlights=(kind,value)=>runtime.appliedCriteria.some(c=>matchesCriterionText(c,kind,value));
-const entityIcon=(kind,extraClass='')=>'<svg class="entity-icon '+extraClass+'" width="16" height="16" aria-hidden="true"><use href="#icon-'+kind+'"/></svg>';
-const eventRowsUi=createEventRows({
- E,entityIcon,eventParts,criterion,matchesCriterionDate,
+const renderRank = () => rankDrawer.render();
+$('rank-by-area').onchange = $('rank-by-group').onchange = renderRank;
+const expandedEventPlaces = new Set();
+const eventKey = (event) => (event.uid || event.title) + '|' + event.start.toISOString();
+const eventColumns = { places: true, people: true };
+const filterHighlights = (kind, value) =>
+ runtime.appliedCriteria.some((c) => matchesCriterionText(c, kind, value));
+const entityIcon = (kind, extraClass = '') =>
+ '<svg class="entity-icon ' +
+ extraClass +
+ '" width="16" height="16" aria-hidden="true"><use href="#icon-' +
+ kind +
+ '"/></svg>';
+const eventRowsUi = createEventRows({
+ E,
+ entityIcon,
+ eventParts,
+ criterion,
+ matchesCriterionDate,
  filterHighlights,
- getAppliedCriteria:()=>runtime.appliedCriteria,
+ getAppliedCriteria: () => runtime.appliedCriteria,
 });
-const eventTitleText=eventRowsUi.eventTitleText;
-const filterChip=eventRowsUi.filterChip;
-const highlightNote=eventRowsUi.highlightNote;
-const eventEntities=eventRowsUi.eventEntities;
-let eventLayoutFrame=0;
-function scheduleEventLayout(){
- if(eventLayoutFrame||typeof requestAnimationFrame!=='function')return;
- eventLayoutFrame=requestAnimationFrame(()=>{
-  eventLayoutFrame=0;
-  for(const group of $('events').querySelectorAll('.eventplaces:not([hidden])')){
-   const list=group.querySelector('.event-entity-list'),button=group.querySelector('.event-places-more');
-   if(!list||!button)continue;
-   let expanded=group.classList.contains('is-expanded');
-   const links=[...list.querySelectorAll('[data-filter-place]')];
-   const lineHeight=parseFloat(getComputedStyle(list).lineHeight);
-   const twoLines=(Number.isFinite(lineHeight)?lineHeight:24)*2;
-   const bottom=list.getBoundingClientRect().top+twoLines;
-   let hiddenCount=expanded?Number(button.dataset.placeExtra||0):links.filter(link=>link.getBoundingClientRect().bottom>bottom+1).length;
-   if(!expanded){
-    button.dataset.placeExtra=String(hiddenCount);
+const eventTitleText = eventRowsUi.eventTitleText;
+const filterChip = eventRowsUi.filterChip;
+const highlightNote = eventRowsUi.highlightNote;
+const eventEntities = eventRowsUi.eventEntities;
+let eventLayoutFrame = 0;
+function scheduleEventLayout() {
+ if (eventLayoutFrame || typeof requestAnimationFrame !== 'function') return;
+ eventLayoutFrame = requestAnimationFrame(() => {
+  eventLayoutFrame = 0;
+  for (const group of $('events').querySelectorAll('.eventplaces:not([hidden])')) {
+   const list = group.querySelector('.event-entity-list'),
+    button = group.querySelector('.event-places-more');
+   if (!list || !button) continue;
+   let expanded = group.classList.contains('is-expanded');
+   const links = [...list.querySelectorAll('[data-filter-place]')];
+   const lineHeight = parseFloat(getComputedStyle(list).lineHeight);
+   const twoLines = (Number.isFinite(lineHeight) ? lineHeight : 24) * 2;
+   const bottom = list.getBoundingClientRect().top + twoLines;
+   let hiddenCount = expanded
+    ? Number(button.dataset.placeExtra || 0)
+    : links.filter((link) => link.getBoundingClientRect().bottom > bottom + 1).length;
+   if (!expanded) {
+    button.dataset.placeExtra = String(hiddenCount);
     // 命中的地点若被两行折叠遮住，自动展开
-    if(hiddenCount&&links.some(link=>link.hasAttribute('data-place-match')&&link.getBoundingClientRect().bottom>bottom+1)){
+    if (
+     hiddenCount &&
+     links.some(
+      (link) => link.hasAttribute('data-place-match') && link.getBoundingClientRect().bottom > bottom + 1,
+     )
+    ) {
      group.classList.add('is-expanded');
-     expanded=true;
+     expanded = true;
     }
    }
-   for(const link of links)link.inert=!expanded&&link.getBoundingClientRect().bottom>bottom+1;
-   if(expanded){
-    button.hidden=false;
-    button.innerHTML=entityIcon('chevron');
-   }else if(hiddenCount===0){
-    button.hidden=true;
-   }else{
-    button.hidden=false;
-    button.textContent='+'+hiddenCount;
+   for (const link of links) link.inert = !expanded && link.getBoundingClientRect().bottom > bottom + 1;
+   if (expanded) {
+    button.hidden = false;
+    button.innerHTML = entityIcon('chevron');
+   } else if (hiddenCount === 0) {
+    button.hidden = true;
+   } else {
+    button.hidden = false;
+    button.textContent = '+' + hiddenCount;
    }
-   button.setAttribute('aria-expanded',String(expanded));
-   button.setAttribute('aria-label',expanded?'收起地点':'展开其余 '+hiddenCount+' 个地点');
-   button.title=expanded?'收起地点':'展开其余 '+hiddenCount+' 个地点';
+   button.setAttribute('aria-expanded', String(expanded));
+   button.setAttribute('aria-label', expanded ? '收起地点' : '展开其余 ' + hiddenCount + ' 个地点');
+   button.title = expanded ? '收起地点' : '展开其余 ' + hiddenCount + ' 个地点';
   }
  });
 }
-if(typeof ResizeObserver==='function')new ResizeObserver(scheduleEventLayout).observe($('events'));
-function updateToolbarHeight(){
- const toolbar=document.querySelector('.app-toolbar');
- if(toolbar)document.body.style.setProperty('--toolbar-height',toolbar.getBoundingClientRect().height+'px');
+if (typeof ResizeObserver === 'function') new ResizeObserver(scheduleEventLayout).observe($('events'));
+function updateToolbarHeight() {
+ const toolbar = document.querySelector('.app-toolbar');
+ if (toolbar)
+  document.body.style.setProperty('--toolbar-height', toolbar.getBoundingClientRect().height + 'px');
 }
-const toolbar=document.querySelector('.app-toolbar');
-if(toolbar&&typeof ResizeObserver==='function')new ResizeObserver(updateToolbarHeight).observe(toolbar);
+const toolbar = document.querySelector('.app-toolbar');
+if (toolbar && typeof ResizeObserver === 'function') new ResizeObserver(updateToolbarHeight).observe(toolbar);
 updateToolbarHeight();
-let eventJumpFrame=0;
-function scheduleEventJump(){
- if(eventJumpFrame||typeof requestAnimationFrame!=='function')return;
- eventJumpFrame=requestAnimationFrame(()=>{
-  eventJumpFrame=0;
-  const button=$('events-back-top');
-  if(button)button.hidden=window.scrollY<160;
+let eventJumpFrame = 0;
+function scheduleEventJump() {
+ if (eventJumpFrame || typeof requestAnimationFrame !== 'function') return;
+ eventJumpFrame = requestAnimationFrame(() => {
+  eventJumpFrame = 0;
+  const button = $('events-back-top');
+  if (button) button.hidden = window.scrollY < 160;
  });
 }
-globalThis.addEventListener?.('scroll',scheduleEventJump,{passive:true});
-globalThis.addEventListener?.('resize',scheduleEventJump);
-$('events-back-top').onclick=()=>{
- window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+globalThis.addEventListener?.('scroll', scheduleEventJump, { passive: true });
+globalThis.addEventListener?.('resize', scheduleEventJump);
+$('events-back-top').onclick = () => {
+ window.scrollTo({
+  top: 0,
+  behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+ });
  scheduleEventJump();
 };
-function eventClock(date){
- return String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0');
+function eventClock(date) {
+ return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
 }
-function displayEventNote(note){
- return searchableEventNote(note).replace(/【\s*(?:\d{4}(?:年|[/.\-]))?\d{1,2}(?:月|[/.\-])\d{1,2}日?(?:\s*[（(]?(?:周|星期)[一二三四五六日天][）)]?)?\s*】/g,'')
-  .replace(/^[ \t]+$/gm,'').replace(/\n{3,}/g,'\n\n').trim();
+function displayEventNote(note) {
+ return searchableEventNote(note)
+  .replace(
+   /【\s*(?:\d{4}(?:年|[/.\-]))?\d{1,2}(?:月|[/.\-])\d{1,2}日?(?:\s*[（(]?(?:周|星期)[一二三四五六日天][）)]?)?\s*】/g,
+   '',
+  )
+  .replace(/^[ \t]+$/gm, '')
+  .replace(/\n{3,}/g, '\n\n')
+  .trim();
 }
-const eventDetail=createEventDetail({$,E,eventActivity,displayEventNote,dateInputValue,eventClock,isTrip,openTrips:(...args)=>trips.openTrips(...args),eventCriteria,getCriteria:()=>runtime.activeCriteria,setCriteria:value=>{runtime.activeCriteria=value;},refresh,fitPoints,rankValues});
-const showEventDetails=(event,trigger)=>eventDetail.show(event,trigger);
-
-const eventRowKey=row=>eventKey(row.event)+'|'+row.day.toISOString();
-const dateField=eventRowsUi.dateField;
-const eventDayHeading=eventRowsUi.eventDayHeading;
-const eventsView=createEventsView({
- $,E,entityIcon,emptyState,eventTitleText,filterChip,highlightNote,eventEntities,dateField,eventDayHeading,eventRowKey,eventClock,dateInputValue,
- eventActivity,activityIcon,criterion,matchesCriterionText,placeType,businessArea,searchName,displayEventNote,filterHighlights,
- updateFilterHint,criterionDisplay,scheduleEventLayout,scheduleEventJump,applyCriterion,setEntityFilter,refresh,fitPoints,showEventDetails,
- getEventRows:()=>runtime.eventRows,getFiltered:()=>filtered,getAppliedCriteria:()=>runtime.appliedCriteria,setActiveCriteria:value=>{runtime.activeCriteria=value;},getActiveCriteria:()=>runtime.activeCriteria,
- getEventColumns:()=>eventColumns,getLimit:()=>limit,getDraftCriterion:()=>runtime.draftCriterion,getExpandedEventPlaces:()=>expandedEventPlaces,
+const eventDetail = createEventDetail({
+ $,
+ E,
+ eventActivity,
+ displayEventNote,
+ dateInputValue,
+ eventClock,
+ isTrip,
+ openTrips: (...args) => trips.openTrips(...args),
+ eventCriteria,
+ getCriteria: () => runtime.activeCriteria,
+ setCriteria: (value) => {
+  runtime.activeCriteria = value;
+ },
+ refresh,
+ fitPoints,
+ rankValues,
 });
-const renderEvents=(selectedDays)=>eventsView.renderEvents(selectedDays);
-const renderFilterChips=(addedIds)=>eventsView.renderFilterChips(addedIds);
+const showEventDetails = (event, trigger) => eventDetail.show(event, trigger);
 
-let regionAuto={};
-function fillAddressRegions(){const f=$('editform'),address=f.elements.address.value;if(!address.trim())return;let fallback={};if(runtime.world&&runtime.china&&validCoord({lat:f.elements.lat.value,lon:f.elements.lon.value})){const [lat,lon]=toWgs(+f.elements.lat.value,+f.elements.lon.value,f.elements.datum.value);fallback=inferRegion(lat,lon);}const inferred=regionFromAddress(address,runtime.cities,runtime.china?.features.map(f=>f.properties.name)||[],fallback);for(const k of ['country','province','city']){const value=inferred[k]||'';if(!f.elements[k].value||f.elements[k].value===regionAuto[k])f.elements[k].value=value;regionAuto[k]=value;}}
-const isClosed=v=>String(v||'').toLowerCase()==='no';
-function edit(name=''){editingVersion=csvVersion;regionAuto={};$('editerror').textContent='';const original=baseCoords.get(normalizePlace(name));const p=original||{};const form=$('editform');for(const k of ['address','country','province','city','lat','lon','type','labels','business_area'])form.elements[k].value=p[k]||(k==='type'?'other':'');form.elements.location.value=original?.location||name;form.elements.location.readOnly=Boolean(name);form.elements.valid.value=isClosed(p.valid)?'no':'';form.dataset.origValid=p.valid||'';form.elements.datum.value=p.datum||(original&&validCoord(p)&&isMainland(+p.lat,+p.lon)?defaultPlaceDatum:'wgs84');fillAddressRegions();$('editor').showModal();}
-async function readCSV(){const response=await fetch('api/places',{cache:'no-store'});await requireSourceResponse(response);const data=await response.json();csvVersion=data.version;reference.places=data.places;setupReference();return data;}
-async function writeCSV(updates,version=csvVersion){const r=await fetch('api/places',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Write':'1'},body:JSON.stringify({version,updates})});const data=await r.json();if(!r.ok)throw Error(data.error||'CSV 保存失败');csvVersion=data.version;reference.places=data.places;setupReference();refresh();reportSource('places');updateDataTimes(['places']);toast.show('地点已保存');}
-for(const key of ['address','lat','lon','datum'])$('editform').elements[key].addEventListener('change',fillAddressRegions);$('editform').elements.address.addEventListener('input',fillAddressRegions);for(const key of ['country','province','city'])$('editform').elements[key].addEventListener('input',()=>{regionAuto[key]=null;});
-$('editform').onsubmit=async e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target));if(p.valid!=='no'){const ov=e.target.dataset.origValid||'';p.valid=(ov&&ov!=='no')?ov:'';}$('saveplace').disabled=true;$('editerror').textContent='';try{await writeCSV([p],editingVersion);$('editor').close();}catch(err){$('editerror').textContent=err.message;}finally{$('saveplace').disabled=false;}};
-$('cancel').onclick=()=>$('editor').close();
-function buildPoints(){
- const level=mapLevel(),byKey=new Map();
- const totals=occurrenceCounts(currentCountedRows(),({places})=>{
-  const keys=[];
-  for(const name of places){
-   const p=pos(name);
-   if(!p)continue;
-   const label=level==='place'?name:p[level];
-   if(!label)continue;
-   const key=level==='city'?[p.country,p.province,p.city].join('|'):label;
-   if(!byKey.has(key)){
-    const center=level==='place'?p:gaz.find(x=>x[level]===label&&x.precision===level&&(level!=='city'||x.province===p.province))||p;
-    byKey.set(key,{...center,name:label,regionKey:key,names:new Set()});
+const eventRowKey = (row) => eventKey(row.event) + '|' + row.day.toISOString();
+const dateField = eventRowsUi.dateField;
+const eventDayHeading = eventRowsUi.eventDayHeading;
+const eventsView = createEventsView({
+ $,
+ E,
+ entityIcon,
+ emptyState,
+ eventTitleText,
+ filterChip,
+ highlightNote,
+ eventEntities,
+ dateField,
+ eventDayHeading,
+ eventRowKey,
+ eventClock,
+ dateInputValue,
+ eventActivity,
+ activityIcon,
+ criterion,
+ matchesCriterionText,
+ placeType,
+ businessArea,
+ searchName,
+ displayEventNote,
+ filterHighlights,
+ updateFilterHint,
+ criterionDisplay,
+ scheduleEventLayout,
+ scheduleEventJump,
+ applyCriterion,
+ setEntityFilter,
+ refresh,
+ fitPoints,
+ showEventDetails,
+ getEventRows: () => runtime.eventRows,
+ getFiltered: () => filtered,
+ getAppliedCriteria: () => runtime.appliedCriteria,
+ setActiveCriteria: (value) => {
+  runtime.activeCriteria = value;
+ },
+ getActiveCriteria: () => runtime.activeCriteria,
+ getEventColumns: () => eventColumns,
+ getLimit: () => limit,
+ getDraftCriterion: () => runtime.draftCriterion,
+ getExpandedEventPlaces: () => expandedEventPlaces,
+});
+const renderEvents = (selectedDays) => eventsView.renderEvents(selectedDays);
+const renderFilterChips = (addedIds) => eventsView.renderFilterChips(addedIds);
+
+let regionAuto = {};
+const isClosed = (v) => String(v || '').toLowerCase() === 'no';
+const placeEditor = createPlaceEditor({
+ $,
+ normalizePlace,
+ getBaseCoords: () => baseCoords,
+ validCoord,
+ isMainland,
+ defaultPlaceDatum,
+ getRegionAuto: () => regionAuto,
+ setRegionAuto: (value) => {
+  regionAuto = value;
+ },
+ getCsvVersion: () => csvVersion,
+ setEditingVersion: (value) => {
+  editingVersion = value;
+ },
+ inferRegion,
+ regionFromAddress,
+ toWgs,
+});
+const fillAddressRegions = placeEditor.fillAddressRegions;
+const edit = (...args) => placeEditor.edit(...args);
+const sources = createSources({
+ getCsvVersion: () => csvVersion,
+ setCsvVersion: (value) => {
+  csvVersion = value;
+ },
+ reference,
+ setupReference,
+ requireSourceResponse,
+ refresh,
+ reportSource,
+ updateDataTimes,
+ toast,
+});
+const readCSV = () => sources.readCSV();
+const writeCSV = (updates, version) => sources.writeCSV(updates, version);
+for (const key of ['address', 'lat', 'lon', 'datum'])
+ $('editform').elements[key].addEventListener('change', fillAddressRegions);
+$('editform').elements.address.addEventListener('input', fillAddressRegions);
+for (const key of ['country', 'province', 'city'])
+ $('editform').elements[key].addEventListener('input', () => {
+  regionAuto[key] = null;
+ });
+$('editform').onsubmit = async (e) => {
+ e.preventDefault();
+ const p = Object.fromEntries(new FormData(e.target));
+ if (p.valid !== 'no') {
+  const ov = e.target.dataset.origValid || '';
+  p.valid = ov && ov !== 'no' ? ov : '';
+ }
+ $('saveplace').disabled = true;
+ $('editerror').textContent = '';
+ try {
+  await writeCSV([p], editingVersion);
+  $('editor').close();
+ } catch (err) {
+  $('editerror').textContent = err.message;
+ } finally {
+  $('saveplace').disabled = false;
+ }
+};
+$('cancel').onclick = () => $('editor').close();
+function buildPoints() {
+ const level = mapLevel(),
+  byKey = new Map();
+ const totals = occurrenceCounts(
+  currentCountedRows(),
+  ({ places }) => {
+   const keys = [];
+   for (const name of places) {
+    const p = pos(name);
+    if (!p) continue;
+    const label = level === 'place' ? name : p[level];
+    if (!label) continue;
+    const key = level === 'city' ? [p.country, p.province, p.city].join('|') : label;
+    if (!byKey.has(key)) {
+     const center =
+      level === 'place'
+       ? p
+       : gaz.find(
+          (x) =>
+           x[level] === label && x.precision === level && (level !== 'city' || x.province === p.province),
+         ) || p;
+     byKey.set(key, { ...center, name: label, regionKey: key, names: new Set() });
+    }
+    byKey.get(key).names.add(name);
+    keys.push(key);
    }
-   byKey.get(key).names.add(name);
-   keys.push(key);
-  }
-  return keys;
- },$('merge-same-day').checked);
- runtime.points=[...byKey.values()].map(p=>({...p,count:totals.get(p.regionKey)}));
+   return keys;
+  },
+  $('merge-same-day').checked,
+ );
+ runtime.points = [...byKey.values()].map((p) => ({ ...p, count: totals.get(p.regionKey) }));
 }
-function renderMapResults(fit=false){
- if($('map-body').hidden)return;
+function renderMapResults(fit = false) {
+ if ($('map-body').hidden) return;
  buildPoints();
  draw();
- if(fit)fitPoints();
+ if (fit) fitPoints();
 }
-function fitPoints(){
- if($('map-body').hidden)return;
- if(mapLevel()==='shanghai')return;
- if(mapLevel()!=='place'){fitOverview();return;}
- const good=runtime.points.filter(p=>validCoord(p));
- if(!good.length)return;
- const coarse=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
- map.fitBounds(good.map(p=>displayPoint(p.lat,p.lon)),{padding:[35,35],maxZoom:15,...(coarse?{animate:false}:{})});
+function fitPoints() {
+ if ($('map-body').hidden) return;
+ if (mapLevel() === 'shanghai') return;
+ if (mapLevel() !== 'place') {
+  fitOverview();
+  return;
+ }
+ const good = runtime.points.filter((p) => validCoord(p));
+ if (!good.length) return;
+ const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+ map.fitBounds(
+  good.map((p) => displayPoint(p.lat, p.lon)),
+  { padding: [35, 35], maxZoom: 15, ...(coarse ? { animate: false } : {}) },
+ );
 }
-const isDomesticLevel=level=>level==='city'||level==='province';
-function mapLevel(){const level=$('level').value;return level==='domestic'?runtime.domesticLevel:level;}
-let touchedAt=-Infinity,touchPreview=null,ignoreTouchClickUntil=0;
-function recordMapTouch(event){
- touchedAt=event.type==='touchstart'||event.pointerType==='touch'?Date.now():-Infinity;
- ignoreTouchClickUntil=0;
+const isDomesticLevel = (level) => level === 'city' || level === 'province';
+function mapLevel() {
+ const level = $('level').value;
+ return level === 'domestic' ? runtime.domesticLevel : level;
 }
-$('map').addEventListener('pointerdown',recordMapTouch,true);
-$('map').addEventListener('touchstart',recordMapTouch,{capture:true,passive:true});
-function isMapTouch(event){
- if(!event)return false;
- if(event.pointerType)return event.pointerType==='touch';
- if(typeof event.sourceCapabilities?.firesTouchEvents==='boolean')return event.sourceCapabilities.firesTouchEvents;
- return (event.detail!==0||event.type==='contextmenu')&&Date.now()-touchedAt<2000;
+let touchedAt = -Infinity,
+ touchPreview = null,
+ ignoreTouchClickUntil = 0;
+function recordMapTouch(event) {
+ touchedAt = event.type === 'touchstart' || event.pointerType === 'touch' ? Date.now() : -Infinity;
+ ignoreTouchClickUntil = 0;
 }
-function stopVisitEvent(original){
- if(!original)return;
- original._stopped=true;
+$('map').addEventListener('pointerdown', recordMapTouch, true);
+$('map').addEventListener('touchstart', recordMapTouch, { capture: true, passive: true });
+function isMapTouch(event) {
+ if (!event) return false;
+ if (event.pointerType) return event.pointerType === 'touch';
+ if (typeof event.sourceCapabilities?.firesTouchEvents === 'boolean')
+  return event.sourceCapabilities.firesTouchEvents;
+ return (event.detail !== 0 || event.type === 'contextmenu') && Date.now() - touchedAt < 2000;
+}
+function stopVisitEvent(original) {
+ if (!original) return;
+ original._stopped = true;
  original.stopPropagation?.();
 }
-function positionHint(hint,anchor,{sides=['top','bottom','right','left'],gap=8,container,sideTop=anchor.top,glide=false}={}){
- const frame=container?.getBoundingClientRect();
- const viewport=window.visualViewport;
- const left=Math.max(frame?.left??0,viewport?.offsetLeft??0)+6;
- const top=Math.max(frame?.top??0,viewport?.offsetTop??0)+6;
- const right=Math.min(frame?.right??Infinity,(viewport?.offsetLeft??0)+(viewport?.width??window.innerWidth))-6;
- const bottom=Math.min(frame?.bottom??Infinity,(viewport?.offsetTop??0)+(viewport?.height??window.innerHeight))-6;
- hint.style.maxHeight=Math.max(0,bottom-top)+'px';
- const {width,height}=hint.getBoundingClientRect();
- const center=(anchor.left+anchor.right-width)/2;
- const positions={top:[center,anchor.top-gap-height],bottom:[center,anchor.bottom+gap],right:[anchor.right+gap,sideTop],left:[anchor.left-gap-width,sideTop]};
- const side=sides.find(side=>{
-  const [x,y]=positions[side];
-  return side==='top'||side==='bottom'?y>=top&&y+height<=bottom:x>=left&&x+width<=right;
- });
- const [x,y]=positions[side??sides[0]];
- const dx=Math.max(left,Math.min(right-width,x))-(frame?.left??0);
- const dy=Math.max(top,Math.min(bottom-height,y))-(frame?.top??0);
- hint.style.left=(glide?0:dx)+'px';
- hint.style.top=(glide?0:dy)+'px';
- if(glide)hint.style.setProperty('--timeline-hint-position','translate('+dx+'px,'+dy+'px)');
-}
-const pointerAnchor=(x,y)=>({left:x,right:x,top:y,bottom:y});
-function showMapHint(hint,container,event,label){
- hint.textContent=label;
- hint.hidden=false;
- positionHint(hint,pointerAnchor(event.clientX,event.clientY),{container,gap:isMapTouch(event)?22:8});
-}
-const mapPointHint=$('map-point-hint');
-const markerNames=new WeakMap();
-function clearTouchPreview(){
- touchPreview=null;
- mapPointHint.hidden=true;
-}
-const recentPlaceRows=names=>runtime.eventRows.filter(row=>row.places.some(place=>names.has(place))).slice(0,8);
-function bindMapVisit(layer,text,action,visit){
- const container=$('map');
- const show=(event,message=text)=>{
-  const original=event.originalEvent;
-  if(original)showMapHint(mapPointHint,container,original,message);
+function positionHint(
+ hint,
+ anchor,
+ { sides = ['top', 'bottom', 'right', 'left'], gap = 8, container, sideTop = anchor.top, glide = false } = {},
+) {
+ const frame = container?.getBoundingClientRect();
+ const viewport = window.visualViewport;
+ const left = Math.max(frame?.left ?? 0, viewport?.offsetLeft ?? 0) + 6;
+ const top = Math.max(frame?.top ?? 0, viewport?.offsetTop ?? 0) + 6;
+ const right =
+  Math.min(frame?.right ?? Infinity, (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth)) -
+  6;
+ const bottom =
+  Math.min(frame?.bottom ?? Infinity, (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight)) -
+  6;
+ hint.style.maxHeight = Math.max(0, bottom - top) + 'px';
+ const { width, height } = hint.getBoundingClientRect();
+ const center = (anchor.left + anchor.right - width) / 2;
+ const positions = {
+  top: [center, anchor.top - gap - height],
+  bottom: [center, anchor.bottom + gap],
+  right: [anchor.right + gap, sideTop],
+  left: [anchor.left - gap - width, sideTop],
  };
- layer.on('mouseover mousemove',event=>{if(!touchPreview&&!isMapTouch(event.originalEvent))show(event);});
- layer.on('mouseout',()=>{if(!touchPreview)clearTouchPreview();});
- layer.on('click',event=>{
-  if(pickMode)return;
-  const original=event?.originalEvent;
-  if(isMapTouch(original)){
+ const side = sides.find((side) => {
+  const [x, y] = positions[side];
+  return side === 'top' || side === 'bottom'
+   ? y >= top && y + height <= bottom
+   : x >= left && x + width <= right;
+ });
+ const [x, y] = positions[side ?? sides[0]];
+ const dx = Math.max(left, Math.min(right - width, x)) - (frame?.left ?? 0);
+ const dy = Math.max(top, Math.min(bottom - height, y)) - (frame?.top ?? 0);
+ hint.style.left = (glide ? 0 : dx) + 'px';
+ hint.style.top = (glide ? 0 : dy) + 'px';
+ if (glide) hint.style.setProperty('--timeline-hint-position', 'translate(' + dx + 'px,' + dy + 'px)');
+}
+const pointerAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y });
+function showMapHint(hint, container, event, label) {
+ hint.textContent = label;
+ hint.hidden = false;
+ positionHint(hint, pointerAnchor(event.clientX, event.clientY), {
+  container,
+  gap: isMapTouch(event) ? 22 : 8,
+ });
+}
+const mapPointHint = $('map-point-hint');
+const markerNames = new WeakMap();
+function clearTouchPreview() {
+ touchPreview = null;
+ mapPointHint.hidden = true;
+}
+const recentPlaceRows = (names) =>
+ runtime.eventRows.filter((row) => row.places.some((place) => names.has(place))).slice(0, 8);
+function bindMapVisit(layer, text, action, visit) {
+ const container = $('map');
+ const show = (event, message = text) => {
+  const original = event.originalEvent;
+  if (original) showMapHint(mapPointHint, container, original, message);
+ };
+ layer.on('mouseover mousemove', (event) => {
+  if (!touchPreview && !isMapTouch(event.originalEvent)) show(event);
+ });
+ layer.on('mouseout', () => {
+  if (!touchPreview) clearTouchPreview();
+ });
+ layer.on('click', (event) => {
+  if (pickMode) return;
+  const original = event?.originalEvent;
+  if (isMapTouch(original)) {
    stopVisitEvent(original);
-   if(Date.now()<ignoreTouchClickUntil)return;
-   const held=Number.isFinite(touchedAt)&&Date.now()-touchedAt>=500;
-   if(touchPreview?.layer!==layer&&!held){
+   if (Date.now() < ignoreTouchClickUntil) return;
+   const held = Number.isFinite(touchedAt) && Date.now() - touchedAt >= 500;
+   if (touchPreview?.layer !== layer && !held) {
     clearTouchPreview();
-    touchPreview={layer};
-    const records=visit&&mobileNavigation?.matches&&recentPlaceRows(visit().names).length;
-    show(event,text+(records?'\n再点查看记录':'\n再点筛选'));
+    touchPreview = { layer };
+    const records = visit && mobileNavigation?.matches && recentPlaceRows(visit().names).length;
+    show(event, text + (records ? '\n再点查看记录' : '\n再点筛选'));
     return;
    }
-   if(visit&&mobileNavigation?.matches&&openPlaceSheet(visit(),action)){clearTouchPreview();return;}
+   if (visit && mobileNavigation?.matches && openPlaceSheet(visit(), action)) {
+    clearTouchPreview();
+    return;
+   }
   }
   clearTouchPreview();
   action();
  });
- layer.on('contextmenu',event=>{
-  const original=event.originalEvent;
-  if(pickMode||!isMapTouch(original))return;
+ layer.on('contextmenu', (event) => {
+  const original = event.originalEvent;
+  if (pickMode || !isMapTouch(original)) return;
   stopVisitEvent(original);
   original.preventDefault?.();
-  ignoreTouchClickUntil=Date.now()+750;
+  ignoreTouchClickUntil = Date.now() + 750;
   clearTouchPreview();
-  if(!visit||!mobileNavigation?.matches||!openPlaceSheet(visit(),action))action();
+  if (!visit || !mobileNavigation?.matches || !openPlaceSheet(visit(), action)) action();
  });
- layer.on('dblclick',event=>{
-  if(isMapTouch(event.originalEvent))stopVisitEvent(event.originalEvent);
+ layer.on('dblclick', (event) => {
+  if (isMapTouch(event.originalEvent)) stopVisitEvent(event.originalEvent);
  });
- return nextText=>{
-  text=nextText;
+ return (nextText) => {
+  text = nextText;
  };
 }
-map.on('dragstart zoomstart',clearTouchPreview);
-const placeSheet=$('place-sheet'),placeSheetHandle=$('place-sheet-handle');
-const placeSheetRecords=$('place-sheet-records');
-const sheetReducedMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-let sheetAnimation,sheetGesture,skipSheetClick=false;
-function settlePlaceSheet(expanded,{animate=true,from=placeSheet.getBoundingClientRect().top}={}){
+map.on('dragstart zoomstart', clearTouchPreview);
+const placeSheet = $('place-sheet'),
+ placeSheetHandle = $('place-sheet-handle');
+const placeSheetRecords = $('place-sheet-records');
+const sheetReducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+let sheetAnimation,
+ sheetGesture,
+ skipSheetClick = false;
+function settlePlaceSheet(expanded, { animate = true, from = placeSheet.getBoundingClientRect().top } = {}) {
  sheetAnimation?.cancel();
- placeSheet.style.transform='';
- placeSheetRecords.hidden=!expanded;
- placeSheetHandle.setAttribute('aria-expanded',String(expanded));
- placeSheetHandle.setAttribute('aria-label',expanded?'收起到访记录':'展开到访记录');
- placeSheet.scrollTop=0;
- if(!animate||sheetReducedMotion?.matches||!placeSheet.animate)return;
- const offset=from-placeSheet.getBoundingClientRect().top;
- if(Math.abs(offset)>1)sheetAnimation=placeSheet.animate([{transform:'translateY('+offset+'px)'},{transform:'none'}],
-  {duration:220,easing:'cubic-bezier(.2,.75,.25,1)'});
+ placeSheet.style.transform = '';
+ placeSheetRecords.hidden = !expanded;
+ placeSheetHandle.setAttribute('aria-expanded', String(expanded));
+ placeSheetHandle.setAttribute('aria-label', expanded ? '收起到访记录' : '展开到访记录');
+ placeSheet.scrollTop = 0;
+ if (!animate || sheetReducedMotion?.matches || !placeSheet.animate) return;
+ const offset = from - placeSheet.getBoundingClientRect().top;
+ if (Math.abs(offset) > 1)
+  sheetAnimation = placeSheet.animate(
+   [{ transform: 'translateY(' + offset + 'px)' }, { transform: 'none' }],
+   { duration: 220, easing: 'cubic-bezier(.2,.75,.25,1)' },
+  );
 }
-function openPlaceSheet({name,count,names},filter){
- if(placeSheet.open)return true;
- const recent=recentPlaceRows(names);
- if(!recent.length)return false;
- $('place-sheet-title').textContent=name;
- $('place-sheet-count').textContent='当前筛选下到访 '+count+' 次';
- $('place-sheet-filter').onclick=()=>{
+function openPlaceSheet({ name, count, names }, filter) {
+ if (placeSheet.open) return true;
+ const recent = recentPlaceRows(names);
+ if (!recent.length) return false;
+ $('place-sheet-title').textContent = name;
+ $('place-sheet-count').textContent = '当前筛选下到访 ' + count + ' 次';
+ $('place-sheet-filter').onclick = () => {
   placeSheet.close();
   filter();
  };
- $('place-sheet-events').innerHTML=recent.map(({day,event})=>'<li><time datetime="'+dateInputValue(day)+'">'+dateInputValue(day)+'</time><span>'+E(event.title)+'</span></li>').join('');
- settlePlaceSheet(false,{animate:false});
+ $('place-sheet-events').innerHTML = recent
+  .map(
+   ({ day, event }) =>
+    '<li><time datetime="' +
+    dateInputValue(day) +
+    '">' +
+    dateInputValue(day) +
+    '</time><span>' +
+    E(event.title) +
+    '</span></li>',
+  )
+  .join('');
+ settlePlaceSheet(false, { animate: false });
  placeSheet.showModal();
  return true;
 }
-$('place-sheet-close').onclick=()=>placeSheet.close();
-placeSheetHandle.onclick=()=>{
- if(!skipSheetClick)settlePlaceSheet(placeSheetRecords.hidden);
- skipSheetClick=false;
+$('place-sheet-close').onclick = () => placeSheet.close();
+placeSheetHandle.onclick = () => {
+ if (!skipSheetClick) settlePlaceSheet(placeSheetRecords.hidden);
+ skipSheetClick = false;
 };
-placeSheetHandle.onpointerdown=event=>{
- if(!event.isPrimary||event.button!==0)return;
- skipSheetClick=false;
+placeSheetHandle.onpointerdown = (event) => {
+ if (!event.isPrimary || event.button !== 0) return;
+ skipSheetClick = false;
  sheetAnimation?.cancel();
- sheetGesture={id:event.pointerId,start:event.clientY};
+ sheetGesture = { id: event.pointerId, start: event.clientY };
  placeSheetHandle.setPointerCapture(event.pointerId);
 };
-placeSheetHandle.onpointermove=event=>{
- if(sheetGesture?.id!==event.pointerId||sheetReducedMotion?.matches)return;
- const offset=event.clientY-sheetGesture.start;
- if(Math.abs(offset)<4)return;
- const travel=offset<0?Math.max(-18,offset*.22):Math.min(placeSheet.clientHeight,offset);
- placeSheet.style.transform='translateY('+travel+'px)';
+placeSheetHandle.onpointermove = (event) => {
+ if (sheetGesture?.id !== event.pointerId || sheetReducedMotion?.matches) return;
+ const offset = event.clientY - sheetGesture.start;
+ if (Math.abs(offset) < 4) return;
+ const travel = offset < 0 ? Math.max(-18, offset * 0.22) : Math.min(placeSheet.clientHeight, offset);
+ placeSheet.style.transform = 'translateY(' + travel + 'px)';
 };
-placeSheetHandle.onpointerup=event=>{
- if(sheetGesture?.id!==event.pointerId)return;
- const change=event.clientY-sheetGesture.start;
- sheetGesture=null;
- skipSheetClick=Math.abs(change)>=8;
- if(!skipSheetClick){placeSheet.style.transform='';return;}
- requestAnimationFrame(()=>{
-  if(!placeSheet.open)return;
-  if(change>=34&&placeSheetRecords.hidden){placeSheet.close();return;}
-  const expanded=Math.abs(change)<34?!placeSheetRecords.hidden:change<0;
+placeSheetHandle.onpointerup = (event) => {
+ if (sheetGesture?.id !== event.pointerId) return;
+ const change = event.clientY - sheetGesture.start;
+ sheetGesture = null;
+ skipSheetClick = Math.abs(change) >= 8;
+ if (!skipSheetClick) {
+  placeSheet.style.transform = '';
+  return;
+ }
+ requestAnimationFrame(() => {
+  if (!placeSheet.open) return;
+  if (change >= 34 && placeSheetRecords.hidden) {
+   placeSheet.close();
+   return;
+  }
+  const expanded = Math.abs(change) < 34 ? !placeSheetRecords.hidden : change < 0;
   settlePlaceSheet(expanded);
  });
 };
-placeSheetHandle.onpointercancel=()=>{
- sheetGesture=null;
+placeSheetHandle.onpointercancel = () => {
+ sheetGesture = null;
  settlePlaceSheet(!placeSheetRecords.hidden);
 };
-placeSheet.onclose=()=>{
- sheetGesture=null;
- skipSheetClick=false;
+placeSheet.onclose = () => {
+ sheetGesture = null;
+ skipSheetClick = false;
  sheetAnimation?.cancel();
- placeSheet.style.transform='';
+ placeSheet.style.transform = '';
 };
-placeSheet.onclick=event=>{
- if(event.target===placeSheet&&(event.clientY<placeSheet.getBoundingClientRect().top))placeSheet.close();
+placeSheet.onclick = (event) => {
+ if (event.target === placeSheet && event.clientY < placeSheet.getBoundingClientRect().top)
+  placeSheet.close();
 };
-let hoverTip,hoverTarget,hoverText,hoverTimer,hoverPosition;
-function hideHoverTip(){
+let hoverTip, hoverTarget, hoverText, hoverTimer, hoverPosition;
+function hideHoverTip() {
  clearTimeout(hoverTimer);
- hoverTarget=null;
- hoverText='';
- if(hoverTip)hoverTip.hidden=true;
+ hoverTarget = null;
+ hoverText = '';
+ if (hoverTip) hoverTip.hidden = true;
 }
-function positionHoverTip(){
- const {x,y}=hoverPosition;
- positionHint(hoverTip,pointerAnchor(x,y),{sides:['bottom','top','right','left'],gap:14});
+function positionHoverTip() {
+ const { x, y } = hoverPosition;
+ positionHint(hoverTip, pointerAnchor(x, y), { sides: ['bottom', 'top', 'right', 'left'], gap: 14 });
 }
-document.addEventListener?.('pointermove',event=>{
- if(event.pointerType==='touch'||event.buttons){hideHoverTip();return;}
- if(event.target.closest?.('[data-timeline-hint]')){hideHoverTip();return;}
- const target=event.target.closest?.('[title],[data-hover-tip]');
- if(target?.hasAttribute('title')){
-  target.dataset.hoverTip=target.getAttribute('title');
+document.addEventListener?.('pointermove', (event) => {
+ if (event.pointerType === 'touch' || event.buttons) {
+  hideHoverTip();
+  return;
+ }
+ if (event.target.closest?.('[data-timeline-hint]')) {
+  hideHoverTip();
+  return;
+ }
+ const target = event.target.closest?.('[title],[data-hover-tip]');
+ if (target?.hasAttribute('title')) {
+  target.dataset.hoverTip = target.getAttribute('title');
   target.removeAttribute('title');
  }
- const message=target?.dataset.hoverTip;
- if(!message){hideHoverTip();return;}
- hoverPosition={x:event.clientX,y:event.clientY};
- if(target===hoverTarget&&message===hoverText){
-  if(hoverTip&&!hoverTip.hidden)positionHoverTip();
+ const message = target?.dataset.hoverTip;
+ if (!message) {
+  hideHoverTip();
+  return;
+ }
+ hoverPosition = { x: event.clientX, y: event.clientY };
+ if (target === hoverTarget && message === hoverText) {
+  if (hoverTip && !hoverTip.hidden) positionHoverTip();
   return;
  }
  hideHoverTip();
- hoverTarget=target;
- hoverText=message;
- hoverTimer=setTimeout(()=>{
-  if(!target.isConnected)return;
-  if(!hoverTip){
-   hoverTip=document.createElement('div');
-   hoverTip.className='hover-tip';
-   hoverTip.setAttribute('role','tooltip');
+ hoverTarget = target;
+ hoverText = message;
+ hoverTimer = setTimeout(() => {
+  if (!target.isConnected) return;
+  if (!hoverTip) {
+   hoverTip = document.createElement('div');
+   hoverTip.className = 'hover-tip';
+   hoverTip.setAttribute('role', 'tooltip');
    document.body.append(hoverTip);
   }
-  hoverTip.textContent=message;
-  hoverTip.hidden=false;
+  hoverTip.textContent = message;
+  hoverTip.hidden = false;
   positionHoverTip();
- },250);
+ }, 250);
 });
-document.addEventListener?.('pointerout',event=>{
- if(hoverTarget&&!(event.relatedTarget instanceof Node&&hoverTarget.contains(event.relatedTarget)))hideHoverTip();
+document.addEventListener?.('pointerout', (event) => {
+ if (hoverTarget && !(event.relatedTarget instanceof Node && hoverTarget.contains(event.relatedTarget)))
+  hideHoverTip();
 });
-document.addEventListener?.('pointerdown',hideHoverTip);
-document.addEventListener?.('scroll',hideHoverTip,true);
-document.addEventListener?.('keydown',event=>{if(event.key==='Escape')hideHoverTip();});
+document.addEventListener?.('pointerdown', hideHoverTip);
+document.addEventListener?.('scroll', hideHoverTip, true);
+document.addEventListener?.('keydown', (event) => {
+ if (event.key === 'Escape') hideHoverTip();
+});
 // Quick search: press "/" outside inputs to jump to the event search box.
-document.addEventListener?.('keydown',event=>{
- if(event.defaultPrevented||event.metaKey||event.ctrlKey||event.altKey||document.querySelector('dialog[open]'))return;
- const target=event.target;
- const typing=target&&(target.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target.tagName));
- if(event.key==='/'&&!typing){event.preventDefault();$('search').focus?.();}
+document.addEventListener?.('keydown', (event) => {
+ if (
+  event.defaultPrevented ||
+  event.metaKey ||
+  event.ctrlKey ||
+  event.altKey ||
+  document.querySelector('dialog[open]')
+ )
+  return;
+ const target = event.target;
+ const typing =
+  target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+ if (event.key === '/' && !typing) {
+  event.preventDefault();
+  $('search').focus?.();
+ }
 });
 // Arrow keys shift the selected time range by one month (outside inputs, dialogs and maps).
-document.addEventListener?.('keydown',event=>{
- if(event.defaultPrevented||event.metaKey||event.ctrlKey||event.altKey)return;
- if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
- if(document.querySelector('dialog[open]'))return;
- const target=event.target;
- if(target&&(target.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target.tagName)))return;
- if(target?.closest?.('#map,#ranking,#drawer,#settings-drawer'))return;
- if(!runtime.selectedRange.length)return;
+document.addEventListener?.('keydown', (event) => {
+ if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+ if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+ if (document.querySelector('dialog[open]')) return;
+ const target = event.target;
+ if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+ if (target?.closest?.('#map,#ranking,#drawer,#settings-drawer')) return;
+ if (!runtime.selectedRange.length) return;
  event.preventDefault();
- const offset=event.key==='ArrowLeft'?-1:1;
- const shift=value=>{const date=new Date(value+'T00:00:00');date.setMonth(date.getMonth()+offset);return dateInputValue(date);};
- setTimeRange(shift(runtime.selectedRange[0]),shift(runtime.selectedRange[1]));
+ const offset = event.key === 'ArrowLeft' ? -1 : 1;
+ const shift = (value) => {
+  const date = new Date(value + 'T00:00:00');
+  date.setMonth(date.getMonth() + offset);
+  return dateInputValue(date);
+ };
+ setTimeRange(shift(runtime.selectedRange[0]), shift(runtime.selectedRange[1]));
 });
-const mapIcons=createMapIcons({$,map,entityIcon,getBaseCoords:()=>baseCoords,normalizePlace,splitLabels});
-const placeMarkerGlyph=mapIcons.placeMarkerGlyph;
-const placeClusterIcon=mapIcons.placeClusterIcon;
-const placeVisitIcon=mapIcons.placeVisitIcon;
-const updatePlaceMarkerSize=mapIcons.updatePlaceMarkerSize;
-map.on('zoomend',updatePlaceMarkerSize);
+const mapIcons = createMapIcons({
+ $,
+ map,
+ entityIcon,
+ getBaseCoords: () => baseCoords,
+ normalizePlace,
+ splitLabels,
+});
+const placeMarkerGlyph = mapIcons.placeMarkerGlyph;
+const placeClusterIcon = mapIcons.placeClusterIcon;
+const placeVisitIcon = mapIcons.placeVisitIcon;
+const updatePlaceMarkerSize = mapIcons.updatePlaceMarkerSize;
+map.on('zoomend', updatePlaceMarkerSize);
 updatePlaceMarkerSize();
-const mapPlace=createMapPlace({
- $,L,map,mapPointHint,markerNames,getPoints:()=>runtime.points,getPlaceLayerOptions:()=>placeLayerOptions,getActivePlaceBasemap:()=>activePlaceBasemap,
- displayPoint,validCoord,bindMapVisit,setMapFilter,placeMarkerGlyph,placeClusterIcon,placeVisitIcon,
- getTouchPreview:()=>touchPreview,setTouchPreview:value=>{touchPreview=value;},clearTouchPreview,showMapHint,isMapTouch,stopVisitEvent,
- getMapLevel:()=>mapLevel(),redraw:()=>draw(),
+const mapPlace = createMapPlace({
+ $,
+ L,
+ map,
+ mapPointHint,
+ markerNames,
+ getPoints: () => runtime.points,
+ getPlaceLayerOptions: () => placeLayerOptions,
+ getActivePlaceBasemap: () => activePlaceBasemap,
+ displayPoint,
+ validCoord,
+ bindMapVisit,
+ setMapFilter,
+ placeMarkerGlyph,
+ placeClusterIcon,
+ placeVisitIcon,
+ getTouchPreview: () => touchPreview,
+ setTouchPreview: (value) => {
+  touchPreview = value;
+ },
+ clearTouchPreview,
+ showMapHint,
+ isMapTouch,
+ stopVisitEvent,
+ getMapLevel: () => mapLevel(),
+ redraw: () => draw(),
 });
-const drawPlaceMarkers=(heat)=>mapPlace.drawPlaceMarkers(heat);
-const visitClusters=mapPlace.visitClusters;
-const placeClusterOptions=mapPlace.placeClusterOptions;
-function draw(){if($('map-body').hidden)return;clearTouchPreview();shanghaiLayerControl.hidden=mapLevel()!=='shanghai';
- domesticLayerControl.hidden=!isDomesticLevel(mapLevel());
- domesticLayerControl.querySelector('summary').textContent=runtime.domesticLevel==='city'?'图层 · 城市':'图层 · 省份';
- for(const radio of domesticLayerControl.querySelectorAll('input[type="radio"]'))radio.checked=radio.value===runtime.domesticLevel;
- for(const input of domesticLayerControl.querySelectorAll('input[type="checkbox"]'))input.closest('label').hidden=mapLevel()!=='city';
- placeToggles.hidden=mapLevel()!=='place';
- if(mapLevel()!=='place'){drawOverview();return;}
- map.options.zoomSnap=1;
+const drawPlaceMarkers = (heat) => mapPlace.drawPlaceMarkers(heat);
+const visitClusters = mapPlace.visitClusters;
+const placeClusterOptions = mapPlace.placeClusterOptions;
+function draw() {
+ if ($('map-body').hidden) return;
+ clearTouchPreview();
+ shanghaiLayerControl.hidden = mapLevel() !== 'shanghai';
+ domesticLayerControl.hidden = !isDomesticLevel(mapLevel());
+ domesticLayerControl.querySelector('summary').textContent =
+  runtime.domesticLevel === 'city' ? '图层 · 城市' : '图层 · 省份';
+ for (const radio of domesticLayerControl.querySelectorAll('input[type="radio"]'))
+  radio.checked = radio.value === runtime.domesticLevel;
+ for (const input of domesticLayerControl.querySelectorAll('input[type="checkbox"]'))
+  input.closest('label').hidden = mapLevel() !== 'city';
+ placeToggles.hidden = mapLevel() !== 'place';
+ if (mapLevel() !== 'place') {
+  drawOverview();
+  return;
+ }
+ map.options.zoomSnap = 1;
  map.setMinZoom(0);
  map.setMaxZoom(18);
- runtime.overviewLevel='';
+ runtime.overviewLevel = '';
  clearOverview();
- if(!tiles||!map.hasLayer(tiles)||activePlaceBasemap!==preferredPlaceBasemap()||activePlaceNightMode!==runtime.nightMode)setProvider(false);
- $('provider').disabled=false;
- $('provider').style.display='';
+ if (
+  !tiles ||
+  !map.hasLayer(tiles) ||
+  activePlaceBasemap !== preferredPlaceBasemap() ||
+  activePlaceNightMode !== runtime.nightMode
+ )
+  setProvider(false);
+ $('provider').disabled = false;
+ $('provider').style.display = '';
  drawPlaceMarkers(placeLayerOptions.heatmap);
 }
-let restoreSettingsAfterPick=false;
-function finishPlacePick(latlng){
- if(!pickMode)return;
- pickMode=false;
- $('map-pick').hidden=true;
- if(latlng){
-  const {lat,lng}=latlng,form=$('editform');
-  const [latitude,longitude]=activePlaceBasemap?.gcj02&&isMainland(lat,lng)?gcjToWgs(lat,lng):[lat,lng];
-  form.elements.lat.value=latitude.toFixed(6);
-  form.elements.lon.value=longitude.toFixed(6);
-  form.elements.datum.value='wgs84';
+let restoreSettingsAfterPick = false;
+function finishPlacePick(latlng) {
+ if (!pickMode) return;
+ pickMode = false;
+ $('map-pick').hidden = true;
+ if (latlng) {
+  const { lat, lng } = latlng,
+   form = $('editform');
+  const [latitude, longitude] =
+   activePlaceBasemap?.gcj02 && isMainland(lat, lng) ? gcjToWgs(lat, lng) : [lat, lng];
+  form.elements.lat.value = latitude.toFixed(6);
+  form.elements.lon.value = longitude.toFixed(6);
+  form.elements.datum.value = 'wgs84';
   fillAddressRegions();
  }
- if(restoreSettingsAfterPick)settingsDrawer(true,false);
+ if (restoreSettingsAfterPick) settingsDrawer(true, false);
  $('editor').showModal();
- (latlng?$('saveplace'):$('pickpoint')).focus?.({preventScroll:true});
+ (latlng ? $('saveplace') : $('pickpoint')).focus?.({ preventScroll: true });
 }
-map.on('click',event=>{clearTouchPreview();finishPlacePick(event.latlng);});
-$('cancel-map-pick').onclick=()=>finishPlacePick();
-$('pickpoint').onclick=async()=>{
- const editor=$('editor'),button=$('pickpoint');
- button.disabled=true;
- try{
-  $('level').value='place';
-  if($('map-body').hidden)await setSectionCollapsed('map',false);
+map.on('click', (event) => {
+ clearTouchPreview();
+ finishPlacePick(event.latlng);
+});
+$('cancel-map-pick').onclick = () => finishPlacePick();
+$('pickpoint').onclick = async () => {
+ const editor = $('editor'),
+  button = $('pickpoint');
+ button.disabled = true;
+ try {
+  $('level').value = 'place';
+  if ($('map-body').hidden) await setSectionCollapsed('map', false);
   else await loadMainMap();
- }finally{button.disabled=false;}
- if(!editor.open||$('map-body').hidden||mapLevel()!=='place')return;
- restoreSettingsAfterPick=settingsOpen;
- if(settingsOpen)settingsDrawer(false,false);
- if(rankDrawerOpen&&overlayDrawers?.matches)drawer(false,false);
- pickMode=true;
+ } finally {
+  button.disabled = false;
+ }
+ if (!editor.open || $('map-body').hidden || mapLevel() !== 'place') return;
+ restoreSettingsAfterPick = settingsOpen;
+ if (settingsOpen) settingsDrawer(false, false);
+ if (rankDrawerOpen && overlayDrawers?.matches) drawer(false, false);
+ pickMode = true;
  editor.close();
- $('map-pick').hidden=false;
- $('map').focus?.({preventScroll:true});
- $('map').scrollIntoView?.({block:'center'});
+ $('map-pick').hidden = false;
+ $('map').focus?.({ preventScroll: true });
+ $('map').scrollIntoView?.({ block: 'center' });
 };
-$('reset').onclick=()=>{if(mapLevel()==='shanghai')fitOverview();else renderMapResults(true);};
-$('level').onchange=()=>{
- if(pickMode)finishPlacePick();
+$('reset').onclick = () => {
+ if (mapLevel() === 'shanghai') fitOverview();
+ else renderMapResults(true);
+};
+$('level').onchange = () => {
+ if (pickMode) finishPlacePick();
  return loadMainMap();
 };
-$('exclude').onchange=refresh;
-function previewSearch(event){if(!event?.isComposing)refresh({deferPanels:true});}
-$('search').oninput=$('search').oncompositionend=$('searchscope').onchange=previewSearch;
-let fuzzyRequested=false;
-function activateFuzzySearch(){
- if(fuzzyRequested||isReady())return;
- fuzzyRequested=true;
- ensureFuzzy().then(()=>{
-  setFuzzyMatcher((kind,value,c)=>matchText(value,c.value));
-  refresh();
- }).catch(()=>{fuzzyRequested=false;});
+$('exclude').onchange = refresh;
+function previewSearch(event) {
+ if (!event?.isComposing) refresh({ deferPanels: true });
 }
-$('search').addEventListener?.('input',activateFuzzySearch);
-$('search').addEventListener?.('focus',activateFuzzySearch);
-$('searchform').onsubmit=event=>{
+$('search').oninput = $('search').oncompositionend = $('searchscope').onchange = previewSearch;
+let fuzzyRequested = false;
+function activateFuzzySearch() {
+ if (fuzzyRequested || isReady()) return;
+ fuzzyRequested = true;
+ ensureFuzzy()
+  .then(() => {
+   setFuzzyMatcher((kind, value, c) => matchText(value, c.value));
+   refresh();
+  })
+  .catch(() => {
+   fuzzyRequested = false;
+  });
+}
+$('search').addEventListener?.('input', activateFuzzySearch);
+$('search').addEventListener?.('focus', activateFuzzySearch);
+$('searchform').onsubmit = (event) => {
  event.preventDefault();
- if(event.isComposing)return;
- const value=$('search').value.trim();
- if(!value)return;
- const criterion=searchEventCriterion(value,rangeCache?.events||[]);
- if(!runtime.activeCriteria.some(item=>item.id===criterion.id))runtime.activeCriteria.push(criterion);
- $('search').value='';
+ if (event.isComposing) return;
+ const value = $('search').value.trim();
+ if (!value) return;
+ const criterion = searchEventCriterion(value, rangeCache?.events || []);
+ if (!runtime.activeCriteria.some((item) => item.id === criterion.id)) runtime.activeCriteria.push(criterion);
+ $('search').value = '';
  refresh();
  fitPoints();
 };
-function flashFilterTarget(target){
- if(!target)return;
+function flashFilterTarget(target) {
+ if (!target) return;
  target.classList.add('filter-recent');
- setTimeout(()=>target.classList.remove('filter-recent'),950);
+ setTimeout(() => target.classList.remove('filter-recent'), 950);
 }
-function revealFilterChips(chips){
- if(!chips.length)return;
- const row=$('filter-summary'),chip=chips.at(-1);
- const bounds=row.getBoundingClientRect(),target=chip.getBoundingClientRect();
- const left=Math.min(0,target.left-bounds.left-4),right=Math.max(0,target.right-bounds.right+4);
- const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
- if(left||right)row.scrollBy?.({left:left||right,behavior:reduced?'instant':'smooth'});
- for(const target of chips)flashFilterTarget(target);
+function revealFilterChips(chips) {
+ if (!chips.length) return;
+ const row = $('filter-summary'),
+  chip = chips.at(-1);
+ const bounds = row.getBoundingClientRect(),
+  target = chip.getBoundingClientRect();
+ const left = Math.min(0, target.left - bounds.left - 4),
+  right = Math.max(0, target.right - bounds.right + 4);
+ const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+ if (left || right) row.scrollBy?.({ left: left || right, behavior: reduced ? 'instant' : 'smooth' });
+ for (const target of chips) flashFilterTarget(target);
 }
-$('more').onclick=()=>{
- const list=$('eventlist-body'),winTop=window.scrollY,listTop=list.scrollTop;
- limit+=50;
+$('more').onclick = () => {
+ const list = $('eventlist-body'),
+  winTop = window.scrollY,
+  listTop = list.scrollTop;
+ limit += 50;
  renderEvents();
- const restore=()=>{
-  list.scrollTop=listTop;
-  if(window.scrollY!==winTop)window.scrollTo({top:winTop,behavior:'instant'});
+ const restore = () => {
+  list.scrollTop = listTop;
+  if (window.scrollY !== winTop) window.scrollTo({ top: winTop, behavior: 'instant' });
  };
  restore();
- if(typeof requestAnimationFrame==='function')requestAnimationFrame(restore);
+ if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
 };
-$('unselect').onclick=()=>{
- runtime.activeCriteria=runtime.activeCriteria.filter(c=>c.kind==='time');
- const search=$('search');
- search.value='';
- if(document.activeElement===search)$('unselect').focus?.({preventScroll:true});
+$('unselect').onclick = () => {
+ runtime.activeCriteria = runtime.activeCriteria.filter((c) => c.kind === 'time');
+ const search = $('search');
+ search.value = '';
+ if (document.activeElement === search) $('unselect').focus?.({ preventScroll: true });
  refresh();
 };
-function slideView(panel,offset,previous){
+function slideView(panel, offset, previous) {
  previous?.cancel();
- if(!panel?.animate||panel.hidden||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
- const duration=parseFloat(getComputedStyle(panel).getPropertyValue('--motion-panel'));
- return panel.animate([
-  {transform:'translateX('+offset+'px)',opacity:.78},{transform:'translateX(0)',opacity:1},
- ],{duration,easing:'ease-out'});
+ if (!panel?.animate || panel.hidden || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  return;
+ const duration = parseFloat(getComputedStyle(panel).getPropertyValue('--motion-panel'));
+ return panel.animate(
+  [
+   { transform: 'translateX(' + offset + 'px)', opacity: 0.78 },
+   { transform: 'translateX(0)', opacity: 1 },
+  ],
+  { duration, easing: 'ease-out' },
+ );
 }
-function setupSlidingTabs(controls,onSelect){
- const buttons=[...controls];
- const nav=buttons[0]?.parentElement;
- nav?.style.setProperty('--tab-count',String(buttons.length));
- const indicate=index=>nav?.style.setProperty('--active-tab',String(index));
- let activeIndex=Math.max(0,buttons.findIndex(button=>button.classList.contains?.('active')));
+function setupSlidingTabs(controls, onSelect) {
+ const buttons = [...controls];
+ const nav = buttons[0]?.parentElement;
+ nav?.style.setProperty('--tab-count', String(buttons.length));
+ const indicate = (index) => nav?.style.setProperty('--active-tab', String(index));
+ let activeIndex = Math.max(
+  0,
+  buttons.findIndex((button) => button.classList.contains?.('active')),
+ );
  let animation;
- buttons.forEach((button,index)=>button.setAttribute('aria-pressed',String(index===activeIndex)));
+ buttons.forEach((button, index) => button.setAttribute('aria-pressed', String(index === activeIndex)));
  indicate(activeIndex);
- buttons.forEach((button,index)=>button.onclick=()=>{
-  for(const item of buttons)toggleTimelineButton(item,item===button);
-  indicate(index);
-  const panel=onSelect(button,index);
-  if(index!==activeIndex)animation=slideView(panel,Math.sign(index-activeIndex)*10,animation);
-  activeIndex=index;
- });
+ buttons.forEach(
+  (button, index) =>
+   (button.onclick = () => {
+    for (const item of buttons) toggleTimelineButton(item, item === button);
+    indicate(index);
+    const panel = onSelect(button, index);
+    if (index !== activeIndex) animation = slideView(panel, Math.sign(index - activeIndex) * 10, animation);
+    activeIndex = index;
+   }),
+ );
 }
-setupSlidingTabs(document.querySelectorAll('[data-panel]'),button=>{
- tab=button.dataset.tab;
+setupSlidingTabs(document.querySelectorAll('[data-panel]'), (button) => {
+ tab = button.dataset.tab;
  renderRank();
  return $('drawer').querySelector('[data-content="rank"]');
 });
-setupSlidingTabs(document.querySelectorAll('[data-settings-panel]'),button=>{
- activePanel=button.dataset.settingsPanel;
- const panels=[...$('settings-drawer').querySelectorAll('[data-content]')];
- for(const panel of panels)panel.hidden=panel.dataset.content!==activePanel;
- if(activePanel==='data')renderPlaces();
- return panels.find(panel=>!panel.hidden);
+setupSlidingTabs(document.querySelectorAll('[data-settings-panel]'), (button) => {
+ activePanel = button.dataset.settingsPanel;
+ const panels = [...$('settings-drawer').querySelectorAll('[data-content]')];
+ for (const panel of panels) panel.hidden = panel.dataset.content !== activePanel;
+ if (activePanel === 'data') renderPlaces();
+ return panels.find((panel) => !panel.hidden);
 });
-try{
- const pref=JSON.parse(store.get(STORAGE_KEYS.eventColumns)||'{}');
- for(const key of Object.keys(eventColumns))eventColumns[key]=pref[key]!==false;
-}catch{}
-for(const [id,key] of [['showplaces','places'],['showpeople','people']]){
- const button=$(id);
- button.setAttribute('aria-pressed',String(eventColumns[key]));
- button.onclick=()=>{
-  eventColumns[key]=!eventColumns[key];
-  button.setAttribute('aria-pressed',String(eventColumns[key]));
-  try{store.set(STORAGE_KEYS.eventColumns,JSON.stringify(eventColumns));}catch{}
+try {
+ const pref = JSON.parse(store.get(STORAGE_KEYS.eventColumns) || '{}');
+ for (const key of Object.keys(eventColumns)) eventColumns[key] = pref[key] !== false;
+} catch {}
+for (const [id, key] of [
+ ['showplaces', 'places'],
+ ['showpeople', 'people'],
+]) {
+ const button = $(id);
+ button.setAttribute('aria-pressed', String(eventColumns[key]));
+ button.onclick = () => {
+  eventColumns[key] = !eventColumns[key];
+  button.setAttribute('aria-pressed', String(eventColumns[key]));
+  try {
+   store.set(STORAGE_KEYS.eventColumns, JSON.stringify(eventColumns));
+  } catch {}
   renderEvents();
  };
 }
-const showSearchButton=$('showsearch');
-try{searchOpen=store.get(STORAGE_KEYS.eventSearch)==='1';}catch{}
-function applySearchVisibility(){
- const collapsed=Boolean(collapsedSections.eventlist);
- const visible=!collapsed&&(searchOpen||runtime.activeCriteria.length>0);
- $('event-filters').hidden=!visible;
- const button=$('showsearch');
- if(button)button.setAttribute('aria-pressed',String(searchOpen));
+const showSearchButton = $('showsearch');
+try {
+ searchOpen = store.get(STORAGE_KEYS.eventSearch) === '1';
+} catch {}
+function applySearchVisibility() {
+ const collapsed = Boolean(collapsedSections.eventlist);
+ const visible = !collapsed && (searchOpen || runtime.activeCriteria.length > 0);
+ $('event-filters').hidden = !visible;
+ const button = $('showsearch');
+ if (button) button.setAttribute('aria-pressed', String(searchOpen));
 }
-showSearchButton.onclick=()=>{
- searchOpen=!searchOpen;
- try{store.set(STORAGE_KEYS.eventSearch,searchOpen?'1':'0');}catch{}
+showSearchButton.onclick = () => {
+ searchOpen = !searchOpen;
+ try {
+  store.set(STORAGE_KEYS.eventSearch, searchOpen ? '1' : '0');
+ } catch {}
  applySearchVisibility();
- if(searchOpen)$('search').focus?.({preventScroll:true});
+ if (searchOpen) $('search').focus?.({ preventScroll: true });
 };
 applySearchVisibility();
 
-
-function setupReference(){
- baseCoords=placeIndex(reference.places,normalizePlace);
- setPlaceResolver(name=>baseCoords.get(normalizePlace(name))?.location||name);
+function setupReference() {
+ baseCoords = placeIndex(reference.places, normalizePlace);
+ setPlaceResolver((name) => baseCoords.get(normalizePlace(name))?.location || name);
  cache.clear();
- rangeCache=null;
- runtime.timelineKey='';
- activityCache=new WeakMap();
- $('referenceinfo').textContent=reference.places.length+' 条';
+ rangeCache = null;
+ runtime.timelineKey = '';
+ activityCache = new WeakMap();
+ $('referenceinfo').textContent = reference.places.length + ' 条';
 }
-async function readConfigFiles(){const response=await fetch('api/config',{cache:'no-store'});await requireSourceResponse(response);const data=await response.json();rules=data;configVersion=data.version;}
-let blacklistLimit=managementPageSize;
-function renderBlacklist(){const all=rules.blacklist||[],type=$('blacklist-type').value||'all',q=$('blacklist-search').value.toLowerCase();$('blacklist-summary').textContent=all.length+' 条';if(!$('rule-list-details').open)return;const visible=all.map((r,i)=>({r,i})).filter(({r})=>(type==='all'||r.type===type)&&(!q||[r.value,r.reason,r.type].join(' ').toLowerCase().includes(q)));$('blacklist-more').hidden=visible.length<=blacklistLimit;
- $('blacklist-rows').innerHTML=visible.slice(0,blacklistLimit).map(({r,i})=>'<div class="blacklist-row '+(r.enabled==='0'?'off':'')+'"><label class="check"><input type="checkbox" data-rule-toggle="'+i+'" '+(r.enabled!=='0'?'checked':'')+(blacklistBusy||mobileSource?' disabled':'')+' aria-label="启用此规则"><span class="rule-type">'+(r.type==='event'?'事件':'地点')+'</span></label><div class="rule-body"><b>'+E(r.value)+'</b><small>'+({contains:'包含关键词',exact:'完整名称',uid:'事件 UID'}[r.match_type]||r.match_type)+'</small></div><div class="rule-actions"><button data-rule-edit="'+i+'" '+(blacklistBusy||mobileSource?'disabled':'')+' title="编辑规则" aria-label="编辑规则">'+entityIcon('edit')+'</button><button data-rule-delete="'+i+'" '+(blacklistBusy||mobileSource?'disabled':'')+' title="删除规则" aria-label="删除规则">'+entityIcon('trash')+'</button></div></div>').join('')||'<div class="empty">没有匹配规则</div>';$('blacklist-rows').querySelectorAll('[data-rule-toggle]').forEach(el=>el.onchange=async()=>{const rows=structuredClone(rules.blacklist);rows[+el.dataset.ruleToggle].enabled=el.checked?'1':'0';await persistBlacklist(rows);});$('blacklist-rows').querySelectorAll('[data-rule-edit]').forEach(el=>el.onclick=()=>editBlacklist(+el.dataset.ruleEdit));$('blacklist-rows').querySelectorAll('[data-rule-delete]').forEach(el=>el.onclick=async()=>{const rows=rules.blacklist.filter((r,i)=>i!==+el.dataset.ruleDelete);await persistBlacklist(rows);});}
-async function persistBlacklist(rows,version=configVersion){if(blacklistBusy)return false;blacklistBusy=true;$('blacklist-error').textContent='';renderBlacklist();try{const response=await fetch('api/config',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Write':'1'},body:JSON.stringify({version,blacklist:rows})});const d=await response.json();if(!response.ok)throw Error(d.error||'黑名单保存失败');rules=d;configVersion=d.version;runtime.timelineKey='';refresh();reportSource('blacklist');updateDataTimes(['blacklist']);toast.show('规则已保存');return true;}catch(e){$('blacklist-error').textContent=e.message;return false;}finally{blacklistBusy=false;renderBlacklist();}}
-function editBlacklist(index=-1){blacklistEditing=index;blacklistEditVersion=configVersion;const r=rules.blacklist?.[index]||{type:$('blacklist-type').value==='place'?'place':'event',enabled:'1',match_type:'contains',value:'',reason:''};const f=$('blacklist-form');for(const k of ['type','match_type','value','reason'])f.elements[k].value=r[k]||'';f.elements.enabled.checked=r.enabled!=='0';$('blacklist-editor-title').textContent=index<0?'新增规则':'编辑规则';$('blacklist-form-error').textContent='';$('blacklist-editor').showModal();}
-$('blacklist-form').onsubmit=async e=>{e.preventDefault();const f=e.target;const r={type:f.elements.type.value,enabled:f.elements.enabled.checked?'1':'0',match_type:f.elements.match_type.value,value:f.elements.value.value,reason:f.elements.reason.value};if(r.type==='place'&&r.match_type==='uid'){$('blacklist-form-error').textContent='UID 仅适用于事件';return;}$('save-blacklist').disabled=true;try{const rows=structuredClone(rules.blacklist||[]);if(blacklistEditing<0)rows.push(r);else rows[blacklistEditing]=r;if(await persistBlacklist(rows,blacklistEditVersion))$('blacklist-editor').close();else $('blacklist-form-error').textContent=$('blacklist-error').textContent;}finally{$('save-blacklist').disabled=false;}};
-$('cancel-blacklist').onclick=()=>$('blacklist-editor').close();$('add-blacklist').onclick=()=>editBlacklist();$('blacklist-type').onchange=$('blacklist-search').oninput=()=>{blacklistLimit=managementPageSize;renderBlacklist();};
-$('blacklist-more').onclick=()=>{blacklistLimit+=managementPageSize;renderBlacklist();};
-function ensureTimelineYears(){
- if(!runtime.timelineYearsDirty)return;
- let min=Infinity,max=new Date().getFullYear();
- const splitTrips=$('split-trip-days').checked;
- for(const event of source){
-  const year=event.startDate?.toJSDate().getFullYear();
-  if(Number.isFinite(year)){
-   min=Math.min(min,year);
-   max=Math.max(max,year);
-  }
-  if(splitTrips&&isTrip({title:event.summary})){
-   try{
-    const end=event.endDate?.toJSDate();
-    const last=new Date(+end-1).getFullYear();
-    if(last>max)max=last;
-   }catch{}
-  }
- }
- yearMin=Number.isFinite(min)?min:max;
- yearMax=max;
- runtime.timelineYearsDirty=false;
+async function readConfigFiles() {
+ const response = await fetch('api/config', { cache: 'no-store' });
+ await requireSourceResponse(response);
+ const data = await response.json();
+ rules = data;
+ configVersion = data.version;
 }
-function timelineMonthBounds(){
- const byTripDays=$('split-trip-days').checked;
- let first=Infinity,last=-Infinity;
- for(const event of timelineEvents){
-  const start=event.start;
-  first=Math.min(first,start.getFullYear()*12+start.getMonth());
-  const end=byTripDays&&isTrip(event)&&event.end>start?new Date(+event.end-1):start;
-  last=Math.max(last,end.getFullYear()*12+end.getMonth());
- }
- return [Number.isFinite(first)?first:yearMin*12,Number.isFinite(last)?last:yearMax*12+11];
-}
-for(const id of countOptionIds)$(id).onchange=()=>{
- try{store.set(STORAGE_KEYS.countOptions,JSON.stringify(Object.fromEntries(countOptionIds.map(id=>[id,$(id).checked]))));}catch{}
- if(!source.length)return;
- if(id==='split-trip-days')runtime.timelineYearsDirty=true;
- refresh({timeline:id!=='merge-same-day'});
-};
-function ensureTimeline(){
- ensureTimelineYears();
- const recurring=$('recurring').checked,exclude=$('exclude').checked;
- const key=JSON.stringify([source.length,yearMin,yearMax,recurring,exclude,rules,csvVersion]);
- if(key===runtime.timelineKey)return;
- timelineEvents=applyRules(expand(source,new Date(yearMin,0,1),new Date(yearMax,11,31,23,59,59,999),recurring).events,rules,exclude,new Set()).events;
- runtime.timelineKey=key;
-}
-function heightPreference(id,{min,max,fallback,apply}){
- const input=$(id),label=$(id+'-label'),handle=$(id+'-handle'),key=STORAGE_KEYS.heightPrefix+id;
- handle.setAttribute('aria-valuemin',String(min));
- handle.setAttribute('aria-valuemax',String(max));
- let stored=Number(store.get(key));
- if(!Number.isFinite(stored)||stored<min||stored>max)stored=0;
- const update=(value,customized)=>{
-  input.value=String(value);
-  label.textContent=value+' px';
-  handle.setAttribute('aria-valuenow',String(value));
-  apply(value,customized);
+const blacklistUi = createBlacklist({
+ $,
+ E,
+ entityIcon,
+ getRules: () => rules,
+ setRules: (value) => {
+  rules = value;
+ },
+ getConfigVersion: () => configVersion,
+ setConfigVersion: (value) => {
+  configVersion = value;
+ },
+ getMobileSource: () => mobileSource,
+ pageSize: managementPageSize,
+ refresh,
+ reportSource,
+ updateDataTimes,
+ toast,
+ invalidateTimelineKey: () => {
+  runtime.timelineKey = '';
+ },
+});
+const renderBlacklist = blacklistUi.renderBlacklist;
+const timelineCore = createTimelineCore({
+ $,
+ getSource: () => source,
+ getRules: () => rules,
+ getCsvVersion: () => csvVersion,
+ isTrip,
+ applyRules,
+ expand,
+ getYearMin: () => yearMin,
+ setYearMin: (value) => {
+  yearMin = value;
+ },
+ getYearMax: () => yearMax,
+ setYearMax: (value) => {
+  yearMax = value;
+ },
+ getTimelineEvents: () => timelineEvents,
+ setTimelineEvents: (value) => {
+  timelineEvents = value;
+ },
+});
+const ensureTimelineYears = () => timelineCore.ensureTimelineYears();
+const timelineMonthBounds = () => timelineCore.timelineMonthBounds();
+const ensureTimeline = () => timelineCore.ensureTimeline();
+for (const id of countOptionIds)
+ $(id).onchange = () => {
+  try {
+   store.set(
+    STORAGE_KEYS.countOptions,
+    JSON.stringify(Object.fromEntries(countOptionIds.map((id) => [id, $(id).checked]))),
+   );
+  } catch {}
+  if (!source.length) return;
+  if (id === 'split-trip-days') runtime.timelineYearsDirty = true;
+  refresh({ timeline: id !== 'merge-same-day' });
  };
- update(stored||fallback(),Boolean(stored));
- input.oninput=()=>update(Number(input.value),true);
- input.onchange=()=>{
-  stored=Number(input.value);
-  store.set(key,String(stored));
+function heightPreference(id, { min, max, fallback, apply }) {
+ const input = $(id),
+  label = $(id + '-label'),
+  handle = $(id + '-handle'),
+  key = STORAGE_KEYS.heightPrefix + id;
+ handle.setAttribute('aria-valuemin', String(min));
+ handle.setAttribute('aria-valuemax', String(max));
+ let stored = Number(store.get(key));
+ if (!Number.isFinite(stored) || stored < min || stored > max) stored = 0;
+ const update = (value, customized) => {
+  input.value = String(value);
+  label.textContent = value + ' px';
+  handle.setAttribute('aria-valuenow', String(value));
+  apply(value, customized);
  };
- setupPanelHeightHandle(handle,input);
- return ()=>{if(!stored)update(fallback(),false);};
+ update(stored || fallback(), Boolean(stored));
+ input.oninput = () => update(Number(input.value), true);
+ input.onchange = () => {
+  stored = Number(input.value);
+  store.set(key, String(stored));
+ };
+ setupPanelHeightHandle(handle, input);
+ return () => {
+  if (!stored) update(fallback(), false);
+ };
 }
-function setupPanelHeightHandle(handle,input){
+function setupPanelHeightHandle(handle, input) {
  let drag;
- const setValue=value=>{
-  const previous=input.value;
-  input.value=String(value);
-  if(input.value===previous)return false;
-  input.dispatchEvent(new Event('input',{bubbles:true}));
+ const setValue = (value) => {
+  const previous = input.value;
+  input.value = String(value);
+  if (input.value === previous) return false;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
   return true;
  };
- const save=()=>input.dispatchEvent(new Event('change',{bubbles:true}));
- handle.addEventListener('pointerdown',event=>{
-  if(drag||!event.isPrimary||event.button!==0)return;
-  drag={id:event.pointerId,y:event.clientY,height:Number(input.value),changed:false};
-  handle.focus({preventScroll:true});
+ const save = () => input.dispatchEvent(new Event('change', { bubbles: true }));
+ handle.addEventListener('pointerdown', (event) => {
+  if (drag || !event.isPrimary || event.button !== 0) return;
+  drag = { id: event.pointerId, y: event.clientY, height: Number(input.value), changed: false };
+  handle.focus({ preventScroll: true });
   handle.setPointerCapture(event.pointerId);
   document.body.classList.add('height-dragging');
   event.preventDefault();
  });
- globalThis.addEventListener?.('pointermove',event=>{
-  if(event.pointerId!==drag?.id)return;
-  if(setValue(drag.height+event.clientY-drag.y))drag.changed=true;
+ globalThis.addEventListener?.('pointermove', (event) => {
+  if (event.pointerId !== drag?.id) return;
+  if (setValue(drag.height + event.clientY - drag.y)) drag.changed = true;
  });
- const stop=event=>{
-  if(event.pointerId!==drag?.id)return;
-  if(drag.changed)save();
-  drag=null;
+ const stop = (event) => {
+  if (event.pointerId !== drag?.id) return;
+  if (drag.changed) save();
+  drag = null;
   document.body.classList.remove('height-dragging');
  };
- globalThis.addEventListener?.('pointerup',stop);
- globalThis.addEventListener?.('pointercancel',stop);
- handle.addEventListener('keydown',event=>{
-  if(event.key!=='ArrowUp'&&event.key!=='ArrowDown')return;
+ globalThis.addEventListener?.('pointerup', stop);
+ globalThis.addEventListener?.('pointercancel', stop);
+ handle.addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
   event.preventDefault();
-  const step=Number(input.step);
-  if(setValue(Number(input.value)+(event.key==='ArrowDown'?step:-step)))save();
+  const step = Number(input.step);
+  if (setValue(Number(input.value) + (event.key === 'ArrowDown' ? step : -step))) save();
  });
 }
 let chartHeight;
-heightPreference('timeline-height',{
- min:110,max:230,fallback:()=>150,
- apply(value){
-  chartHeight=value;
-  document.body.style.setProperty('--timeline-chart-height',value+'px');
+heightPreference('timeline-height', {
+ min: 110,
+ max: 230,
+ fallback: () => 150,
+ apply(value) {
+  chartHeight = value;
+  document.body.style.setProperty('--timeline-chart-height', value + 'px');
  },
 });
-const chartHeightInput=$('timeline-height'),changeChartHeight=chartHeightInput.oninput;
-chartHeightInput.oninput=()=>{
+const chartHeightInput = $('timeline-height'),
+ changeChartHeight = chartHeightInput.oninput;
+chartHeightInput.oninput = () => {
  changeChartHeight();
- if(focusView())renderFocusChart();
+ if (focusView()) renderFocusChart();
  else renderOverviewChart();
 };
-function defaultMapHeight(){
- if(typeof matchMedia!=='function')return 360;
- const viewport=window.innerHeight;
- const responsive=matchMedia('(max-width:650px)').matches?Math.max(170,viewport*.32):
-  matchMedia('(max-width:1100px),(max-height:760px)').matches?Math.max(200,viewport*.4):Math.max(300,viewport*.58);
- return Math.max(170,Math.min(800,Math.round(responsive/10)*10));
+function defaultMapHeight() {
+ if (typeof matchMedia !== 'function') return 360;
+ const viewport = window.innerHeight;
+ const responsive = matchMedia('(max-width:650px)').matches
+  ? Math.max(170, viewport * 0.32)
+  : matchMedia('(max-width:1100px),(max-height:760px)').matches
+    ? Math.max(200, viewport * 0.4)
+    : Math.max(300, viewport * 0.58);
+ return Math.max(170, Math.min(800, Math.round(responsive / 10) * 10));
 }
-const syncMapHeight=heightPreference('map-height',{
- min:170,max:800,fallback:defaultMapHeight,
- apply(value,customized){
-  document.body.style.setProperty('--map-height',customized?value+'px':'');
-  if(!observesMapSize&&!$('map-body').hidden)map.invalidateSize({animate:false});
+const syncMapHeight = heightPreference('map-height', {
+ min: 170,
+ max: 800,
+ fallback: defaultMapHeight,
+ apply(value, customized) {
+  document.body.style.setProperty('--map-height', customized ? value + 'px' : '');
+  if (!observesMapSize && !$('map-body').hidden) map.invalidateSize({ animate: false });
  },
 });
-globalThis.addEventListener?.('resize',syncMapHeight,{passive:true});
-function timelineHintRows(total,matched,scoped){
+globalThis.addEventListener?.('resize', syncMapHeight, { passive: true });
+function timelineHintRows(total, matched, scoped) {
  return [
-  ['hit','筛选命中',matched],
-  ['dates','日期条件',scoped],
-  ['total','总数',total],
- ].filter(([, ,count])=>count!==null);
+  ['hit', '筛选命中', matched],
+  ['dates', '日期条件', scoped],
+  ['total', '总数', total],
+ ].filter(([, , count]) => count !== null);
 }
-function timelineHintAttributes(label,total,matched,scoped){
- const description=timelineHintRows(total,matched,scoped).map(([,name,count])=>name+' '+count+' 条').join('，');
- return 'data-timeline-hint="'+E(label)+'" data-hint-hit="'+(matched??'')+'" data-hint-dates="'+(scoped??'')
-  +'" aria-label="'+E(label+'，'+description)+'"';
+function timelineHintAttributes(label, total, matched, scoped) {
+ const description = timelineHintRows(total, matched, scoped)
+  .map(([, name, count]) => name + ' ' + count + ' 条')
+  .join('，');
+ return (
+  'data-timeline-hint="' +
+  E(label) +
+  '" data-hint-hit="' +
+  (matched ?? '') +
+  '" data-hint-dates="' +
+  (scoped ?? '') +
+  '" aria-label="' +
+  E(label + '，' + description) +
+  '"'
+ );
 }
-function timelineBar({total,inRange,scoped,matched,peak,label,shortLabel}){
+function timelineBar({ total, inRange, scoped, matched, peak, label, shortLabel }) {
  // The filter chart reserves room for labels that can move above the tallest bar.
- const plot=chartHeight-(label?46:54);
- const range=barHeights(total,inRange,peak,plot),dates=barHeights(total,scoped??0,peak,plot),hit=barHeights(total,matched??0,peak,plot);
- const distinctDate=scoped!==total&&scoped!==matched;
- const layout=timelineCountLayout(range.total,distinctDate?dates.matched:0,hit.matched);
- const count=(value,className,position)=>position?'<span class="bar-number '+className+(position.inside?' inside':'')
-  +'" style="--count-digits:'+String(value).length+';bottom:'+position.bottom+'px" aria-hidden="true">'+value+'</span>':'';
- return '<span class="bar-stack" style="height:'+range.total+'px;--range-height:'+range.matched+'px;--scoped-height:'+dates.matched+'px;--matched-height:'+hit.matched+'px">'
-  +'<i class="bar-original"></i><i class="bar-range"></i>'+(scoped===null?'':'<i class="bar-scoped"></i>')+(matched===null?'':'<i class="bar-matched"></i>')
-  +(total?count(total,'barcount',layout.total)+count(scoped,'bar-date-count',layout.dated)+count(matched,'bar-match-count',layout.hit):'')
-  +'</span>'+(label?'<span class="bar-label"><span class="year-full">'+label+'</span><span class="year-short" aria-hidden="true">'+shortLabel+'</span></span>':'');
+ const plot = chartHeight - (label ? 46 : 54);
+ const range = barHeights(total, inRange, peak, plot),
+  dates = barHeights(total, scoped ?? 0, peak, plot),
+  hit = barHeights(total, matched ?? 0, peak, plot);
+ const distinctDate = scoped !== total && scoped !== matched;
+ const layout = timelineCountLayout(range.total, distinctDate ? dates.matched : 0, hit.matched);
+ const count = (value, className, position) =>
+  position
+   ? '<span class="bar-number ' +
+     className +
+     (position.inside ? ' inside' : '') +
+     '" style="--count-digits:' +
+     String(value).length +
+     ';bottom:' +
+     position.bottom +
+     'px" aria-hidden="true">' +
+     value +
+     '</span>'
+   : '';
+ return (
+  '<span class="bar-stack" style="height:' +
+  range.total +
+  'px;--range-height:' +
+  range.matched +
+  'px;--scoped-height:' +
+  dates.matched +
+  'px;--matched-height:' +
+  hit.matched +
+  'px">' +
+  '<i class="bar-original"></i><i class="bar-range"></i>' +
+  (scoped === null ? '' : '<i class="bar-scoped"></i>') +
+  (matched === null ? '' : '<i class="bar-matched"></i>') +
+  (total
+   ? count(total, 'barcount', layout.total) +
+     count(scoped, 'bar-date-count', layout.dated) +
+     count(matched, 'bar-match-count', layout.hit)
+   : '') +
+  '</span>' +
+  (label
+   ? '<span class="bar-label"><span class="year-full">' +
+     label +
+     '</span><span class="year-short" aria-hidden="true">' +
+     shortLabel +
+     '</span></span>'
+   : '')
+ );
 }
-const overviewBars=$('yearbars');
-const dayGrid=$('timeline-day-grid');
-let focusedOverviewDay='';
-const dayHeatmap=createDayHeatmap({
- $,getTimelineEvents:()=>timelineEvents,getYearBounds:()=>({yearMin,yearMax}),getFilteredView:()=>runtime.filteredView,getEventRows:()=>runtime.eventRows,
- getSelectedRange:()=>runtime.selectedRange,getFocusedDay:()=>focusedOverviewDay,setFocusedDay:value=>{focusedOverviewDay=value;},
- dayGrid,timelineHintAttributes,hideFloatingHint,getHintOwner:()=>hintOwner,dateInputValue,
+const overviewBars = $('yearbars');
+const dayGrid = $('timeline-day-grid');
+let focusedOverviewDay = '';
+const dayHeatmap = createDayHeatmap({
+ $,
+ getTimelineEvents: () => timelineEvents,
+ getYearBounds: () => ({ yearMin, yearMax }),
+ getFilteredView: () => runtime.filteredView,
+ getEventRows: () => runtime.eventRows,
+ getSelectedRange: () => runtime.selectedRange,
+ getFocusedDay: () => focusedOverviewDay,
+ setFocusedDay: (value) => {
+  focusedOverviewDay = value;
+ },
+ dayGrid,
+ timelineHintAttributes,
+ hideFloatingHint,
+ getHintOwner: () => hintOwner,
+ dateInputValue,
 });
-const renderDailyOverview=()=>dayHeatmap.renderDailyOverview();
-const overviewChartUi=createOverviewChart({
- $,getFilteredView:()=>runtime.filteredView,isFocus:()=>focusView(),ensureTimeline,timelineMonthBounds,
- getSelectedRange:()=>runtime.selectedRange,getTimelineEvents:()=>timelineEvents,overviewBars,
- timelineHintAttributes,timelineBar,hideFloatingHint,getHintOwner:()=>hintOwner,
- renderDailyOverview,getOverviewUnit:()=>runtime.overviewUnit,
+const renderDailyOverview = () => dayHeatmap.renderDailyOverview();
+const overviewChartUi = createOverviewChart({
+ $,
+ getFilteredView: () => runtime.filteredView,
+ isFocus: () => focusView(),
+ ensureTimeline,
+ timelineMonthBounds,
+ getSelectedRange: () => runtime.selectedRange,
+ getTimelineEvents: () => timelineEvents,
+ overviewBars,
+ timelineHintAttributes,
+ timelineBar,
+ hideFloatingHint,
+ getHintOwner: () => hintOwner,
+ renderDailyOverview,
+ getOverviewUnit: () => runtime.overviewUnit,
 });
-const renderOverviewChart=()=>overviewChartUi.renderOverviewChart();
-const fitOverviewChart=()=>overviewChartUi.fitOverviewChart();
-if(typeof ResizeObserver==='function')new ResizeObserver(fitOverviewChart).observe(overviewBars);
-function setTimeRange(start,end){
- runtime.selectedRange=[start,end];
+const renderOverviewChart = () => overviewChartUi.renderOverviewChart();
+const fitOverviewChart = () => overviewChartUi.fitOverviewChart();
+if (typeof ResizeObserver === 'function') new ResizeObserver(fitOverviewChart).observe(overviewBars);
+function setTimeRange(start, end) {
+ runtime.selectedRange = [start, end];
  refresh();
 }
-function setTimeMode(mode){
- if(hintOwner?.dataset.timelineHint)hideFloatingHint();
- runtime.timeMode=mode;
- const focus=focusView();
- $('timeline-chart').hidden=focus;
- $('timeline-focus').hidden=!focus;
- $('overview-tools').hidden=focus;
- $('focus-tools').hidden=!focus;
- toggleTimelineButton($('timeline-mode-toggle'),focus);
- $('timeline-mode-label').textContent=focus?'筛选':'总览';
- $('timeline-mode-short').textContent=focus?'筛':'总';
+function setTimeMode(mode) {
+ if (hintOwner?.dataset.timelineHint) hideFloatingHint();
+ runtime.timeMode = mode;
+ const focus = focusView();
+ $('timeline-chart').hidden = focus;
+ $('timeline-focus').hidden = !focus;
+ $('overview-tools').hidden = focus;
+ $('focus-tools').hidden = !focus;
+ toggleTimelineButton($('timeline-mode-toggle'), focus);
+ $('timeline-mode-label').textContent = focus ? '筛选' : '总览';
+ $('timeline-mode-short').textContent = focus ? '筛' : '总';
  refresh();
  scheduleSectionTools();
 }
-$('timeline-mode-toggle').onclick=()=>setTimeMode(focusView()?'overview':'focus');
-setupSlidingTabs([$('timeline-overview-month'),$('timeline-overview-day')],(_,index)=>{
- const unit=index===1?'day':'month';
- if(runtime.overviewUnit===unit)return;
- if(hintOwner?.dataset.timelineHint)hideFloatingHint();
- runtime.overviewUnit=unit;
+$('timeline-mode-toggle').onclick = () => setTimeMode(focusView() ? 'overview' : 'focus');
+setupSlidingTabs([$('timeline-overview-month'), $('timeline-overview-day')], (_, index) => {
+ const unit = index === 1 ? 'day' : 'month';
+ if (runtime.overviewUnit === unit) return;
+ if (hintOwner?.dataset.timelineHint) hideFloatingHint();
+ runtime.overviewUnit = unit;
  renderOverviewChart();
- return $(unit==='day'?'timeline-day-chart':'timeline-overview-scroll');
+ return $(unit === 'day' ? 'timeline-day-chart' : 'timeline-overview-scroll');
 });
-$('timeline-recent').onclick=()=>{
- if(!source.length)return;
+$('timeline-recent').onclick = () => {
+ if (!source.length) return;
  fillRangeFields(recentTimeRange());
 };
-$('timeline-all').onclick=()=>{
- if(!source.length)return;
+$('timeline-all').onclick = () => {
+ if (!source.length) return;
  ensureTimeline();
- if(!timelineEvents.length)return;
- let first=Infinity,last=-Infinity;
- for(const event of timelineEvents){
-  first=Math.min(first,+event.start);
-  last=Math.max(last,event.end>event.start?+event.end-1:+event.start);
+ if (!timelineEvents.length) return;
+ let first = Infinity,
+  last = -Infinity;
+ for (const event of timelineEvents) {
+  first = Math.min(first, +event.start);
+  last = Math.max(last, event.end > event.start ? +event.end - 1 : +event.start);
  }
- fillRangeFields([dateInputValue(new Date(first)),dateInputValue(new Date(Math.max(last,Date.now())))]);
+ fillRangeFields([dateInputValue(new Date(first)), dateInputValue(new Date(Math.max(last, Date.now())))]);
 };
-let sectionLayoutPending=false;
-function setSectionTitle(id,text){
- const element=$(id);
- if(element.textContent===text)return;
- element.textContent=text;
+let sectionLayoutPending = false;
+function setSectionTitle(id, text) {
+ const element = $(id);
+ if (element.textContent === text) return;
+ element.textContent = text;
  scheduleSectionTools();
 }
-function scheduleSectionTools(){
- if(typeof requestAnimationFrame!=='function'){
+function scheduleSectionTools() {
+ if (typeof requestAnimationFrame !== 'function') {
   fitSectionTools();
   return;
  }
- if(sectionLayoutPending)return;
- sectionLayoutPending=true;
- requestAnimationFrame(()=>{
-  sectionLayoutPending=false;
+ if (sectionLayoutPending) return;
+ sectionLayoutPending = true;
+ requestAnimationFrame(() => {
+  sectionLayoutPending = false;
   fitSectionTools();
  });
 }
-const eventPanel=document.querySelector('.home-panels > .events');
-function fitSectionTools(){
- if(eventPanel){
-  eventPanel.parentElement.classList.toggle('compact-paired-actions',
-   eventPanel.clientWidth<=590||globalThis.innerWidth<=650);
+const eventPanel = document.querySelector('.home-panels > .events');
+function fitSectionTools() {
+ if (eventPanel) {
+  eventPanel.parentElement.classList.toggle(
+   'compact-paired-actions',
+   eventPanel.clientWidth <= 590 || globalThis.innerWidth <= 650,
+  );
  }
- for(const id of ['timeline-header','map-header']){
-  const header=$(id),title=header.querySelector('.header-title'),tools=header.querySelector('.header-tools');
-  if(!title||!tools||tools.hidden)continue;
-  const style=getComputedStyle(header);
-  const available=header.getBoundingClientRect().width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
-  const remaining=available-title.getBoundingClientRect().width-parseFloat(style.columnGap);
-  if(id==='timeline-header'){
+ for (const id of ['timeline-header', 'map-header']) {
+  const header = $(id),
+   title = header.querySelector('.header-title'),
+   tools = header.querySelector('.header-tools');
+  if (!title || !tools || tools.hidden) continue;
+  const style = getComputedStyle(header);
+  const available =
+   header.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const remaining = available - title.getBoundingClientRect().width - parseFloat(style.columnGap);
+  if (id === 'timeline-header') {
    header.classList.remove('tools-on-next-line');
    header.classList.add('measuring-tools');
    delete header.dataset.toolSize;
-   const fitsBesideTitle=tools.getBoundingClientRect().width<=remaining;
-   if(!fitsBesideTitle&&tools.getBoundingClientRect().width>available){
-    header.dataset.toolSize='icons';
-    if(tools.getBoundingClientRect().width>available)header.dataset.toolSize='compact';
+   const fitsBesideTitle = tools.getBoundingClientRect().width <= remaining;
+   if (!fitsBesideTitle && tools.getBoundingClientRect().width > available) {
+    header.dataset.toolSize = 'icons';
+    if (tools.getBoundingClientRect().width > available) header.dataset.toolSize = 'compact';
    }
    header.classList.remove('measuring-tools');
-   header.classList.toggle('tools-on-next-line',!fitsBesideTitle);
-  }else{
+   header.classList.toggle('tools-on-next-line', !fitsBesideTitle);
+  } else {
    header.classList.remove('compact-tools');
-   header.classList.toggle('compact-tools',tools.getBoundingClientRect().width>remaining+.5);
+   header.classList.toggle('compact-tools', tools.getBoundingClientRect().width > remaining + 0.5);
   }
  }
 }
-if(typeof ResizeObserver==='function'){
- const widths=new Map();
- const observer=new ResizeObserver(entries=>{
-  if(entries.every(entry=>widths.get(entry.target)===entry.contentRect.width))return;
-  for(const {target,contentRect} of entries)widths.set(target,contentRect.width);
+if (typeof ResizeObserver === 'function') {
+ const widths = new Map();
+ const observer = new ResizeObserver((entries) => {
+  if (entries.every((entry) => widths.get(entry.target) === entry.contentRect.width)) return;
+  for (const { target, contentRect } of entries) widths.set(target, contentRect.width);
   scheduleSectionTools();
  });
- for(const id of ['timeline-header','map-header'])observer.observe($(id));
- if(eventPanel)observer.observe(eventPanel);
+ for (const id of ['timeline-header', 'map-header']) observer.observe($(id));
+ if (eventPanel) observer.observe(eventPanel);
 }
 
-const floatingHint=$('floating-hint');
-let hintOwner,hintLocked=false,hintTimer;
-function hideFloatingHint(){
+const floatingHint = $('floating-hint');
+let hintOwner,
+ hintLocked = false,
+ hintTimer;
+function hideFloatingHint() {
  clearTimeout(hintTimer);
  hintOwner?.removeAttribute?.('aria-describedby');
  hintOwner?.removeAttribute?.('data-timeline-peek');
- hintOwner=null;
- hintLocked=false;
+ hintOwner = null;
+ hintLocked = false;
  floatingHint.removeAttribute?.('data-timeline');
  floatingHint.removeAttribute?.('data-glide');
- floatingHint.hidden=true;
+ floatingHint.hidden = true;
 }
-function showFloatingHint(owner,label,locked=false){
+function showFloatingHint(owner, label, locked = false) {
  hideFloatingHint();
- hintOwner=owner;
- hintLocked=locked;
- floatingHint.textContent=label;
- floatingHint.hidden=false;
- positionHint(floatingHint,owner.getBoundingClientRect(),{gap:locked?18:8});
- owner.setAttribute('aria-describedby','floating-hint');
+ hintOwner = owner;
+ hintLocked = locked;
+ floatingHint.textContent = label;
+ floatingHint.hidden = false;
+ positionHint(floatingHint, owner.getBoundingClientRect(), { gap: locked ? 18 : 8 });
+ owner.setAttribute('aria-describedby', 'floating-hint');
 }
-function showTimelineHint(owner,locked=false,glide=false){
- const previous=hintOwner;
- const {timelineHint,total,hintHit,hintDates}=owner.dataset;
- const followsColumn=glide&&!floatingHint.hidden&&previous?.dataset.timelineHint&&previous.parentElement===owner.parentElement;
- if(followsColumn)previous.removeAttribute('data-timeline-peek');
+function showTimelineHint(owner, locked = false, glide = false) {
+ const previous = hintOwner;
+ const { timelineHint, total, hintHit, hintDates } = owner.dataset;
+ const followsColumn =
+  glide &&
+  !floatingHint.hidden &&
+  previous?.dataset.timelineHint &&
+  previous.parentElement === owner.parentElement;
+ if (followsColumn) previous.removeAttribute('data-timeline-peek');
  else hideFloatingHint();
- hintOwner=owner;
- hintLocked=locked;
- owner.setAttribute('data-timeline-peek','');
- floatingHint.setAttribute('data-timeline','');
- if(followsColumn)floatingHint.setAttribute('data-glide','');
- const rows=timelineHintRows(total,hintHit||null,hintDates||null);
- floatingHint.innerHTML='<strong class="timeline-hint-title">'+E(timelineHint)+'</strong>'+
-  rows.map(([key,name,count])=>'<span class="timeline-hint-row" data-count="'+key+'"><span>'+name+
-   '</span><b>'+E(count)+'</b></span>').join('');
- floatingHint.hidden=false;
- const anchor=owner.getBoundingClientRect();
- const stackTop=owner.querySelector('.bar-stack')?.getBoundingClientRect().top??anchor.top;
- positionHint(floatingHint,anchor,{sides:locked?['top','right','left','bottom']:['right','left','top','bottom'],
-  gap:locked?18:8,sideTop:stackTop-8,glide:true});
+ hintOwner = owner;
+ hintLocked = locked;
+ owner.setAttribute('data-timeline-peek', '');
+ floatingHint.setAttribute('data-timeline', '');
+ if (followsColumn) floatingHint.setAttribute('data-glide', '');
+ const rows = timelineHintRows(total, hintHit || null, hintDates || null);
+ floatingHint.innerHTML =
+  '<strong class="timeline-hint-title">' +
+  E(timelineHint) +
+  '</strong>' +
+  rows
+   .map(
+    ([key, name, count]) =>
+     '<span class="timeline-hint-row" data-count="' +
+     key +
+     '"><span>' +
+     name +
+     '</span><b>' +
+     E(count) +
+     '</b></span>',
+   )
+   .join('');
+ floatingHint.hidden = false;
+ const anchor = owner.getBoundingClientRect();
+ const stackTop = owner.querySelector('.bar-stack')?.getBoundingClientRect().top ?? anchor.top;
+ positionHint(floatingHint, anchor, {
+  sides: locked ? ['top', 'right', 'left', 'bottom'] : ['right', 'left', 'top', 'bottom'],
+  gap: locked ? 18 : 8,
+  sideTop: stackTop - 8,
+  glide: true,
+ });
 }
-function updateFilterHint(id,values){
- const indicator=$(id),description=values.join(' | ');
- if(hintOwner===indicator&&indicator.dataset.hint!==description)hideFloatingHint();
- indicator.dataset.hint=description;
- indicator.hidden=!description;
+function updateFilterHint(id, values) {
+ const indicator = $(id),
+  description = values.join(' | ');
+ if (hintOwner === indicator && indicator.dataset.hint !== description) hideFloatingHint();
+ indicator.dataset.hint = description;
+ indicator.hidden = !description;
 }
-for(const indicator of [$('timeline-range-indicator'),$('event-filter-indicator'),...document.querySelectorAll('[data-help-id]')]){
- let touchGesture,longPressed=false;
- const clearTouch=()=>{clearTimeout(touchGesture?.timer);touchGesture=null;};
- const show=locked=>{
-  const label=indicator.dataset.helpId?$(indicator.dataset.helpId).textContent:indicator.dataset.hint;
-  if(label)showFloatingHint(indicator,label,locked);
+for (const indicator of [
+ $('timeline-range-indicator'),
+ $('event-filter-indicator'),
+ ...document.querySelectorAll('[data-help-id]'),
+]) {
+ let touchGesture,
+  longPressed = false;
+ const clearTouch = () => {
+  clearTimeout(touchGesture?.timer);
+  touchGesture = null;
  };
- indicator.addEventListener('focusin',()=>{if(indicator.matches(':focus-visible'))show(false);});
- indicator.onpointerenter=event=>{if(event.pointerType==='mouse')show(false);};
- indicator.onpointerleave=()=>{if(hintOwner===indicator&&!hintLocked)hideFloatingHint();};
- indicator.onblur=()=>{if(hintOwner===indicator)hideFloatingHint();};
- indicator.onpointerdown=event=>{
+ const show = (locked) => {
+  const label = indicator.dataset.helpId ? $(indicator.dataset.helpId).textContent : indicator.dataset.hint;
+  if (label) showFloatingHint(indicator, label, locked);
+ };
+ indicator.addEventListener('focusin', () => {
+  if (indicator.matches(':focus-visible')) show(false);
+ });
+ indicator.onpointerenter = (event) => {
+  if (event.pointerType === 'mouse') show(false);
+ };
+ indicator.onpointerleave = () => {
+  if (hintOwner === indicator && !hintLocked) hideFloatingHint();
+ };
+ indicator.onblur = () => {
+  if (hintOwner === indicator) hideFloatingHint();
+ };
+ indicator.onpointerdown = (event) => {
   clearTouch();
-  longPressed=false;
-  if(event.pointerType!=='touch')return;
-  touchGesture={x:event.clientX,y:event.clientY,timer:setTimeout(()=>{
-   longPressed=true;
-   show(true);
-  },430)};
+  longPressed = false;
+  if (event.pointerType !== 'touch') return;
+  touchGesture = {
+   x: event.clientX,
+   y: event.clientY,
+   timer: setTimeout(() => {
+    longPressed = true;
+    show(true);
+   }, 430),
+  };
  };
- indicator.onpointermove=event=>{
-  if(touchGesture&&Math.hypot(event.clientX-touchGesture.x,event.clientY-touchGesture.y)>6)clearTouch();
+ indicator.onpointermove = (event) => {
+  if (touchGesture && Math.hypot(event.clientX - touchGesture.x, event.clientY - touchGesture.y) > 6)
+   clearTouch();
  };
- indicator.onpointerup=clearTouch;
- indicator.onpointercancel=()=>{clearTouch();if(hintOwner===indicator)hideFloatingHint();};
- indicator.oncontextmenu=event=>{if(touchGesture||longPressed)event.preventDefault();};
- indicator.onclick=()=>{
-  if(longPressed){longPressed=false;return;}
-  if(hintOwner===indicator&&hintLocked)hideFloatingHint();
+ indicator.onpointerup = clearTouch;
+ indicator.onpointercancel = () => {
+  clearTouch();
+  if (hintOwner === indicator) hideFloatingHint();
+ };
+ indicator.oncontextmenu = (event) => {
+  if (touchGesture || longPressed) event.preventDefault();
+ };
+ indicator.onclick = () => {
+  if (longPressed) {
+   longPressed = false;
+   return;
+  }
+  if (hintOwner === indicator && hintLocked) hideFloatingHint();
   else show(true);
  };
 }
-document.addEventListener?.('pointerdown',event=>{
- if(hintOwner&&!hintOwner.contains(event.target)&&statButtonAt(event.target)!==hintOwner)hideFloatingHint();
-},true);
-document.addEventListener?.('scroll',event=>{
- if(event.target===dayGrid&&hintOwner===document.activeElement&&hintOwner?.dataset.day){
-  const {left,right}=hintOwner.getBoundingClientRect(),bounds=dayGrid.getBoundingClientRect();
-  if(left>=bounds.left&&right<=bounds.right)showTimelineHint(hintOwner);
-  else hideFloatingHint();
- }else hideFloatingHint();
-},{capture:true,passive:true});
-globalThis.addEventListener?.('resize',hideFloatingHint,{passive:true});
-document.addEventListener?.('keydown',event=>{
- if(event.key==='Escape'&&hintOwner){
-  hideFloatingHint();
-  event.stopImmediatePropagation();
- }
-},true);
-
-function enableTimelineHold(chart){
- let gesture,handled;
- const stop=()=>{
-  clearTimeout(gesture?.timer);
-  gesture=null;
- };
- chart.addEventListener('pointerdown',event=>{
-  stop();
-  handled=null;
-  if(event.pointerType!=='touch'||!event.isPrimary||!matchMedia('(orientation: portrait)').matches)return;
-  const bar=event.target.closest('.yearbar');
-  if(!bar)return;
-  gesture={id:event.pointerId,x:event.clientX,y:event.clientY,timer:setTimeout(()=>{
-   if(!bar.isConnected)return;
-   handled=event.pointerId;
-   showTimelineHint(bar);
-   hintTimer=setTimeout(hideFloatingHint,2000);
-  },460)};
- },true);
- chart.addEventListener('pointermove',event=>{
-  if(gesture?.id!==event.pointerId)return;
-  if(Math.hypot(event.clientX-gesture.x,event.clientY-gesture.y)<5)return;
-  stop();
-  handled=null;
-  hideFloatingHint();
- },true);
- chart.addEventListener('pointerup',stop,true);
- chart.addEventListener('pointercancel',()=>{
-  stop();
-  handled=null;
-  hideFloatingHint();
- },true);
- chart.addEventListener('click',event=>{
-  if(handled==null||event.detail===0)return;
-  event.preventDefault();
-  event.stopPropagation();
- },true);
- chart.addEventListener('contextmenu',event=>{
-  if(gesture||handled!=null)event.preventDefault();
- });
-}
-function enableOverviewCountTap(chart,selector,scrub=false){
- let tap;
- const moved=event=>Math.hypot(event.clientX-tap.x,event.clientY-tap.y)>8;
- chart.addEventListener('pointerdown',event=>{
-  const item=event.target.closest(selector);
-  tap=event.pointerType==='touch'&&event.isPrimary&&item
-   ?{item,id:event.pointerId,x:event.clientX,y:event.clientY}:null;
- });
- chart.addEventListener('pointermove',event=>{
-  if(tap?.id!==event.pointerId)return;
-  if(!tap.scrubbing){
-   if(!moved(event))return;
-   const horizontal=Math.abs(event.clientX-tap.x)>Math.abs(event.clientY-tap.y);
-   if(!scrub||horizontal!==(scrub==='horizontal')){tap=null;return;}
-   tap.scrubbing=true;
+document.addEventListener?.(
+ 'pointerdown',
+ (event) => {
+  if (hintOwner && !hintOwner.contains(event.target) && statButtonAt(event.target) !== hintOwner)
+   hideFloatingHint();
+ },
+ true,
+);
+document.addEventListener?.(
+ 'scroll',
+ (event) => {
+  if (event.target === dayGrid && hintOwner === document.activeElement && hintOwner?.dataset.day) {
+   const { left, right } = hintOwner.getBoundingClientRect(),
+    bounds = dayGrid.getBoundingClientRect();
+   if (left >= bounds.left && right <= bounds.right) showTimelineHint(hintOwner);
+   else hideFloatingHint();
+  } else hideFloatingHint();
+ },
+ { capture: true, passive: true },
+);
+globalThis.addEventListener?.('resize', hideFloatingHint, { passive: true });
+document.addEventListener?.(
+ 'keydown',
+ (event) => {
+  if (event.key === 'Escape' && hintOwner) {
+   hideFloatingHint();
+   event.stopImmediatePropagation();
   }
-  const item=document.elementFromPoint(event.clientX,event.clientY)?.closest(selector);
-  if(item&&chart.contains(item)&&item!==hintOwner)showTimelineHint(item,true);
- });
- chart.addEventListener('pointercancel',()=>{
-  if(tap?.scrubbing&&hintOwner&&chart.contains(hintOwner))hideFloatingHint();
-  tap=null;
- });
- chart.addEventListener('pointerup',event=>{
-  if(!tap||tap.id!==event.pointerId)return;
-  const {item,scrubbing}=tap, stationary=!moved(event);
-  tap=null;
-  if(!stationary||scrubbing)return;
-  if(hintOwner===item)hideFloatingHint();
- else showTimelineHint(item,true);
+ },
+ true,
+);
+
+function enableTimelineHold(chart) {
+ let gesture, handled;
+ const stop = () => {
+  clearTimeout(gesture?.timer);
+  gesture = null;
+ };
+ chart.addEventListener(
+  'pointerdown',
+  (event) => {
+   stop();
+   handled = null;
+   if (event.pointerType !== 'touch' || !event.isPrimary || !matchMedia('(orientation: portrait)').matches)
+    return;
+   const bar = event.target.closest('.yearbar');
+   if (!bar) return;
+   gesture = {
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    timer: setTimeout(() => {
+     if (!bar.isConnected) return;
+     handled = event.pointerId;
+     showTimelineHint(bar);
+     hintTimer = setTimeout(hideFloatingHint, 2000);
+    }, 460),
+   };
+  },
+  true,
+ );
+ chart.addEventListener(
+  'pointermove',
+  (event) => {
+   if (gesture?.id !== event.pointerId) return;
+   if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 5) return;
+   stop();
+   handled = null;
+   hideFloatingHint();
+  },
+  true,
+ );
+ chart.addEventListener('pointerup', stop, true);
+ chart.addEventListener(
+  'pointercancel',
+  () => {
+   stop();
+   handled = null;
+   hideFloatingHint();
+  },
+  true,
+ );
+ chart.addEventListener(
+  'click',
+  (event) => {
+   if (handled == null || event.detail === 0) return;
+   event.preventDefault();
+   event.stopPropagation();
+  },
+  true,
+ );
+ chart.addEventListener('contextmenu', (event) => {
+  if (gesture || handled != null) event.preventDefault();
  });
 }
-enableOverviewCountTap(overviewBars,'.yearbar','horizontal');
-enableOverviewCountTap(dayGrid,'.timeline-day-cell','vertical');
-function statButtonAt(target){
+function enableOverviewCountTap(chart, selector, scrub = false) {
+ let tap;
+ const moved = (event) => Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 8;
+ chart.addEventListener('pointerdown', (event) => {
+  const item = event.target.closest(selector);
+  tap =
+   event.pointerType === 'touch' && event.isPrimary && item
+    ? { item, id: event.pointerId, x: event.clientX, y: event.clientY }
+    : null;
+ });
+ chart.addEventListener('pointermove', (event) => {
+  if (tap?.id !== event.pointerId) return;
+  if (!tap.scrubbing) {
+   if (!moved(event)) return;
+   const horizontal = Math.abs(event.clientX - tap.x) > Math.abs(event.clientY - tap.y);
+   if (!scrub || horizontal !== (scrub === 'horizontal')) {
+    tap = null;
+    return;
+   }
+   tap.scrubbing = true;
+  }
+  const item = document.elementFromPoint(event.clientX, event.clientY)?.closest(selector);
+  if (item && chart.contains(item) && item !== hintOwner) showTimelineHint(item, true);
+ });
+ chart.addEventListener('pointercancel', () => {
+  if (tap?.scrubbing && hintOwner && chart.contains(hintOwner)) hideFloatingHint();
+  tap = null;
+ });
+ chart.addEventListener('pointerup', (event) => {
+  if (!tap || tap.id !== event.pointerId) return;
+  const { item, scrubbing } = tap,
+   stationary = !moved(event);
+  tap = null;
+  if (!stationary || scrubbing) return;
+  if (hintOwner === item) hideFloatingHint();
+  else showTimelineHint(item, true);
+ });
+}
+enableOverviewCountTap(overviewBars, '.yearbar', 'horizontal');
+enableOverviewCountTap(dayGrid, '.timeline-day-cell', 'vertical');
+function statButtonAt(target) {
  return target.closest?.('.timeline-stat-cell')?.querySelector('[data-stat-index]');
 }
-timeStats.addEventListener('click',event=>{
- const item=statButtonAt(event.target);
- if(!item)return;
- if(hintOwner===item&&hintLocked)hideFloatingHint();
- else showTimelineHint(item,true);
+timeStats.addEventListener('click', (event) => {
+ const item = statButtonAt(event.target);
+ if (!item) return;
+ if (hintOwner === item && hintLocked) hideFloatingHint();
+ else showTimelineHint(item, true);
 });
-for(const chart of [overviewBars,frequencyBars,dayGrid,timeStats]){
- chart.addEventListener('pointermove',event=>{
-  if(event.pointerType!=='mouse'||event.buttons)return;
-  const item=chart===timeStats?statButtonAt(event.target):event.target.closest('[data-timeline-hint]');
-  if(item&&item!==hintOwner)showTimelineHint(item,false,chart!==dayGrid);
-  else if(!item&&hintOwner&&chart.contains(hintOwner)&&!hintLocked)hideFloatingHint();
+for (const chart of [overviewBars, frequencyBars, dayGrid, timeStats]) {
+ chart.addEventListener('pointermove', (event) => {
+  if (event.pointerType !== 'mouse' || event.buttons) return;
+  const item =
+   chart === timeStats ? statButtonAt(event.target) : event.target.closest('[data-timeline-hint]');
+  if (item && item !== hintOwner) showTimelineHint(item, false, chart !== dayGrid);
+  else if (!item && hintOwner && chart.contains(hintOwner) && !hintLocked) hideFloatingHint();
  });
- chart.addEventListener('pointerleave',()=>{
-  if(hintOwner&&chart.contains(hintOwner)&&!hintLocked)hideFloatingHint();
+ chart.addEventListener('pointerleave', () => {
+  if (hintOwner && chart.contains(hintOwner) && !hintLocked) hideFloatingHint();
  });
- chart.addEventListener('pointerdown',event=>{
-  if(event.pointerType==='mouse'&&hintOwner&&chart.contains(hintOwner))hideFloatingHint();
+ chart.addEventListener('pointerdown', (event) => {
+  if (event.pointerType === 'mouse' && hintOwner && chart.contains(hintOwner)) hideFloatingHint();
  });
- chart.addEventListener('focusin',event=>{
-  if(event.target.dataset.timelineHint&&event.target.matches(':focus-visible'))showTimelineHint(event.target);
+ chart.addEventListener('focusin', (event) => {
+  if (event.target.dataset.timelineHint && event.target.matches(':focus-visible'))
+   showTimelineHint(event.target);
  });
- chart.addEventListener('focusout',event=>{
-  if(hintOwner===event.target)hideFloatingHint();
+ chart.addEventListener('focusout', (event) => {
+  if (hintOwner === event.target) hideFloatingHint();
  });
 }
-dayGrid.addEventListener('focusin',event=>{
- const cell=event.target.closest('.timeline-day-cell');
- if(!cell)return;
- const previous=dayGrid.querySelector('[tabindex="0"]');
- if(previous&&previous!==cell)previous.tabIndex=-1;
- cell.tabIndex=0;
- focusedOverviewDay=cell.dataset.day;
+dayGrid.addEventListener('focusin', (event) => {
+ const cell = event.target.closest('.timeline-day-cell');
+ if (!cell) return;
+ const previous = dayGrid.querySelector('[tabindex="0"]');
+ if (previous && previous !== cell) previous.tabIndex = -1;
+ cell.tabIndex = 0;
+ focusedOverviewDay = cell.dataset.day;
 });
-dayGrid.addEventListener('keydown',event=>{
- const cell=event.target.closest('.timeline-day-cell');
- if(!cell||event.altKey||event.ctrlKey||event.metaKey)return;
- const [year,month,day]=cell.dataset.day.split('-').map(Number);
- const offsets={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
- const offset=offsets[event.key];
- if(!offset)return;
+dayGrid.addEventListener('keydown', (event) => {
+ const cell = event.target.closest('.timeline-day-cell');
+ if (!cell || event.altKey || event.ctrlKey || event.metaKey) return;
+ const [year, month, day] = cell.dataset.day.split('-').map(Number);
+ const offsets = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+ const offset = offsets[event.key];
+ if (!offset) return;
  event.preventDefault();
- const [months,days]=offset;
- const monthEnd=new Date(year,month+months,0).getDate();
- const nextDay=dateInputValue(new Date(year,month-1+months,Math.min(day,monthEnd)+days));
- const next=dayGrid.querySelector('[data-day="'+nextDay+'"]');
- if(!next)return;
- next.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
- next.focus({preventScroll:true});
+ const [months, days] = offset;
+ const monthEnd = new Date(year, month + months, 0).getDate();
+ const nextDay = dateInputValue(new Date(year, month - 1 + months, Math.min(day, monthEnd) + days));
+ const next = dayGrid.querySelector('[data-day="' + nextDay + '"]');
+ if (!next) return;
+ next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+ next.focus({ preventScroll: true });
 });
 enableTimelineHold(frequencyBars);
 
-let frequencyGesture,blockFrequencyClick=false;
-function frequencyIndexAt(x,bars){
- const rect=frequencyBars.getBoundingClientRect();
- const hit=document.elementFromPoint(x,rect.top+rect.height/2)?.closest('[data-frequency-bucket]');
- const index=bars.indexOf(hit);
- if(index>=0)return index;
- return Math.max(0,Math.min(bars.length-1,Math.floor((x-rect.left)/rect.width*bars.length)));
+let frequencyGesture,
+ blockFrequencyClick = false;
+function frequencyIndexAt(x, bars) {
+ const rect = frequencyBars.getBoundingClientRect();
+ const hit = document.elementFromPoint(x, rect.top + rect.height / 2)?.closest('[data-frequency-bucket]');
+ const index = bars.indexOf(hit);
+ if (index >= 0) return index;
+ return Math.max(0, Math.min(bars.length - 1, Math.floor(((x - rect.left) / rect.width) * bars.length)));
 }
-function resetFrequencyGesture(){
- if(!frequencyGesture)return;
- for(const bar of frequencyGesture.bars)bar.classList.remove('frequency-preview');
- frequencyGesture=null;
+function resetFrequencyGesture() {
+ if (!frequencyGesture) return;
+ for (const bar of frequencyGesture.bars) bar.classList.remove('frequency-preview');
+ frequencyGesture = null;
 }
-frequencyBars.onpointerdown=event=>{
- if(!event.isPrimary||event.button!==0)return;
- blockFrequencyClick=false;
- const button=event.target.closest('[data-frequency-bucket]');
- if(!button)return;
- const bars=[...frequencyBars.querySelectorAll('[data-frequency-bucket]')];
- const start=bars.indexOf(button);
- if(start<0)return;
- frequencyGesture={id:event.pointerId,x:event.clientX,y:event.clientY,bars,start,dragged:false};
+frequencyBars.onpointerdown = (event) => {
+ if (!event.isPrimary || event.button !== 0) return;
+ blockFrequencyClick = false;
+ const button = event.target.closest('[data-frequency-bucket]');
+ if (!button) return;
+ const bars = [...frequencyBars.querySelectorAll('[data-frequency-bucket]')];
+ const start = bars.indexOf(button);
+ if (start < 0) return;
+ frequencyGesture = { id: event.pointerId, x: event.clientX, y: event.clientY, bars, start, dragged: false };
 };
-frequencyBars.onpointermove=event=>{
- const gesture=frequencyGesture;
- if(!gesture||event.pointerId!==gesture.id)return;
- if(!gesture.dragged){
-  const dx=Math.abs(event.clientX-gesture.x),dy=Math.abs(event.clientY-gesture.y);
-  if(dx<5||dx<dy)return;
-  gesture.dragged=true;
+frequencyBars.onpointermove = (event) => {
+ const gesture = frequencyGesture;
+ if (!gesture || event.pointerId !== gesture.id) return;
+ if (!gesture.dragged) {
+  const dx = Math.abs(event.clientX - gesture.x),
+   dy = Math.abs(event.clientY - gesture.y);
+  if (dx < 5 || dx < dy) return;
+  gesture.dragged = true;
   frequencyBars.setPointerCapture(event.pointerId);
  }
- const end=frequencyIndexAt(event.clientX,gesture.bars);
- for(const [index,bar] of gesture.bars.entries())bar.classList.toggle(
-  'frequency-preview',index>=Math.min(gesture.start,end)&&index<=Math.max(gesture.start,end));
+ const end = frequencyIndexAt(event.clientX, gesture.bars);
+ for (const [index, bar] of gesture.bars.entries())
+  bar.classList.toggle(
+   'frequency-preview',
+   index >= Math.min(gesture.start, end) && index <= Math.max(gesture.start, end),
+  );
 };
-frequencyBars.onpointerup=event=>{
- const gesture=frequencyGesture;
- if(!gesture||event.pointerId!==gesture.id)return;
+frequencyBars.onpointerup = (event) => {
+ const gesture = frequencyGesture;
+ if (!gesture || event.pointerId !== gesture.id) return;
  resetFrequencyGesture();
- if(!gesture.dragged)return;
- blockFrequencyClick=true;
- const end=frequencyIndexAt(event.clientX,gesture.bars);
- const ids=new Set(runtime.activeCriteria.map(item=>item.id));
- const additions=gesture.bars.slice(Math.min(gesture.start,end),Math.max(gesture.start,end)+1)
-  .map(bar=>dateCriterion(getFocusUnit(),Number(bar.dataset.frequencyBucket))).filter(item=>!ids.has(item.id));
- if(additions.length){
+ if (!gesture.dragged) return;
+ blockFrequencyClick = true;
+ const end = frequencyIndexAt(event.clientX, gesture.bars);
+ const ids = new Set(runtime.activeCriteria.map((item) => item.id));
+ const additions = gesture.bars
+  .slice(Math.min(gesture.start, end), Math.max(gesture.start, end) + 1)
+  .map((bar) => dateCriterion(getFocusUnit(), Number(bar.dataset.frequencyBucket)))
+  .filter((item) => !ids.has(item.id));
+ if (additions.length) {
   runtime.activeCriteria.push(...additions);
   refresh();
   fitPoints();
  }
 };
-frequencyBars.onpointercancel=resetFrequencyGesture;
-frequencyBars.onlostpointercapture=event=>{
- if(event.target===frequencyBars)resetFrequencyGesture();
+frequencyBars.onpointercancel = resetFrequencyGesture;
+frequencyBars.onlostpointercapture = (event) => {
+ if (event.target === frequencyBars) resetFrequencyGesture();
 };
-frequencyBars.addEventListener('click',event=>{
- if(!blockFrequencyClick||event.detail===0)return;
- blockFrequencyClick=false;
- event.preventDefault();
- event.stopPropagation();
-},true);
+frequencyBars.addEventListener(
+ 'click',
+ (event) => {
+  if (!blockFrequencyClick || event.detail === 0) return;
+  blockFrequencyClick = false;
+  event.preventDefault();
+  event.stopPropagation();
+ },
+ true,
+);
 
-function inferRegion(lat,lon){const contains=f=>containsPoint(geometryPolygons(f.geometry),lon,lat);const province=runtime.china?.features.find(contains);if(province){const p=province.properties;const city=(runtime.cityBoundaries||runtime.cityBoundaryParts.get(String(p.adcode).slice(0,2)))?.features.find(f=>f.properties.province===p.name&&contains(f));return {country:'中国',province:p.name,city:city?.properties.name||(['北京市','上海市','天津市','重庆市'].includes(p.name)?p.name:'')};}if(!runtime.world)return {};const f=runtime.world.features.find(contains);if(f){return {country:zhCountry(f.properties)};}return {};}
-
-function toWgs(lat,lon,datum){if(datum==='bd09'){const x=lon-.0065,y=lat-.006,z=Math.sqrt(x*x+y*y)-.00002*Math.sin(y*Math.PI*3000/180),theta=Math.atan2(y,x)-.000003*Math.cos(x*Math.PI*3000/180);lat=z*Math.sin(theta);lon=z*Math.cos(theta);datum='gcj02';}return datum==='gcj02'&&isMainland(lat,lon)?gcjToWgs(lat,lon):[lat,lon];}
-function wgsToGcj(lat,lon){
- const [wgsLat,wgsLon]=gcjToWgs(lat,lon);
- return [lat*2-wgsLat,lon*2-wgsLon];
-}
-let activePlaceBasemap,activePlaceNightMode,darkTilesFailed=false;
-function placeProviderKey(){
- const key=runtime.nightMode?nightPlaceProvider:dayPlaceProvider;
- return key==='mella'&&darkTilesFailed?(dayPlaceProvider==='mella'?'qh360':dayPlaceProvider):key;
-}
-const preferredPlaceBasemap=()=>placeBasemaps[placeProviderKey()];
-function displayPoint(lat,lon){
- return mapLevel()==='place'&&activePlaceBasemap?.gcj02&&isMainland(lat,lon)?wgsToGcj(lat,lon):[lat,lon];
-}
-function setProvider(redraw=true){
- const provider=preferredPlaceBasemap(),previous=tiles&&map.hasLayer(tiles)?activePlaceBasemap:null;
- if(tiles)map.removeLayer(tiles);
- activePlaceBasemap=provider;
- activePlaceNightMode=runtime.nightMode;
- const layer=tiles=L.tileLayer(provider.url,{maxZoom:18,...provider.options,
-  className:runtime.nightMode&&provider!==darkBasemap?'muted-night-tiles':''});
- $('provider').value=placeProviderKey();
- let loaded=false;
- layer.on('tileerror',()=>{
-  if(tiles!==layer)return;
-  if(provider===darkBasemap&&!loaded){
-   darkTilesFailed=true;
-   setProvider();
-  }else $('mapnotice').textContent='底图加载失败。请检查网络，或从「底图」菜单切换供应商。';
- });
- layer.on('tileload',()=>{loaded=true;if(tiles===layer)$('mapnotice').textContent='';});
- if(previous&&Boolean(previous.gcj02)!==Boolean(provider.gcj02)){
-  const {lat,lng}=map.getCenter();
-  if(isMainland(lat,lng))map.setView(provider.gcj02?wgsToGcj(lat,lng):gcjToWgs(lat,lng),map.getZoom(),{animate:false});
+function inferRegion(lat, lon) {
+ const contains = (f) => containsPoint(geometryPolygons(f.geometry), lon, lat);
+ const province = runtime.china?.features.find(contains);
+ if (province) {
+  const p = province.properties;
+  const city = (
+   runtime.cityBoundaries || runtime.cityBoundaryParts.get(String(p.adcode).slice(0, 2))
+  )?.features.find((f) => f.properties.province === p.name && contains(f));
+  return {
+   country: '中国',
+   province: p.name,
+   city: city?.properties.name || (['北京市', '上海市', '天津市', '重庆市'].includes(p.name) ? p.name : ''),
+  };
  }
- if(mapLevel()==='place'&&!$('map-body').hidden)tiles.addTo(map);
- if(redraw)draw();
+ if (!runtime.world) return {};
+ const f = runtime.world.features.find(contains);
+ if (f) {
+  return { country: zhCountry(f.properties) };
+ }
+ return {};
 }
-function clearRegionLabels(){for(const layer of regionLabels)map.removeLayer(layer);regionLabels.length=0;}
-function clearOverview(keepLayer){
+
+function toWgs(lat, lon, datum) {
+ if (datum === 'bd09') {
+  const x = lon - 0.0065,
+   y = lat - 0.006,
+   z = Math.sqrt(x * x + y * y) - 0.00002 * Math.sin((y * Math.PI * 3000) / 180),
+   theta = Math.atan2(y, x) - 0.000003 * Math.cos((x * Math.PI * 3000) / 180);
+  lat = z * Math.sin(theta);
+  lon = z * Math.cos(theta);
+  datum = 'gcj02';
+ }
+ return datum === 'gcj02' && isMainland(lat, lon) ? gcjToWgs(lat, lon) : [lat, lon];
+}
+function wgsToGcj(lat, lon) {
+ const [wgsLat, wgsLon] = gcjToWgs(lat, lon);
+ return [lat * 2 - wgsLat, lon * 2 - wgsLon];
+}
+let activePlaceBasemap,
+ activePlaceNightMode,
+ darkTilesFailed = false;
+function placeProviderKey() {
+ const key = runtime.nightMode ? nightPlaceProvider : dayPlaceProvider;
+ return key === 'mella' && darkTilesFailed
+  ? dayPlaceProvider === 'mella'
+    ? 'qh360'
+    : dayPlaceProvider
+  : key;
+}
+const preferredPlaceBasemap = () => placeBasemaps[placeProviderKey()];
+function displayPoint(lat, lon) {
+ return mapLevel() === 'place' && activePlaceBasemap?.gcj02 && isMainland(lat, lon)
+  ? wgsToGcj(lat, lon)
+  : [lat, lon];
+}
+function setProvider(redraw = true) {
+ const provider = preferredPlaceBasemap(),
+  previous = tiles && map.hasLayer(tiles) ? activePlaceBasemap : null;
+ if (tiles) map.removeLayer(tiles);
+ activePlaceBasemap = provider;
+ activePlaceNightMode = runtime.nightMode;
+ const layer = (tiles = L.tileLayer(provider.url, {
+  maxZoom: 18,
+  ...provider.options,
+  className: runtime.nightMode && provider !== darkBasemap ? 'muted-night-tiles' : '',
+ }));
+ $('provider').value = placeProviderKey();
+ let loaded = false;
+ layer.on('tileerror', () => {
+  if (tiles !== layer) return;
+  if (provider === darkBasemap && !loaded) {
+   darkTilesFailed = true;
+   setProvider();
+  } else $('mapnotice').textContent = '底图加载失败。请检查网络，或从「底图」菜单切换供应商。';
+ });
+ layer.on('tileload', () => {
+  loaded = true;
+  if (tiles === layer) $('mapnotice').textContent = '';
+ });
+ if (previous && Boolean(previous.gcj02) !== Boolean(provider.gcj02)) {
+  const { lat, lng } = map.getCenter();
+  if (isMainland(lat, lng))
+   map.setView(provider.gcj02 ? wgsToGcj(lat, lng) : gcjToWgs(lat, lng), map.getZoom(), { animate: false });
+ }
+ if (mapLevel() === 'place' && !$('map-body').hidden) tiles.addTo(map);
+ if (redraw) draw();
+}
+function clearRegionLabels() {
+ for (const layer of regionLabels) map.removeLayer(layer);
+ regionLabels.length = 0;
+}
+function clearOverview(keepLayer) {
  shanghaiBase?.stations.remove();
  clearRegionLabels();
- for(const layer of overviewLayers)if(layer!==keepLayer)map.removeLayer(layer);
- overviewLayers=[];
- boundaryLayer=null;
- $('map').classList.remove('administrative','shanghai-overview');
+ for (const layer of overviewLayers) if (layer !== keepLayer) map.removeLayer(layer);
+ overviewLayers = [];
+ boundaryLayer = null;
+ $('map').classList.remove('administrative', 'shanghai-overview');
 }
-function fitOverview(){
- const level=mapLevel(),bounds=boundaryLayer?.getBounds();
- if(level==='shanghai'){
-  map.invalidateSize({pan:false});
-  const size=map.getSize();
-  if(bounds?.isValid()&&size.x>70&&size.y>70)map.fitBounds(bounds,{padding:[24,24],maxZoom:12,animate:false,reset:true});
+function fitOverview() {
+ const level = mapLevel(),
+  bounds = boundaryLayer?.getBounds();
+ if (level === 'shanghai') {
+  map.invalidateSize({ pan: false });
+  const size = map.getSize();
+  if (bounds?.isValid() && size.x > 70 && size.y > 70)
+   map.fitBounds(bounds, { padding: [24, 24], maxZoom: 12, animate: false, reset: true });
   else showShanghaiCenter();
- }else if(level==='province'||level==='city'){
-  map.fitBounds([[17.9,72.5],[54,135.2]],{padding:[16,14],animate:false});
- }else if(bounds?.isValid())map.fitBounds(bounds,{padding:[35,35],maxZoom:5});
- else map.setView([30,105],3);
+ } else if (level === 'province' || level === 'city') {
+  map.fitBounds(
+   [
+    [17.9, 72.5],
+    [54, 135.2],
+   ],
+   { padding: [16, 14], animate: false },
+  );
+ } else if (bounds?.isValid()) map.fitBounds(bounds, { padding: [35, 35], maxZoom: 5 });
+ else map.setView([30, 105], 3);
 }
-async function enterShanghaiMap(){
+async function enterShanghaiMap() {
  showShanghaiCenter();
- if(!runtime.cityBoundaries||!shanghaiLandmarks){
+ if (!runtime.cityBoundaries || !shanghaiLandmarks) {
   drawOverview();
-  $('mapnotice').textContent='正在加载上海地图…';
-  try{await Promise.all([loadCityBoundaries(),loadShanghaiLandmarks()]);}
- catch{if(mapLevel()==='shanghai')$('mapnotice').textContent='上海地图数据读取失败。请检查网络，然后收起再展开地点面板。';return;}
+  $('mapnotice').textContent = '正在加载上海地图…';
+  try {
+   await Promise.all([loadCityBoundaries(), loadShanghaiLandmarks()]);
+  } catch {
+   if (mapLevel() === 'shanghai')
+    $('mapnotice').textContent = '上海地图数据读取失败。请检查网络，然后收起再展开地点面板。';
+   return;
+  }
  }
- if(mapLevel()!=='shanghai')return;
+ if (mapLevel() !== 'shanghai') return;
  draw();
 }
-function showShanghaiCenter(){
- map.options.zoomSnap=1;
+function showShanghaiCenter() {
+ map.options.zoomSnap = 1;
  map.setMaxZoom(18);
  map.setMinZoom(7);
  // With Leaflet's standard 100 px scale at Shanghai's latitude, zoom 9 shows 20 km.
- map.setView([31.23,121.47],9,{animate:false,reset:true});
+ map.setView([31.23, 121.47], 9, { animate: false, reset: true });
 }
-const mapGeometry=createMapGeometry({getChina:()=>runtime.china,getCityBoundaries:()=>runtime.cityBoundaries});
-const labelPoint=mapGeometry.labelPoint;
-const capitalCoord=mapGeometry.capitalCoord;
-const mapLabels=createMapLabels({
- map,getChina:()=>runtime.china,getPoints:()=>runtime.points,getRegionLabels:()=>regionLabels,getOverviewLayers:()=>overviewLayers,
- labelPoint,capitalCoord,colors,regionLabelPane,
+const mapGeometry = createMapGeometry({
+ getChina: () => runtime.china,
+ getCityBoundaries: () => runtime.cityBoundaries,
 });
-const renderProvinceLabels=mapLabels.renderProvinceLabels;
-const renderCapitals=mapLabels.renderCapitals;
-function zhCountry(pr){if(!pr)return '';const code=String(pr['ISO3166-1-Alpha-2']||pr.ISO_A2||'').toUpperCase();if(countryNames[code])return countryNames[code];const raw=pr.name||pr.ADMIN||pr.NAME;return canonCountry(aliases[raw]||countryNamesByEnglish[raw]||raw||'');}
-const regionLabelsUi=createRegionLabels({
- map,labelPoint,renderProvinceLabels,renderShanghaiFeatureLabels,syncShanghaiStations,clearRegionLabels,cityFeatures,mapLevel,zhCountry,regionLabelPane,
- getWorld:()=>runtime.world,getCityBoundaries:()=>runtime.cityBoundaries,getPoints:()=>runtime.points,getRegionLabels:()=>regionLabels,
+const labelPoint = mapGeometry.labelPoint;
+const capitalCoord = mapGeometry.capitalCoord;
+const mapLabels = createMapLabels({
+ map,
+ getChina: () => runtime.china,
+ getPoints: () => runtime.points,
+ getRegionLabels: () => regionLabels,
+ getOverviewLayers: () => overviewLayers,
+ labelPoint,
+ capitalCoord,
+ colors,
+ regionLabelPane,
 });
-const renderRegionLabels=()=>regionLabelsUi.renderRegionLabels();
-const mapOverview=createMapOverview({
- $,map,L,colors,mapLevel,getChina:()=>runtime.china,getWorld:()=>runtime.world,getCityBoundaries:()=>runtime.cityBoundaries,getPoints:()=>runtime.points,
- getPlaceToggles:()=>placeToggles,getThemeKey:()=>runtime.currentTheme,getAllCityBorders:()=>runtime.allCityBorders,getHighlightCityProvinces:()=>runtime.highlightCityProvinces,
- getOverviewLevel:()=>runtime.overviewLevel,setOverviewLevel:value=>{runtime.overviewLevel=value;},getOverviewLayers:()=>overviewLayers,setBoundaryLayer:value=>{boundaryLayer=value;},
- getTiles:()=>tiles,clearMarkers:()=>mapPlace.clearMarkers(),clearOverview,fitOverview,isDomesticLevel,renderCapitals,renderRegionLabels,
- drawShanghaiOverview:(...args)=>drawShanghaiOverview(...args),loadVisitedCityBoundaries,cityFeatures,shortRegionName,zhCountry,canonCountry,validCoord,bindMapVisit,setMapFilter,
+const renderProvinceLabels = mapLabels.renderProvinceLabels;
+const renderCapitals = mapLabels.renderCapitals;
+function zhCountry(pr) {
+ if (!pr) return '';
+ const code = String(pr['ISO3166-1-Alpha-2'] || pr.ISO_A2 || '').toUpperCase();
+ if (countryNames[code]) return countryNames[code];
+ const raw = pr.name || pr.ADMIN || pr.NAME;
+ return canonCountry(aliases[raw] || countryNamesByEnglish[raw] || raw || '');
+}
+const regionLabelsUi = createRegionLabels({
+ map,
+ labelPoint,
+ renderProvinceLabels,
+ renderShanghaiFeatureLabels,
+ syncShanghaiStations,
+ clearRegionLabels,
+ cityFeatures,
+ mapLevel,
+ zhCountry,
+ regionLabelPane,
+ getWorld: () => runtime.world,
+ getCityBoundaries: () => runtime.cityBoundaries,
+ getPoints: () => runtime.points,
+ getRegionLabels: () => regionLabels,
 });
-const drawOverview=()=>mapOverview.drawOverview();
-$('provider').onchange=()=>{
- const key=$('provider').value;
- if(!Object.hasOwn(placeBasemaps,key))return;
- if(runtime.nightMode)nightPlaceProvider=key;
- else{
-  dayPlaceProvider=key;
-  store.set(STORAGE_KEYS.provider,key);
+const renderRegionLabels = () => regionLabelsUi.renderRegionLabels();
+const mapOverview = createMapOverview({
+ $,
+ map,
+ L,
+ colors,
+ mapLevel,
+ getChina: () => runtime.china,
+ getWorld: () => runtime.world,
+ getCityBoundaries: () => runtime.cityBoundaries,
+ getPoints: () => runtime.points,
+ getPlaceToggles: () => placeToggles,
+ getThemeKey: () => runtime.currentTheme,
+ getAllCityBorders: () => runtime.allCityBorders,
+ getHighlightCityProvinces: () => runtime.highlightCityProvinces,
+ getOverviewLevel: () => runtime.overviewLevel,
+ setOverviewLevel: (value) => {
+  runtime.overviewLevel = value;
+ },
+ getOverviewLayers: () => overviewLayers,
+ setBoundaryLayer: (value) => {
+  boundaryLayer = value;
+ },
+ getTiles: () => tiles,
+ clearMarkers: () => mapPlace.clearMarkers(),
+ clearOverview,
+ fitOverview,
+ isDomesticLevel,
+ renderCapitals,
+ renderRegionLabels,
+ drawShanghaiOverview: (...args) => drawShanghaiOverview(...args),
+ loadVisitedCityBoundaries,
+ cityFeatures,
+ shortRegionName,
+ zhCountry,
+ canonCountry,
+ validCoord,
+ bindMapVisit,
+ setMapFilter,
+});
+const drawOverview = () => mapOverview.drawOverview();
+$('provider').onchange = () => {
+ const key = $('provider').value;
+ if (!Object.hasOwn(placeBasemaps, key)) return;
+ if (runtime.nightMode) nightPlaceProvider = key;
+ else {
+  dayPlaceProvider = key;
+  store.set(STORAGE_KEYS.provider, key);
  }
- darkTilesFailed=false;
+ darkTilesFailed = false;
  setProvider();
 };
-map.on('zoom',event=>{
- if(event.pinch&&mapLevel()!=='place')$('map').classList.add('vector-pinching');
+map.on('zoom', (event) => {
+ if (event.pinch && mapLevel() !== 'place') $('map').classList.add('vector-pinching');
 });
-function finishRegionZoom(){
- if(mapLevel()!=='place')renderRegionLabels();
+function finishRegionZoom() {
+ if (mapLevel() !== 'place') renderRegionLabels();
  $('map').classList.remove('vector-pinching');
 }
-map.on('moveend',finishRegionZoom);
-$('map').addEventListener('touchcancel',finishRegionZoom);
-const narrowDrawers=typeof matchMedia==='function'?matchMedia('(max-width:1280px)'):null;
-const overlayDrawers=typeof matchMedia==='function'?matchMedia('(max-width:650px)'):null;
-let rankDrawerOpen=false, lastOpenedDrawer='rank', drawerResizeTimer, drawerScrollPosition=null;
-function updateDrawerLayout(){
+map.on('moveend', finishRegionZoom);
+$('map').addEventListener('touchcancel', finishRegionZoom);
+const narrowDrawers = typeof matchMedia === 'function' ? matchMedia('(max-width:1280px)') : null;
+const overlayDrawers = typeof matchMedia === 'function' ? matchMedia('(max-width:650px)') : null;
+let rankDrawerOpen = false,
+ lastOpenedDrawer = 'rank',
+ drawerResizeTimer,
+ drawerScrollPosition = null;
+function updateDrawerLayout() {
  syncDrawerOverlay();
- if(!observesMapSize){
+ if (!observesMapSize) {
   clearTimeout(drawerResizeTimer);
-  drawerResizeTimer=setTimeout(()=>map.invalidateSize(),180);
+  drawerResizeTimer = setTimeout(() => map.invalidateSize(), 180);
  }
 }
 // 双栏分割条：可拖动调整时间/事件宽度；不持久化，单屏↔双屏切换后恢复平分
-function setupSplitter(){
- const panel=document.querySelector('.home-panels'),handle=$('home-splitter'),mainEl=document.querySelector('main');
- if(!panel||!handle)return;
- const overview=panel.querySelector('.home-overview');
- let splitActive=false,pointerId=null,grabOffset=0;
- const stop=()=>{pointerId=null;document.body.classList.remove('split-dragging');};
- const update=()=>{
-  const active=getComputedStyle(panel).display==='grid';
-  if(active===splitActive)return;
-  splitActive=active;
-  if(!active){
+function setupSplitter() {
+ const panel = document.querySelector('.home-panels'),
+  handle = $('home-splitter'),
+  mainEl = document.querySelector('main');
+ if (!panel || !handle) return;
+ const overview = panel.querySelector('.home-overview');
+ let splitActive = false,
+  pointerId = null,
+  grabOffset = 0;
+ const stop = () => {
+  pointerId = null;
+  document.body.classList.remove('split-dragging');
+ };
+ const update = () => {
+  const active = getComputedStyle(panel).display === 'grid';
+  if (active === splitActive) return;
+  splitActive = active;
+  if (!active) {
    stop();
    panel.style.removeProperty('--split-left');
   }
  };
- const syncGutter=()=>panel.style.setProperty('--overview-scrollbar',(overview.offsetWidth-overview.clientWidth)+'px');
- if(typeof ResizeObserver==='function'){
+ const syncGutter = () =>
+  panel.style.setProperty('--overview-scrollbar', overview.offsetWidth - overview.clientWidth + 'px');
+ if (typeof ResizeObserver === 'function') {
   new ResizeObserver(update).observe(mainEl);
   new ResizeObserver(syncGutter).observe(overview);
  }
  syncGutter();
- window.addEventListener('resize',update);update();
- const setLeft=clientX=>{
-  const rect=panel.getBoundingClientRect();
-  const minimum=parseFloat(getComputedStyle(panel).getPropertyValue('--split-min'));
-  const left=Math.max(minimum,Math.min(rect.width-minimum-handle.offsetWidth,clientX-rect.left));
-  panel.style.setProperty('--split-left','min('+left+'px, calc(100% - var(--split-min) - var(--split-handle)))');
+ window.addEventListener('resize', update);
+ update();
+ const setLeft = (clientX) => {
+  const rect = panel.getBoundingClientRect();
+  const minimum = parseFloat(getComputedStyle(panel).getPropertyValue('--split-min'));
+  const left = Math.max(minimum, Math.min(rect.width - minimum - handle.offsetWidth, clientX - rect.left));
+  panel.style.setProperty(
+   '--split-left',
+   'min(' + left + 'px, calc(100% - var(--split-min) - var(--split-handle)))',
+  );
  };
- handle.addEventListener('pointerdown',event=>{
-  if(!splitActive||pointerId!==null||event.button!==0)return;
-  pointerId=event.pointerId;
-  grabOffset=event.clientX-handle.getBoundingClientRect().left;
-  handle.focus({preventScroll:true});
+ handle.addEventListener('pointerdown', (event) => {
+  if (!splitActive || pointerId !== null || event.button !== 0) return;
+  pointerId = event.pointerId;
+  grabOffset = event.clientX - handle.getBoundingClientRect().left;
+  handle.focus({ preventScroll: true });
   handle.setPointerCapture(pointerId);
-  document.body.classList.add('split-dragging');event.preventDefault();
+  document.body.classList.add('split-dragging');
+  event.preventDefault();
  });
- window.addEventListener('pointermove',event=>{
-  if(event.pointerId!==pointerId)return;
-  if(event.buttons)setLeft(event.clientX-grabOffset);
+ window.addEventListener('pointermove', (event) => {
+  if (event.pointerId !== pointerId) return;
+  if (event.buttons) setLeft(event.clientX - grabOffset);
   else stop();
  });
- const stopPointer=event=>{if(event.pointerId===pointerId)stop();};
- window.addEventListener('pointerup',stopPointer);
- window.addEventListener('pointercancel',stopPointer);
- window.addEventListener('blur',stop);
- handle.addEventListener('lostpointercapture',stopPointer);
- handle.addEventListener('keydown',event=>{
-  if(!splitActive||!['ArrowLeft','ArrowRight'].includes(event.key))return;
+ const stopPointer = (event) => {
+  if (event.pointerId === pointerId) stop();
+ };
+ window.addEventListener('pointerup', stopPointer);
+ window.addEventListener('pointercancel', stopPointer);
+ window.addEventListener('blur', stop);
+ handle.addEventListener('lostpointercapture', stopPointer);
+ handle.addEventListener('keydown', (event) => {
+  if (!splitActive || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
   event.preventDefault();
-  const current=handle.getBoundingClientRect().left;
-  setLeft(current+(event.key==='ArrowRight'?24:-24));
+  const current = handle.getBoundingClientRect().left;
+  setLeft(current + (event.key === 'ArrowRight' ? 24 : -24));
  });
 }
-function drawer(open,restoreFocus=true){
- if(open&&narrowDrawers?.matches&&settingsOpen)settingsDrawer(false,false);
- rankDrawerOpen=open;
- document.body.classList.toggle('drawer-closed',!open);
- $('drawer').inert=!open;
- $('drawer').setAttribute('aria-hidden',String(!open));
- $('toggle-drawer').setAttribute('aria-expanded',String(open));
- if(open){
-  lastOpenedDrawer='rank';
+function drawer(open, restoreFocus = true) {
+ if (open && narrowDrawers?.matches && settingsOpen) settingsDrawer(false, false);
+ rankDrawerOpen = open;
+ document.body.classList.toggle('drawer-closed', !open);
+ $('drawer').inert = !open;
+ $('drawer').setAttribute('aria-hidden', String(!open));
+ $('toggle-drawer').setAttribute('aria-expanded', String(open));
+ if (open) {
+  lastOpenedDrawer = 'rank';
   renderRank();
  }
  updateDrawerLayout();
- if(restoreFocus){
-  const button=(open&&$('drawer').querySelector('.drawertabs .active'))||$('toggle-drawer');
-  button.focus?.({preventScroll:true});
+ if (restoreFocus) {
+  const button = (open && $('drawer').querySelector('.drawertabs .active')) || $('toggle-drawer');
+  button.focus?.({ preventScroll: true });
  }
 }
-$('toggle-drawer').onclick=()=>drawer(!rankDrawerOpen);
-narrowDrawers?.addEventListener?.('change',event=>{
- if(event.matches&&rankDrawerOpen&&settingsOpen)drawer(false,false);
+$('toggle-drawer').onclick = () => drawer(!rankDrawerOpen);
+narrowDrawers?.addEventListener?.('change', (event) => {
+ if (event.matches && rankDrawerOpen && settingsOpen) drawer(false, false);
 });
-function renderPlaces(){
- if(!$('place-list-details').open)return;
- const query=$('placesearch').value.toLowerCase(),state=$('placestate').value||'all';
- const canonical=name=>baseCoords.get(normalizePlace(name))?.location||name;
- const eventPlaces=source.flatMap(event=>details(event).places);
- const pendingNames=state==='pending'?new Set(applyRules(source.map(event=>({
-  ...details(event),uid:event.uid,start:event.startDate?.toJSDate()||new Date(0),
- })),rules,true).events.flatMap(event=>event.places.map(name=>normalizePlace(canonical(name))))):null;
- const names=[...new Set([...reference.places.map(place=>place.location),...eventPlaces.map(canonical)])];
- names.sort((a,b)=>a.localeCompare(b,'zh-CN'));
- const visible=names.map(name=>({name,row:baseCoords.get(normalizePlace(name))})).filter(({name,row})=>{
-  const searchable=[name,row?.address,row?.type,placeTypes[row?.type],row?.labels,row?.aliases];
-  if(query&&!searchable.join(' ').toLowerCase().includes(query))return false;
-  const excluded=()=>isPlaceExcluded(row||{location:name},rules);
-  switch(state){
-   case 'closed': return isClosed(row?.valid);
-   case 'pending': return pendingNames.has(normalizePlace(name))&&!excluded()&&pos(name)?.precision!=='exact';
-   case 'exact': return pos(name)?.precision==='exact';
-   default: return !excluded();
-  }
- });
- const list=$('placelist');
- list.innerHTML=visible.slice(0,placeLimit).map(({name,row})=>{
-  const type=row?.type&&(placeTypes[row.type]||row.type);
-  const position=validCoord(row)?row:pos(name);
-  const coordinates=coordinateLabel(position===row||position?.precision==='exact'?position:null);
-  const tag=mobileSource?'div':'button';
-  const edit=mobileSource?'':' type="button" data-edit="'+E(name)+'"';
-  return '<'+tag+' class="placeitem"'+edit+' title="'+E(row?.address||name)+'">'
-   +(type?'<span class="place-type type-icon" title="'+E(type)+'" aria-label="'+E(type)+'">'+entityIcon(placeMarkerGlyph(name))+'</span>':'')
-   +'<b>'+E(name)+'</b>'
-   +(isClosed(row?.valid)?'<span class="closed-badge" title="已停业" aria-label="已停业">'+entityIcon('lock')+'</span>':'')
-   +'<span class="place-coordinates">'+E(coordinates)+'</span></'+tag+'>';
- }).join('')||emptyState({icon:'place',text:'无匹配地点',action:'<button type="button" data-open-source-settings>打开数据设置</button>'});
-  list.querySelector('[data-open-source-settings]')?.addEventListener('click',openDataSettings);
- list.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>edit(button.dataset.edit));
- list.querySelectorAll('.place-coordinates').forEach(span=>{
-  const value=span.textContent.trim();
-  if(!value)return;
-  span.title='点击复制坐标';
-  span.style.cursor='pointer';
-  span.onclick=async event=>{
+function renderPlaces() {
+ if (!$('place-list-details').open) return;
+ const query = $('placesearch').value.toLowerCase(),
+  state = $('placestate').value || 'all';
+ const canonical = (name) => baseCoords.get(normalizePlace(name))?.location || name;
+ const eventPlaces = source.flatMap((event) => details(event).places);
+ const pendingNames =
+  state === 'pending'
+   ? new Set(
+      applyRules(
+       source.map((event) => ({
+        ...details(event),
+        uid: event.uid,
+        start: event.startDate?.toJSDate() || new Date(0),
+       })),
+       rules,
+       true,
+      ).events.flatMap((event) => event.places.map((name) => normalizePlace(canonical(name)))),
+     )
+   : null;
+ const names = [
+  ...new Set([...reference.places.map((place) => place.location), ...eventPlaces.map(canonical)]),
+ ];
+ names.sort((a, b) => a.localeCompare(b, 'zh-CN'));
+ const visible = names
+  .map((name) => ({ name, row: baseCoords.get(normalizePlace(name)) }))
+  .filter(({ name, row }) => {
+   const searchable = [name, row?.address, row?.type, placeTypes[row?.type], row?.labels, row?.aliases];
+   if (query && !searchable.join(' ').toLowerCase().includes(query)) return false;
+   const excluded = () => isPlaceExcluded(row || { location: name }, rules);
+   switch (state) {
+    case 'closed':
+     return isClosed(row?.valid);
+    case 'pending':
+     return pendingNames.has(normalizePlace(name)) && !excluded() && pos(name)?.precision !== 'exact';
+    case 'exact':
+     return pos(name)?.precision === 'exact';
+    default:
+     return !excluded();
+   }
+  });
+ const list = $('placelist');
+ list.innerHTML =
+  visible
+   .slice(0, placeLimit)
+   .map(({ name, row }) => {
+    const type = row?.type && (placeTypes[row.type] || row.type);
+    const position = validCoord(row) ? row : pos(name);
+    const coordinates = coordinateLabel(
+     position === row || position?.precision === 'exact' ? position : null,
+    );
+    const tag = mobileSource ? 'div' : 'button';
+    const edit = mobileSource ? '' : ' type="button" data-edit="' + E(name) + '"';
+    return (
+     '<' +
+     tag +
+     ' class="placeitem"' +
+     edit +
+     ' title="' +
+     E(row?.address || name) +
+     '">' +
+     (type
+      ? '<span class="place-type type-icon" title="' +
+        E(type) +
+        '" aria-label="' +
+        E(type) +
+        '">' +
+        entityIcon(placeMarkerGlyph(name)) +
+        '</span>'
+      : '') +
+     '<b>' +
+     E(name) +
+     '</b>' +
+     (isClosed(row?.valid)
+      ? '<span class="closed-badge" title="已停业" aria-label="已停业">' + entityIcon('lock') + '</span>'
+      : '') +
+     '<span class="place-coordinates">' +
+     E(coordinates) +
+     '</span></' +
+     tag +
+     '>'
+    );
+   })
+   .join('') ||
+  emptyState({
+   icon: 'place',
+   text: '无匹配地点',
+   action: '<button type="button" data-open-source-settings>打开数据设置</button>',
+  });
+ list.querySelector('[data-open-source-settings]')?.addEventListener('click', openDataSettings);
+ list.querySelectorAll('[data-edit]').forEach((button) => (button.onclick = () => edit(button.dataset.edit)));
+ list.querySelectorAll('.place-coordinates').forEach((span) => {
+  const value = span.textContent.trim();
+  if (!value) return;
+  span.title = '点击复制坐标';
+  span.style.cursor = 'pointer';
+  span.onclick = async (event) => {
    event.preventDefault();
    event.stopPropagation();
-   try{
-    if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(value);
-    else{
-     const area=document.createElement('textarea');
-     area.value=value;area.style.position='fixed';area.style.opacity='0';
-     document.body.append(area);area.select();document.execCommand('copy');area.remove();
+   try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
+    else {
+     const area = document.createElement('textarea');
+     area.value = value;
+     area.style.position = 'fixed';
+     area.style.opacity = '0';
+     document.body.append(area);
+     area.select();
+     document.execCommand('copy');
+     area.remove();
     }
     toast.show('坐标已复制');
-   }catch{toast.show('复制失败',{tone:'error'});}
+   } catch {
+    toast.show('复制失败', { tone: 'error' });
+   }
   };
  });
- $('placemore').hidden=visible.length<=placeLimit;
+ $('placemore').hidden = visible.length <= placeLimit;
 }
-$('placesearch').oninput=$('placestate').onchange=()=>{placeLimit=managementPageSize;renderPlaces();};$('placemore').onclick=()=>{placeLimit+=managementPageSize;renderPlaces();};
+$('placesearch').oninput = $('placestate').onchange = () => {
+ placeLimit = managementPageSize;
+ renderPlaces();
+};
+$('placemore').onclick = () => {
+ placeLimit += managementPageSize;
+ renderPlaces();
+};
 
+function isMainland(lat, lon) {
+ if (!runtime.china || lon < 72 || lon > 136 || lat < 17 || lat > 55) return false;
+ return runtime.china.features.some(
+  (f) =>
+   !['香港特别行政区', '澳门特别行政区', '台湾省'].includes(f.properties.name) &&
+   containsPoint(geometryPolygons(f.geometry), lon, lat),
+ );
+}
 
-
-function isMainland(lat,lon){if(!runtime.china||lon<72||lon>136||lat<17||lat>55)return false;return runtime.china.features.some(f=>!['香港特别行政区','澳门特别行政区','台湾省'].includes(f.properties.name)&&containsPoint(geometryPolygons(f.geometry),lon,lat));}
-
-function applyTheme(key){
- runtime.currentTheme=resolveTheme(key);
- const theme=colors();
- $('theme-current').textContent=theme.name;
- document.body.setAttribute('data-color-mode',runtime.nightMode?'night':'day');
- document.body.style.setProperty('--surface',theme.surface||'#ffffff');
- const hitInk=highlightLabelColor(theme);
- document.body.style.setProperty('--bar-match-ink',hitInk);
- const selectedInk=highlightLabelColor({highlight:theme.accent,dark:theme.dark});
- document.body.style.setProperty('--selected-ink',selectedInk);
- document.body.style.setProperty('--bar-hit-edge',hitInk==='#fff'?theme.dark:theme.soft);
- document.body.style.setProperty('--bar-date-edge',selectedInk==='#fff'?theme.dark:theme.soft);
- for(const [tone,value] of Object.entries(theme)){
-  if(tone!=='name')document.body.style.setProperty('--'+(tone==='dark'?'deep':tone),value);
+function applyTheme(key) {
+ runtime.currentTheme = resolveTheme(key);
+ const theme = colors();
+ $('theme-current').textContent = theme.name;
+ document.body.setAttribute('data-color-mode', runtime.nightMode ? 'night' : 'day');
+ document.body.style.setProperty('--surface', theme.surface || '#ffffff');
+ const hitInk = highlightLabelColor(theme);
+ document.body.style.setProperty('--bar-match-ink', hitInk);
+ const selectedInk = highlightLabelColor({ highlight: theme.accent, dark: theme.dark });
+ document.body.style.setProperty('--selected-ink', selectedInk);
+ document.body.style.setProperty('--bar-hit-edge', hitInk === '#fff' ? theme.dark : theme.soft);
+ document.body.style.setProperty('--bar-date-edge', selectedInk === '#fff' ? theme.dark : theme.soft);
+ for (const [tone, value] of Object.entries(theme)) {
+  if (tone !== 'name') document.body.style.setProperty('--' + (tone === 'dark' ? 'deep' : tone), value);
  }
- document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme.canvas);
- document.body.setAttribute('data-theme',runtime.currentTheme);
- store.set(STORAGE_KEYS.theme,runtime.currentTheme);
- if(!collapsedSections.map)draw();
+ document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.canvas);
+ document.body.setAttribute('data-theme', runtime.currentTheme);
+ store.set(STORAGE_KEYS.theme, runtime.currentTheme);
+ if (!collapsedSections.map) draw();
 }
-const themeOptions=createThemeOptions({
- $,E,entityIcon,palettes,nightPalettes,
- getTheme:()=>runtime.currentTheme,
- onPickTheme:key=>applyTheme(key),
- getNightMode:()=>runtime.nightMode,
- getNightPref:()=>runtime.nightPref,
- onPickNight:pref=>setNightPreference(pref),
+const themeOptions = createThemeOptions({
+ $,
+ E,
+ entityIcon,
+ palettes,
+ nightPalettes,
+ getTheme: () => runtime.currentTheme,
+ onPickTheme: (key) => applyTheme(key),
+ getNightMode: () => runtime.nightMode,
+ getNightPref: () => runtime.nightPref,
+ onPickNight: (pref) => setNightPreference(pref),
 });
-const renderThemeOptions=()=>themeOptions.renderThemeOptions();
-const renderThemePreview=key=>themeOptions.renderThemePreview(key);
-const syncModeUi=()=>themeOptions.syncModeUi();
+const renderThemeOptions = () => themeOptions.renderThemeOptions();
+const renderThemePreview = (key) => themeOptions.renderThemePreview(key);
+const syncModeUi = () => themeOptions.syncModeUi();
 
-function preferredNight(){return runtime.nightPref==='auto'?(nightQuery?nightQuery.matches:false):runtime.nightPref==='night';}
-function applyNightMode(){
- runtime.nightMode=preferredNight();
- darkTilesFailed=false;
- if(runtime.nightMode)nightPlaceProvider='mella';
- store.set(STORAGE_KEYS.night,runtime.nightMode?'1':'0');
+function preferredNight() {
+ return runtime.nightPref === 'auto'
+  ? nightQuery
+    ? nightQuery.matches
+    : false
+  : runtime.nightPref === 'night';
+}
+function applyNightMode() {
+ runtime.nightMode = preferredNight();
+ darkTilesFailed = false;
+ if (runtime.nightMode) nightPlaceProvider = 'mella';
+ store.set(STORAGE_KEYS.night, runtime.nightMode ? '1' : '0');
  applyTheme(runtime.currentTheme);
  syncModeUi();
  renderThemePreview(runtime.currentTheme);
 }
-function setNightPreference(pref){
- runtime.nightPref=['auto','day','night'].includes(pref)?pref:'auto';
- store.set(STORAGE_KEYS.nightPref,runtime.nightPref);
+function setNightPreference(pref) {
+ runtime.nightPref = ['auto', 'day', 'night'].includes(pref) ? pref : 'auto';
+ store.set(STORAGE_KEYS.nightPref, runtime.nightPref);
  applyNightMode();
 }
-if(nightQuery){
- const onSystemThemeChange=()=>{if(runtime.nightPref==='auto')applyNightMode();};
- if(nightQuery.addEventListener)nightQuery.addEventListener('change',onSystemThemeChange);
- else if(nightQuery.addListener)nightQuery.addListener(onSystemThemeChange);
+if (nightQuery) {
+ const onSystemThemeChange = () => {
+  if (runtime.nightPref === 'auto') applyNightMode();
+ };
+ if (nightQuery.addEventListener) nightQuery.addEventListener('change', onSystemThemeChange);
+ else if (nightQuery.addListener) nightQuery.addListener(onSystemThemeChange);
 }
-for(const [id,render] of [['rule-list-details',renderBlacklist],['theme-list-details',renderThemeOptions]]){
- $(id).ontoggle=()=>{if($(id).open)render();};
+for (const [id, render] of [
+ ['rule-list-details', renderBlacklist],
+ ['theme-list-details', renderThemeOptions],
+]) {
+ $(id).ontoggle = () => {
+  if ($(id).open) render();
+ };
 }
-$('place-list-details').ontoggle=()=>{
- if(!$('place-list-details').open)return;
+$('place-list-details').ontoggle = () => {
+ if (!$('place-list-details').open) return;
  renderPlaces();
- if(!runtime.china)void loadChina().then(renderPlaces).catch(()=>{});
+ if (!runtime.china)
+  void loadChina()
+   .then(renderPlaces)
+   .catch(() => {});
 };
-const sectionsUi=createSections({
- $,map,getPickMode:()=>pickMode,finishPlacePick,getHintOwner:()=>hintOwner,hideFloatingHint,scheduleSectionTools,loadMainMap,renderTimePanel,applySearchVisibility,
+const sectionsUi = createSections({
+ $,
+ map,
+ getPickMode: () => pickMode,
+ finishPlacePick,
+ getHintOwner: () => hintOwner,
+ hideFloatingHint,
+ scheduleSectionTools,
+ loadMainMap,
+ renderTimePanel,
+ applySearchVisibility,
 });
-const setSectionCollapsed=sectionsUi.setSectionCollapsed;
+const setSectionCollapsed = sectionsUi.setSectionCollapsed;
 applyTheme(runtime.currentTheme);
 
-function settingsDrawer(open,restoreFocus=true){
- if(open&&narrowDrawers?.matches&&rankDrawerOpen)drawer(false,false);
- settingsOpen=open;
- if(open)lastOpenedDrawer='settings';
- if(open&&activePanel==='data')renderPlaces();
- document.body.classList.toggle('settings-open',open);
- $('settings-drawer').inert=!open;
- $('settings-drawer').setAttribute('aria-hidden',String(!open));
- $('toggle-settings').setAttribute('aria-expanded',String(open));
+function settingsDrawer(open, restoreFocus = true) {
+ if (open && narrowDrawers?.matches && rankDrawerOpen) drawer(false, false);
+ settingsOpen = open;
+ if (open) lastOpenedDrawer = 'settings';
+ if (open && activePanel === 'data') renderPlaces();
+ document.body.classList.toggle('settings-open', open);
+ $('settings-drawer').inert = !open;
+ $('settings-drawer').setAttribute('aria-hidden', String(!open));
+ $('toggle-settings').setAttribute('aria-expanded', String(open));
  updateDrawerLayout();
- if(restoreFocus){
-  const button=(open&&$('settings-drawer').querySelector('.settings-tabs .active'))||$('toggle-settings');
-  button.focus?.({preventScroll:true});
+ if (restoreFocus) {
+  const button =
+   (open && $('settings-drawer').querySelector('.settings-tabs .active')) || $('toggle-settings');
+  button.focus?.({ preventScroll: true });
  }
 }
-$('toggle-settings').onclick=()=>settingsDrawer(!settingsOpen);
-function syncDrawerOverlay(){
- const active=Boolean(overlayDrawers?.matches&&(rankDrawerOpen||settingsOpen));
- const overlay=$('drawer-scrim'),main=document.querySelector('main');
- overlay.hidden=!active;
- if(main)main.inert=active;
- for(const [id,open] of [['drawer',rankDrawerOpen],['settings-drawer',settingsOpen]]){
-  const panel=$(id);
-  if(active&&open){
-   panel.setAttribute('role','dialog');
-   panel.setAttribute('aria-modal','true');
-  }else{
+$('toggle-settings').onclick = () => settingsDrawer(!settingsOpen);
+function syncDrawerOverlay() {
+ const active = Boolean(overlayDrawers?.matches && (rankDrawerOpen || settingsOpen));
+ const overlay = $('drawer-scrim'),
+  main = document.querySelector('main');
+ overlay.hidden = !active;
+ if (main) main.inert = active;
+ for (const [id, open] of [
+  ['drawer', rankDrawerOpen],
+  ['settings-drawer', settingsOpen],
+ ]) {
+  const panel = $(id);
+  if (active && open) {
+   panel.setAttribute('role', 'dialog');
+   panel.setAttribute('aria-modal', 'true');
+  } else {
    panel.removeAttribute?.('role');
    panel.removeAttribute?.('aria-modal');
   }
  }
- if(active&&drawerScrollPosition===null){
-  drawerScrollPosition=window.scrollY;
-  document.body.style.setProperty('--drawer-scroll-offset',-drawerScrollPosition+'px');
+ if (active && drawerScrollPosition === null) {
+  drawerScrollPosition = window.scrollY;
+  document.body.style.setProperty('--drawer-scroll-offset', -drawerScrollPosition + 'px');
   document.body.classList.add('drawer-modal');
- }else if(!active&&drawerScrollPosition!==null){
-  const top=drawerScrollPosition;
-  drawerScrollPosition=null;
+ } else if (!active && drawerScrollPosition !== null) {
+  const top = drawerScrollPosition;
+  drawerScrollPosition = null;
   document.body.classList.remove('drawer-modal');
-  document.body.style.setProperty('--drawer-scroll-offset','');
-  window.scrollTo({top,behavior:'instant'});
+  document.body.style.setProperty('--drawer-scroll-offset', '');
+  window.scrollTo({ top, behavior: 'instant' });
  }
 }
-$('close-rank-drawer').onclick=()=>drawer(false);
-$('close-settings-drawer').onclick=()=>settingsDrawer(false);
-drawer(false,false);
-overlayDrawers?.addEventListener?.('change',syncDrawerOverlay);
-for(const [id,direction,close] of [['drawer',-1,drawer],['settings-drawer',1,settingsDrawer]]){
- const panel=$(id);
- let touch,suppressClick=false;
- panel.addEventListener('pointerdown',event=>{
-  touch=null;
-  suppressClick=false;
-  if(event.pointerType!=='touch'||!event.isPrimary||event.target.closest('input,select,textarea,[contenteditable]'))return;
-  touch={id:event.pointerId,x:event.clientX,y:event.clientY};
+$('close-rank-drawer').onclick = () => drawer(false);
+$('close-settings-drawer').onclick = () => settingsDrawer(false);
+drawer(false, false);
+overlayDrawers?.addEventListener?.('change', syncDrawerOverlay);
+for (const [id, direction, close] of [
+ ['drawer', -1, drawer],
+ ['settings-drawer', 1, settingsDrawer],
+]) {
+ const panel = $(id);
+ let touch,
+  suppressClick = false;
+ panel.addEventListener('pointerdown', (event) => {
+  touch = null;
+  suppressClick = false;
+  if (
+   event.pointerType !== 'touch' ||
+   !event.isPrimary ||
+   event.target.closest('input,select,textarea,[contenteditable]')
+  )
+   return;
+  touch = { id: event.pointerId, x: event.clientX, y: event.clientY };
  });
- panel.addEventListener('pointerup',event=>{
-  if(touch?.id!==event.pointerId)return;
-  const distance=direction*(event.clientX-touch.x),vertical=Math.abs(event.clientY-touch.y);
-  touch=null;
-  if(distance<48||distance<1.6*vertical)return;
-  suppressClick=true;
+ panel.addEventListener('pointerup', (event) => {
+  if (touch?.id !== event.pointerId) return;
+  const distance = direction * (event.clientX - touch.x),
+   vertical = Math.abs(event.clientY - touch.y);
+  touch = null;
+  if (distance < 48 || distance < 1.6 * vertical) return;
+  suppressClick = true;
   event.preventDefault();
   close(false);
  });
- panel.addEventListener('pointercancel',()=>{touch=null;});
- panel.addEventListener('click',event=>{
-  if(!suppressClick||event.detail===0)return;
-  suppressClick=false;
-  event.preventDefault();
-  event.stopImmediatePropagation();
- },true);
+ panel.addEventListener('pointercancel', () => {
+  touch = null;
+ });
+ panel.addEventListener(
+  'click',
+  (event) => {
+   if (!suppressClick || event.detail === 0) return;
+   suppressClick = false;
+   event.preventDefault();
+   event.stopImmediatePropagation();
+  },
+  true,
+ );
 }
 
-document.addEventListener?.('keydown',e=>{
- if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;
- if(pickMode){e.preventDefault();finishPlacePick();return;}
- if(settingsOpen&&(!rankDrawerOpen||lastOpenedDrawer==='settings'))settingsDrawer(false);
- else if(rankDrawerOpen)drawer(false);
+document.addEventListener?.('keydown', (e) => {
+ if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+ if (pickMode) {
+  e.preventDefault();
+  finishPlacePick();
+  return;
+ }
+ if (settingsOpen && (!rankDrawerOpen || lastOpenedDrawer === 'settings')) settingsDrawer(false);
+ else if (rankDrawerOpen) drawer(false);
 });
 
-function showDataTime(key,value){
+function showDataTime(key, value) {
  const date = value ? new Date(value) : null;
- const target=$(sourceTimeIds[key]);
- if(!date||isNaN(date)){
-  target.hidden=true;
-  target.textContent='';
+ const target = $(sourceTimeIds[key]);
+ if (!date || isNaN(date)) {
+  target.hidden = true;
+  target.textContent = '';
   target.removeAttribute?.('datetime');
   return;
  }
- const clock=[date.getHours(),date.getMinutes()].map(n=>String(n).padStart(2,'0')).join(':');
- target.hidden=false;
- target.textContent=dateInputValue(date).replaceAll('-','/')+' '+clock;
- target.setAttribute('datetime',date.toISOString());
+ const clock = [date.getHours(), date.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+ target.hidden = false;
+ target.textContent = dateInputValue(date).replaceAll('-', '/') + ' ' + clock;
+ target.setAttribute('datetime', date.toISOString());
 }
-async function updateDataTimes(keys=Object.keys(sourceTimeIds)){
- try{
-  const response=await fetch('api/meta',{cache:'no-store'});
-  if(!response.ok)return;
-  const times=await response.json();
-  for(const key of keys)showDataTime(key,times[key]);
- }catch{}
+async function updateDataTimes(keys = Object.keys(sourceTimeIds)) {
+ try {
+  const response = await fetch('api/meta', { cache: 'no-store' });
+  if (!response.ok) return;
+  const times = await response.json();
+  for (const key of keys) showDataTime(key, times[key]);
+ } catch {}
 }
-async function requireSourceResponse(response){
- if(response.ok)return;
- const detail=await response.json().catch(()=>null);
- throw Object.assign(Error(detail?.error||'读取失败（'+response.status+'）'),{status:response.status});
+async function requireSourceResponse(response) {
+ if (response.ok) return;
+ const detail = await response.json().catch(() => null);
+ throw Object.assign(Error(detail?.error || '读取失败（' + response.status + '）'), {
+  status: response.status,
+ });
 }
-async function fetchCalendar(){
- const response=await fetch('api/calendar',{cache:'no-store'});
+async function fetchCalendar() {
+ const response = await fetch('api/calendar', { cache: 'no-store' });
  await requireSourceResponse(response);
- const modified=response.headers?.get('Last-Modified');
- if(modified)showDataTime('calendar',modified);
+ const modified = response.headers?.get('Last-Modified');
+ if (modified) showDataTime('calendar', modified);
  return response.text();
 }
-async function readCalendar(keepRange=false){
- load(await fetchCalendar(),keepRange);
+async function readCalendar(keepRange = false) {
+ load(await fetchCalendar(), keepRange);
 }
-async function reloadSource(key){
- if(key==='calendar')await readCalendar(true);
- if(key==='places'){
+async function reloadSource(key) {
+ if (key === 'calendar') await readCalendar(true);
+ if (key === 'places') {
   await readCSV();
   refresh();
  }
- if(key==='blacklist'){
+ if (key === 'blacklist') {
   await readConfigFiles();
-  $('blacklist-error').textContent='';
+  $('blacklist-error').textContent = '';
   renderBlacklist();
-  runtime.timelineKey='';
+  runtime.timelineKey = '';
   refresh();
  }
  await updateDataTimes([key]);
 }
-const sourceStatusIds={calendar:'meta-status',places:'place-reload-status',blacklist:'config-reload-status'};
-const sourceLabels={calendar:'日历',places:'地点表',blacklist:'配置'};
-const sourceHelp={
- calendar:'请从日历应用重新导出 ICS，再选择文件。',
- places:'请检查 place.csv 是否为 UTF-8 CSV，并包含 location、lat、lon 列。',
- blacklist:'请检查 config.json 的 JSON 格式和排除规则。',
+const sourceStatusIds = {
+ calendar: 'meta-status',
+ places: 'place-reload-status',
+ blacklist: 'config-reload-status',
 };
-const loadedSources=new Set(),sourceProblems=new Map();
-function renderSourceAlert(){
- const message=[...sourceProblems].filter(([key])=>key!=='calendar'||loadedSources.has(key))
-  .map(([key,label])=>sourceLabels[key]+'：'+label+'。');
- $('data-source-alert').hidden=!message.length;
- $('data-source-alert-text').textContent=message.join('');
+const sourceLabels = { calendar: '日历', places: '地点表', blacklist: '配置' };
+const sourceHelp = {
+ calendar: '请从日历应用重新导出 ICS，再选择文件。',
+ places: '请检查 place.csv 是否为 UTF-8 CSV，并包含 location、lat、lon 列。',
+ blacklist: '请检查 config.json 的 JSON 格式和排除规则。',
+};
+const loadedSources = new Set(),
+ sourceProblems = new Map();
+function renderSourceAlert() {
+ const message = [...sourceProblems]
+  .filter(([key]) => key !== 'calendar' || loadedSources.has(key))
+  .map(([key, label]) => sourceLabels[key] + '：' + label + '。');
+ $('data-source-alert').hidden = !message.length;
+ $('data-source-alert-text').textContent = message.join('');
 }
-function sourceErrorHelp(key,error){
- if(error.status!==404)return sourceHelp[key];
- return mobileImport?'请先选择并导入文件。':'请把对应文件放入 atlas-data 后重新读取。';
+function sourceErrorHelp(key, error) {
+ if (error.status !== 404) return sourceHelp[key];
+ return mobileImport ? '请先选择并导入文件。' : '请把对应文件放入 atlas-data 后重新读取。';
 }
-function reportSource(key,error,detail){
- const state=$('source-'+key+'-state'),status=$(sourceStatusIds[key]);
+function reportSource(key, error, detail) {
+ const state = $('source-' + key + '-state'),
+  status = $(sourceStatusIds[key]);
  sourceProblems.delete(key);
- if(!error){
+ if (!error) {
   loadedSources.add(key);
-  state.hidden=true;
-  state.textContent=mobileImport?'已导入':'已读取';
-  status.textContent='';
- }else if(mobileImport&&error.status===404&&!loadedSources.has(key)){
-  state.hidden=false;
+  state.hidden = true;
+  state.textContent = mobileImport ? '已导入' : '已读取';
+  status.textContent = '';
+ } else if (mobileImport && error.status === 404 && !loadedSources.has(key)) {
+  state.hidden = false;
   state.removeAttribute?.('data-tone');
-  state.textContent=key==='calendar'?'未导入':'未导入（可选）';
-  status.textContent=detail||'';
- }else{
-  state.hidden=false;
-  state.setAttribute('data-tone','error');
-  const label=error.status===404?'文件缺失':'读取失败';
-  const hasSavedView=loadedSources.has(key);
-  state.textContent=hasSavedView?label+'，仍显示上次数据':label;
-  status.textContent=detail||sourceErrorHelp(key,error);
-  sourceProblems.set(key,state.textContent);
+  state.textContent = key === 'calendar' ? '未导入' : '未导入（可选）';
+  status.textContent = detail || '';
+ } else {
+  state.hidden = false;
+  state.setAttribute('data-tone', 'error');
+  const label = error.status === 404 ? '文件缺失' : '读取失败';
+  const hasSavedView = loadedSources.has(key);
+  state.textContent = hasSavedView ? label + '，仍显示上次数据' : label;
+  status.textContent = detail || sourceErrorHelp(key, error);
+  sourceProblems.set(key, state.textContent);
  }
  renderSourceAlert();
 }
-function openDataSettings(){
- if(!settingsOpen)settingsDrawer(true,false);
+function openDataSettings() {
+ if (!settingsOpen) settingsDrawer(true, false);
  $('settings-data-tab').click();
- $('settings-data-tab').focus?.({preventScroll:true});
+ $('settings-data-tab').focus?.({ preventScroll: true });
 }
-$('inspect-data-sources').onclick=openDataSettings;
-const busySources=new Set();
-async function updateSource(key,button,file){
- if(busySources.has(key))return;
- const status=$(sourceStatusIds[key]);
- const {route}=importTypes[key];
- const syncing=!mobileSource&&button.id==='outlook-calendar-sync';
- const label=syncing?'Outlook 同步':file?'导入'+sourceLabels[key]:'重新读取'+sourceLabels[key];
- const controls=document.querySelectorAll('[data-meta="'+key+'"],[data-upload-source="'+key+'"]'
-  );
+$('inspect-data-sources').onclick = openDataSettings;
+const busySources = new Set();
+async function updateSource(key, button, file) {
+ if (busySources.has(key)) return;
+ const status = $(sourceStatusIds[key]);
+ const { route } = importTypes[key];
+ const syncing = !mobileSource && button.id === 'outlook-calendar-sync';
+ const label = syncing ? 'Outlook 同步' : file ? '导入' + sourceLabels[key] : '重新读取' + sourceLabels[key];
+ const controls = document.querySelectorAll('[data-meta="' + key + '"],[data-upload-source="' + key + '"]');
  busySources.add(key);
- for(const control of controls)control.disabled=true;
- status.textContent=label+'中…';
- let syncResult,reloading=false;
- try{
-  if(syncing){
-   const response=await fetch('api/calendar/outlook-sync',{method:'POST',headers:{'X-Atlas-Write':'1'}});
-   const result=await response.json();
-   if(!response.ok)throw Error(result.error||'Outlook 日历导出失败');
-   syncResult=result;
-  }else if(file){
-   const result=await fetch('api/'+route,{method:'PUT',body:await file.text()});
+ for (const control of controls) control.disabled = true;
+ status.textContent = label + '中…';
+ let syncResult,
+  reloading = false;
+ try {
+  if (syncing) {
+   const response = await fetch('api/calendar/outlook-sync', {
+    method: 'POST',
+    headers: { 'X-Atlas-Write': '1' },
+   });
+   const result = await response.json();
+   if (!response.ok) throw Error(result.error || 'Outlook 日历导出失败');
+   syncResult = result;
+  } else if (file) {
+   const result = await fetch('api/' + route, { method: 'PUT', body: await file.text() });
    await requireSourceResponse(result);
   }
-  reloading=true;
+  reloading = true;
   await reloadSource(key);
   reportSource(key);
-  if(syncing)showSourceToast('Outlook 日历已同步');
-  else if(file){
-   const detail=key==='calendar'?(' · '+($('calendar-source-count')?.textContent||''))
-    :key==='places'?(' · '+(reference.places?.length||0)+' 个地点'):'';
-   showSourceToast(sourceLabels[key]+'已导入'+detail);
+  if (syncing) showSourceToast('Outlook 日历已同步');
+  else if (file) {
+   const detail =
+    key === 'calendar'
+     ? ' · ' + ($('calendar-source-count')?.textContent || '')
+     : key === 'places'
+       ? ' · ' + (reference.places?.length || 0) + ' 个地点'
+       : '';
+   showSourceToast(sourceLabels[key] + '已导入' + detail);
   }
- }catch(error){
-  if(reloading){
-   const detail=syncResult?'Outlook 已同步，页面读取失败。请点击「重新读取」。'
-    :file?'文件已导入，页面读取失败。请点击「重新读取」。':label+'失败：'+error.message+'。'+sourceErrorHelp(key,error);
-   reportSource(key,error,detail);
-  }else{
-   const help=syncing?'请打开经典版 Outlook，确认默认日历已同步后重试。也可导出 ICS 并手动选择。'
-    :sourceErrorHelp(key,error);
-   status.textContent=label+'失败：'+error.message+'。'+help;
+ } catch (error) {
+  if (reloading) {
+   const detail = syncResult
+    ? 'Outlook 已同步，页面读取失败。请点击「重新读取」。'
+    : file
+      ? '文件已导入，页面读取失败。请点击「重新读取」。'
+      : label + '失败：' + error.message + '。' + sourceErrorHelp(key, error);
+   reportSource(key, error, detail);
+  } else {
+   const help = syncing
+    ? '请打开经典版 Outlook，确认默认日历已同步后重试。也可导出 ICS 并手动选择。'
+    : sourceErrorHelp(key, error);
+   status.textContent = label + '失败：' + error.message + '。' + help;
   }
- }finally{
+ } finally {
   busySources.delete(key);
-  for(const control of controls)control.disabled=false;
+  for (const control of controls) control.disabled = false;
  }
 }
-function showSourceToast(message){toast.show(message);}
-for(const button of document.querySelectorAll('[data-meta]')){
- button.onclick=()=>updateSource(button.dataset.meta,button);
+function showSourceToast(message) {
+ toast.show(message);
 }
-if(mobileImport)for(const button of document.querySelectorAll('[data-upload-source]')){
- const key=button.dataset.uploadSource;
- const input=document.createElement('input');
- input.type='file';
- input.accept=importTypes[key].accept;
- input.hidden=true;
- input.onchange=()=>{
-  const file=input.files[0];
-  input.value='';
-  if(file)void updateSource(key,button,file);
- };
- button.after(input);
- button.onclick=()=>input.click();
+for (const button of document.querySelectorAll('[data-meta]')) {
+ button.onclick = () => updateSource(button.dataset.meta, button);
 }
+if (mobileImport)
+ for (const button of document.querySelectorAll('[data-upload-source]')) {
+  const key = button.dataset.uploadSource;
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = importTypes[key].accept;
+  input.hidden = true;
+  input.onchange = () => {
+   const file = input.files[0];
+   input.value = '';
+   if (file) void updateSource(key, button, file);
+  };
+  button.after(input);
+  button.onclick = () => input.click();
+ }
 
-
-function progressTarget(){return document.querySelector('#annual-review[open]')?$('annual-status'):$('mapnotice');}
-async function fetchJsonWithProgress(url,label){
- const response=await fetch(url);
- if(!response.ok)throw Error(label+'读取失败');
- const total=Number(response.headers?.get?.('Content-Length'))||0;
- const target=progressTarget();
- if(!response.body||typeof response.body.getReader!=='function'){
-  const data=await response.json(); if(target)target.textContent=''; return data;
+function progressTarget() {
+ return document.querySelector('#annual-review[open]') ? $('annual-status') : $('mapnotice');
+}
+async function fetchJsonWithProgress(url, label) {
+ const response = await fetch(url);
+ if (!response.ok) throw Error(label + '读取失败');
+ const total = Number(response.headers?.get?.('Content-Length')) || 0;
+ const target = progressTarget();
+ if (!response.body || typeof response.body.getReader !== 'function') {
+  const data = await response.json();
+  if (target) target.textContent = '';
+  return data;
  }
- const reader=response.body.getReader(),chunks=[]; let received=0;
- while(true){
-  const {done,value}=await reader.read(); if(done)break;
-  chunks.push(value); received+=value.length;
-  if(target)target.textContent='正在加载'+label+'… '+(total?Math.round(received/total*100)+'%（'+Math.round(received/1024)+'KB / '+Math.round(total/1024)+'KB）':'已加载 '+Math.round(received/1024)+'KB');
+ const reader = response.body.getReader(),
+  chunks = [];
+ let received = 0;
+ while (true) {
+  const { done, value } = await reader.read();
+  if (done) break;
+  chunks.push(value);
+  received += value.length;
+  if (target)
+   target.textContent =
+    '正在加载' +
+    label +
+    '… ' +
+    (total
+     ? Math.round((received / total) * 100) +
+       '%（' +
+       Math.round(received / 1024) +
+       'KB / ' +
+       Math.round(total / 1024) +
+       'KB）'
+     : '已加载 ' + Math.round(received / 1024) + 'KB');
  }
- const bytes=new Uint8Array(received); let offset=0;
- for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
- const data=JSON.parse(new TextDecoder().decode(bytes));
- if(target)target.textContent='';
+ const bytes = new Uint8Array(received);
+ let offset = 0;
+ for (const chunk of chunks) {
+  bytes.set(chunk, offset);
+  offset += chunk.length;
+ }
+ const data = JSON.parse(new TextDecoder().decode(bytes));
+ if (target) target.textContent = '';
  return data;
 }
-async function loadCityBoundaries(){
- if(runtime.cityBoundaries)return;
- cityBoundaryRequest??=fetchJsonWithProgress('data/city-boundaries.topo.json','城市边界').then(async data=>{
-  const decoded=data?.type==='Topology'?topoFeature(data,data.objects.boundaries):data;
-  runtime.cityBoundaries=decoded;
-  runtime.cities=runtime.cityBoundaries.features.map(f=>f.properties).filter(p=>p.center);
-  setupGaz();
-  cache.clear();
- }).finally(()=>{cityBoundaryRequest=null;});
- await cityBoundaryRequest;
+function decodeTopo(data, objectName) {
+ if (data?.type !== 'Topology') return Promise.resolve(data);
+ const fallback = () => topoFeature(data, data.objects[objectName]);
+ if (typeof Worker !== 'function') return Promise.resolve(fallback());
+ return new Promise((resolve) => {
+  let worker;
+  let settled = false;
+  const done = (value) => {
+   if (settled) return;
+   settled = true;
+   worker?.terminate();
+   resolve(value);
+  };
+  try {
+   worker = new Worker(new URL('./ui/topo-worker.js', import.meta.url), { type: 'module' });
+   worker.onmessage = (event) => (event.data?.ok ? done(event.data.result) : done(fallback()));
+   worker.onerror = () => done(fallback());
+   worker.postMessage({ data, object: objectName });
+  } catch {
+   done(fallback());
+  }
+ });
 }
-let chinaRequest,worldRequest;
-function loadChina(){
- if(runtime.china)return Promise.resolve(runtime.china);
- chinaRequest??=fetch('data/china.topo.json').then(response=>{
-  if(!response.ok)throw Error('全国底图读取失败');
-  return response.json();
- }).then(data=>{
-  runtime.china=data?.type==='Topology'?topoFeature(data,data.objects.china):data;
-  setupGaz();
-  cache.clear();
-  return data;
- }).finally(()=>{chinaRequest=null;});
- return chinaRequest;
-}
-async function loadMainMap(){
- if($('map-body').hidden)return;
- const level=mapLevel(),chinaWasReady=Boolean(runtime.china);
- if(level!=='place')$('map').classList.add('is-loading');
- if(level==='place'){
-  renderMapResults(true);
-  if(chinaWasReady)return;
- }else{
-  draw();
-  $('mapnotice').textContent='正在加载地图…';
- }
- try{
-  if(level==='country'&&!runtime.world)worldRequest??=fetchJsonWithProgress('data/world.topo.json','国家边界').then(data=>{
-   runtime.world=data?.type==='Topology'?topoFeature(data,data.objects.world):data;
+async function loadCityBoundaries() {
+ if (runtime.cityBoundaries) return;
+ cityBoundaryRequest ??= fetchJsonWithProgress('data/city-boundaries.topo.json', '城市边界')
+  .then(async (data) => {
+   const decoded = await decodeTopo(data, 'boundaries');
+   runtime.cityBoundaries = decoded;
+   runtime.cities = runtime.cityBoundaries.features.map((f) => f.properties).filter((p) => p.center);
    setupGaz();
    cache.clear();
-  }).finally(()=>{worldRequest=null;});
-  await Promise.all([loadChina(),level==='country'?worldRequest:null]);
- }catch{
+  })
+  .finally(() => {
+   cityBoundaryRequest = null;
+  });
+ await cityBoundaryRequest;
+}
+let chinaRequest, worldRequest;
+function loadChina() {
+ if (runtime.china) return Promise.resolve(runtime.china);
+ chinaRequest ??= fetch('data/china.topo.json')
+  .then((response) => {
+   if (!response.ok) throw Error('全国底图读取失败');
+   return response.json();
+  })
+  .then(async (data) => {
+   runtime.china = await decodeTopo(data, 'china');
+   setupGaz();
+   cache.clear();
+   return data;
+  })
+  .finally(() => {
+   chinaRequest = null;
+  });
+ return chinaRequest;
+}
+async function loadMainMap() {
+ if ($('map-body').hidden) return;
+ const level = mapLevel(),
+  chinaWasReady = Boolean(runtime.china);
+ if (level !== 'place') $('map').classList.add('is-loading');
+ if (level === 'place') {
+  renderMapResults(true);
+  if (chinaWasReady) return;
+ } else {
+  draw();
+  $('mapnotice').textContent = '正在加载地图…';
+ }
+ try {
+  if (level === 'country' && !runtime.world)
+   worldRequest ??= fetchJsonWithProgress('data/world.topo.json', '国家边界')
+    .then(async (data) => {
+     runtime.world = await decodeTopo(data, 'world');
+     setupGaz();
+     cache.clear();
+    })
+    .finally(() => {
+     worldRequest = null;
+    });
+  await Promise.all([loadChina(), level === 'country' ? worldRequest : null]);
+ } catch {
   $('map').classList.remove('is-loading');
-  if(!$('map-body').hidden&&mapLevel()===level)$('mapnotice').textContent='地图数据读取失败。请检查网络，然后收起再展开地点面板。';
+  if (!$('map-body').hidden && mapLevel() === level)
+   $('mapnotice').textContent = '地图数据读取失败。请检查网络，然后收起再展开地点面板。';
   return;
  }
- if($('map-body').hidden||mapLevel()!==level){$('map').classList.remove('is-loading');return;}
- if(level==='shanghai')await enterShanghaiMap();
+ if ($('map-body').hidden || mapLevel() !== level) {
+  $('map').classList.remove('is-loading');
+  return;
+ }
+ if (level === 'shanghai') await enterShanghaiMap();
  else renderMapResults(true);
  $('map').classList.remove('is-loading');
 }
-function cityFeatures(){
- return runtime.cityBoundaries?.features||[...runtime.cityBoundaryParts.values()].flatMap(part=>part.features);
+function cityFeatures() {
+ return (
+  runtime.cityBoundaries?.features || [...runtime.cityBoundaryParts.values()].flatMap((part) => part.features)
+ );
 }
 let visitedCityRequest;
-function loadVisitedCityBoundaries(){
- if(runtime.cityBoundaries||visitedCityRequest)return;
- visitedCityRequest=loadCityBoundaries().then(()=>{
-  cache.clear();
-  if(mapLevel()==='city'){buildPoints();drawOverview();}
- }).catch(error=>{
-  if(mapLevel()==='city')$('mapnotice').textContent=error.message;
- }).finally(()=>{visitedCityRequest=null;});
+function loadVisitedCityBoundaries() {
+ if (runtime.cityBoundaries || visitedCityRequest) return;
+ visitedCityRequest = loadCityBoundaries()
+  .then(() => {
+   cache.clear();
+   if (mapLevel() === 'city') {
+    buildPoints();
+    drawOverview();
+   }
+  })
+  .catch((error) => {
+   if (mapLevel() === 'city') $('mapnotice').textContent = error.message;
+  })
+  .finally(() => {
+   visitedCityRequest = null;
+  });
 }
-let annualAvailableYears=[];
-const annualData=createAnnualData({
- $,ensureTimelineYears,ensureTimeline,expand,applyRules,
- getSource:()=>source,getTimelineEvents:()=>timelineEvents,getYearBounds:()=>({yearMin,yearMax}),getRules:()=>rules,
- getChina:()=>runtime.china,getCityBoundaries:()=>runtime.cityBoundaries,getBaseCoords:()=>baseCoords,pos,getAvailableYears:()=>annualAvailableYears,activityStats,
+let annualAvailableYears = [];
+const annualData = createAnnualData({
+ $,
+ ensureTimelineYears,
+ ensureTimeline,
+ expand,
+ applyRules,
+ getSource: () => source,
+ getTimelineEvents: () => timelineEvents,
+ getYearBounds: () => ({ yearMin, yearMax }),
+ getRules: () => rules,
+ getChina: () => runtime.china,
+ getCityBoundaries: () => runtime.cityBoundaries,
+ getBaseCoords: () => baseCoords,
+ pos,
+ getAvailableYears: () => annualAvailableYears,
+ activityStats,
 });
-const annualYears=()=>annualData.annualYears();
-const renderAnnualYearSelect=(year,custom)=>annualData.renderAnnualYearSelect(year,custom);
-const reviewEvents=(from,to,includeOverlapping)=>annualData.reviewEvents(from,to,includeOverlapping);
-const reviewPeriod=(from,to,custom)=>annualData.reviewPeriod(from,to,custom);
-const annualVisits=names=>annualData.annualVisits(names);
-const annualStats=period=>annualData.annualStats(period);
+const annualYears = () => annualData.annualYears();
+const renderAnnualYearSelect = (year, custom) => annualData.renderAnnualYearSelect(year, custom);
+const reviewEvents = (from, to, includeOverlapping) => annualData.reviewEvents(from, to, includeOverlapping);
+const reviewPeriod = (from, to, custom) => annualData.reviewPeriod(from, to, custom);
+const annualVisits = (names) => annualData.annualVisits(names);
+const annualStats = (period) => annualData.annualStats(period);
 
-function setupDesktopTypography(){
- if(mobileSource)return;
- const size=$('ui-font-size');
- size.innerHTML=Array.from({length:7},(_,i)=>{
-  const value=12+i;
-  return '<option value="'+value+'">'+value+' px</option>';
+function setupDesktopTypography() {
+ if (mobileSource) return;
+ const size = $('ui-font-size');
+ size.innerHTML = Array.from({ length: 7 }, (_, i) => {
+  const value = 12 + i;
+  return '<option value="' + value + '">' + value + ' px</option>';
  }).join('');
- const savedSize=Number(store.get(STORAGE_KEYS.uiFontSize));
- size.value=Number.isInteger(savedSize)&&savedSize>=12&&savedSize<=18?String(savedSize):'15';
- const apply=()=>{
-  document.body.style.setProperty('--app-font-size',size.value+'px');
+ const savedSize = Number(store.get(STORAGE_KEYS.uiFontSize));
+ size.value = Number.isInteger(savedSize) && savedSize >= 12 && savedSize <= 18 ? String(savedSize) : '15';
+ const apply = () => {
+  document.body.style.setProperty('--app-font-size', size.value + 'px');
   scheduleSectionTools();
  };
- size.onchange=()=>{
-  store.set(STORAGE_KEYS.uiFontSize,size.value);
+ size.onchange = () => {
+  store.set(STORAGE_KEYS.uiFontSize, size.value);
   apply();
  };
  apply();
- $('desktop-typography').hidden=false;
+ $('desktop-typography').hidden = false;
 }
-const trips=createTrips({
- $,E,entityIcon,basemapOptions,basemaps,store,L,pos,validCoord,showMapHint,isMapTouch,stopVisitEvent,createMapLayerMenu:(...args)=>createMapLayerMenu(...args),setupSlidingTabs,ensureTimeline,loadChina,eventKey,rememberFootprintPosition,restoreFootprintPosition,
- openReportPreview:(...args)=>openReportPreview(...args),
- prepareReportPreview:(...args)=>prepareReportPreview(...args),
- getPalette:()=>palettes[runtime.currentTheme],
- getTimelineEvents:()=>timelineEvents,
- getChina:()=>runtime.china,
+const trips = createTrips({
+ $,
+ E,
+ entityIcon,
+ basemapOptions,
+ basemaps,
+ store,
+ L,
+ pos,
+ validCoord,
+ showMapHint,
+ isMapTouch,
+ stopVisitEvent,
+ createMapLayerMenu: (...args) => createMapLayerMenu(...args),
+ setupSlidingTabs,
+ ensureTimeline,
+ loadChina,
+ eventKey,
+ rememberFootprintPosition,
+ restoreFootprintPosition,
+ openReportPreview: (...args) => openReportPreview(...args),
+ prepareReportPreview: (...args) => prepareReportPreview(...args),
+ getPalette: () => palettes[runtime.currentTheme],
+ getTimelineEvents: () => timelineEvents,
+ getChina: () => runtime.china,
 });
-const openTrips=(selected)=>trips.openTrips(selected);
-const clearTripExportMap=()=>trips.clearTripExportMap();
+const openTrips = (selected) => trips.openTrips(selected);
+const clearTripExportMap = () => trips.clearTripExportMap();
 
 setupDesktopTypography();
 setupSplitter();
-let shanghaiLandmarks,shanghaiLandmarkRequest,shanghaiBase,shanghaiLayerControl,domesticLayerControl;
-const createMapLayerMenu=createLayerMenuFactory({getDraw:()=>draw});
-const placeLayerMenu=L.control({position:'topright'});
-placeLayerMenu.onAdd=()=>{
- placeToggles=createMapLayerMenu('place-layer-control',[['heatmap','热力图'],['aggregate','聚合']],
-  name=>placeLayerOptions[name],(name,checked)=>{placeLayerOptions[name]=checked;});
- const basemap=$('place-basemap-control');
+let shanghaiLandmarks, shanghaiLandmarkRequest, shanghaiBase, shanghaiLayerControl, domesticLayerControl;
+const createMapLayerMenu = createLayerMenuFactory({ getDraw: () => draw });
+const placeLayerMenu = L.control({ position: 'topright' });
+placeLayerMenu.onAdd = () => {
+ placeToggles = createMapLayerMenu(
+  'place-layer-control',
+  [
+   ['heatmap', '热力图'],
+   ['aggregate', '聚合'],
+  ],
+  (name) => placeLayerOptions[name],
+  (name, checked) => {
+   placeLayerOptions[name] = checked;
+  },
+ );
+ const basemap = $('place-basemap-control');
  basemap.classList.add('map-basemap-control');
  placeToggles.append?.(basemap);
- basemap.hidden=false;
+ basemap.hidden = false;
  return placeToggles;
 };
 placeLayerMenu.addTo(map);
-const domesticLayerMenu=L.control({position:'topright'});
-domesticLayerMenu.onAdd=()=>{
- domesticLayerControl=createMapLayerMenu('domestic-layer-control',
-  [['province','按省份','domestic-view'],['city','按城市','domestic-view'],
-   ['all-boundaries','全部边界'],['highlight-provinces','高亮到访省份']],
-  key=>key==='all-boundaries'?runtime.allCityBorders:key==='highlight-provinces'?runtime.highlightCityProvinces:key===runtime.domesticLevel,
-  (name,checked)=>{
-   if(isDomesticLevel(name)){
-    runtime.domesticLevel=name;
+const domesticLayerMenu = L.control({ position: 'topright' });
+domesticLayerMenu.onAdd = () => {
+ domesticLayerControl = createMapLayerMenu(
+  'domestic-layer-control',
+  [
+   ['province', '按省份', 'domestic-view'],
+   ['city', '按城市', 'domestic-view'],
+   ['all-boundaries', '全部边界'],
+   ['highlight-provinces', '高亮到访省份'],
+  ],
+  (key) =>
+   key === 'all-boundaries'
+    ? runtime.allCityBorders
+    : key === 'highlight-provinces'
+      ? runtime.highlightCityProvinces
+      : key === runtime.domesticLevel,
+  (name, checked) => {
+   if (isDomesticLevel(name)) {
+    runtime.domesticLevel = name;
     buildPoints();
     return;
    }
-   if(name==='highlight-provinces'){
-    runtime.highlightCityProvinces=checked;
+   if (name === 'highlight-provinces') {
+    runtime.highlightCityProvinces = checked;
     return;
    }
-   runtime.allCityBorders=checked;
-   if(!checked||runtime.cityBoundaries)return;
-   loadCityBoundaries().then(()=>{
-    if(mapLevel()==='city'){buildPoints();draw();}
-   }).catch(error=>{
-    runtime.allCityBorders=false;
-    domesticLayerControl.querySelector('[name="all-boundaries"]').checked=false;
-    if(mapLevel()==='city')$('mapnotice').textContent=error.message;
-   });
-  });
+   runtime.allCityBorders = checked;
+   if (!checked || runtime.cityBoundaries) return;
+   loadCityBoundaries()
+    .then(() => {
+     if (mapLevel() === 'city') {
+      buildPoints();
+      draw();
+     }
+    })
+    .catch((error) => {
+     runtime.allCityBorders = false;
+     domesticLayerControl.querySelector('[name="all-boundaries"]').checked = false;
+     if (mapLevel() === 'city') $('mapnotice').textContent = error.message;
+    });
+  },
+ );
  return domesticLayerControl;
 };
 domesticLayerMenu.addTo(map);
-const shanghaiToggles=L.control({position:'topright'});
-shanghaiToggles.onAdd=()=>{
- shanghaiLayerControl=createMapLayerMenu('shanghai-layer-control',
-  [['metro','轨道交通'],['roads','主要道路'],['boundaries','区行政边界'],['landmarks','主要地标'],['aggregate','聚合地点']],
-  name=>shanghaiLayerOptions[name],(name,checked)=>{
-   shanghaiLayerOptions[name]=checked;
-   store.set(STORAGE_KEYS.shanghaiLayers,JSON.stringify(shanghaiLayerOptions));
-  });
+const shanghaiToggles = L.control({ position: 'topright' });
+shanghaiToggles.onAdd = () => {
+ shanghaiLayerControl = createMapLayerMenu(
+  'shanghai-layer-control',
+  [
+   ['metro', '轨道交通'],
+   ['roads', '主要道路'],
+   ['boundaries', '区行政边界'],
+   ['landmarks', '主要地标'],
+   ['aggregate', '聚合地点'],
+  ],
+  (name) => shanghaiLayerOptions[name],
+  (name, checked) => {
+   shanghaiLayerOptions[name] = checked;
+   store.set(STORAGE_KEYS.shanghaiLayers, JSON.stringify(shanghaiLayerOptions));
+  },
+ );
  return shanghaiLayerControl;
 };
 shanghaiToggles.addTo(map);
-async function loadShanghaiLandmarks(){
- if(shanghaiLandmarks)return;
- shanghaiLandmarkRequest??=fetch('data/shanghai-landmarks.json').then(async response=>{
-  if(!response.ok)throw Error('上海地图数据读取失败');
-  shanghaiLandmarks=await response.json();
- }).finally(()=>{shanghaiLandmarkRequest=null;});
+async function loadShanghaiLandmarks() {
+ if (shanghaiLandmarks) return;
+ shanghaiLandmarkRequest ??= fetch('data/shanghai-landmarks.json')
+  .then(async (response) => {
+   if (!response.ok) throw Error('上海地图数据读取失败');
+   shanghaiLandmarks = await response.json();
+  })
+  .finally(() => {
+   shanghaiLandmarkRequest = null;
+  });
  await shanghaiLandmarkRequest;
 }
-const shanghaiAttribution='<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">'+mapAttribution+'</a>';
-const shanghaiLabelZoom=14,shanghaiStationZoom=14;
-function createShanghaiStations(data){
- const routes=new Map(data.metro.map(line=>[line.ref,line]));
- return L.layerGroup(data.stations.flatMap(({name,platforms})=>platforms.map(({ref,coordinates:[lon,lat]})=>{
-  const {name:lineName,color}=routes.get(ref);
-  return L.circleMarker([lat,lon],{radius:3,color,weight:1,fillColor:'#fff',fillOpacity:1})
-   .bindTooltip(E(name)+' · '+E(lineName),{direction:'top',offset:[0,-4]});
- })));
+const shanghaiAttribution =
+ '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">' +
+ mapAttribution +
+ '</a>';
+const shanghaiLabelZoom = 14,
+ shanghaiStationZoom = 14;
+function createShanghaiStations(data) {
+ const routes = new Map(data.metro.map((line) => [line.ref, line]));
+ return L.layerGroup(
+  data.stations.flatMap(({ name, platforms }) =>
+   platforms.map(({ ref, coordinates: [lon, lat] }) => {
+    const { name: lineName, color } = routes.get(ref);
+    return L.circleMarker([lat, lon], {
+     radius: 3,
+     color,
+     weight: 1,
+     fillColor: '#fff',
+     fillOpacity: 1,
+    }).bindTooltip(E(name) + ' · ' + E(lineName), { direction: 'top', offset: [0, -4] });
+   }),
+  ),
+ );
 }
-function syncShanghaiStations(){
- const stations=shanghaiBase?.stations;
- if(!stations)return;
- const zoom=map.getZoom();
- const visible=mapLevel()==='shanghai'&&shanghaiLayerOptions.metro&&zoom>=shanghaiStationZoom;
- if(visible&&!map.hasLayer(stations)){
+function syncShanghaiStations() {
+ const stations = shanghaiBase?.stations;
+ if (!stations) return;
+ const zoom = map.getZoom();
+ const visible = mapLevel() === 'shanghai' && shanghaiLayerOptions.metro && zoom >= shanghaiStationZoom;
+ if (visible && !map.hasLayer(stations)) {
   stations.addTo(map);
  }
- if(!visible&&map.hasLayer(stations))stations.remove();
+ if (!visible && map.hasLayer(stations)) stations.remove();
 }
-function renderShanghaiFeatureLabels(placed,size){
- if(!shanghaiLandmarks)return;
- const zoom=map.getZoom();
- if(shanghaiLayerOptions.metro&&zoom>=shanghaiStationZoom&&shanghaiBase){
-  shanghaiBase.stations.eachLayer(marker=>{
-   const {x,y}=map.latLngToContainerPoint(marker.getLatLng());
-   if(x>=0&&x<=size.x&&y>=0&&y<=size.y)placed.push({x,y,w:8,h:8});
+function renderShanghaiFeatureLabels(placed, size) {
+ if (!shanghaiLandmarks) return;
+ const zoom = map.getZoom();
+ if (shanghaiLayerOptions.metro && zoom >= shanghaiStationZoom && shanghaiBase) {
+  shanghaiBase.stations.eachLayer((marker) => {
+   const { x, y } = map.latLngToContainerPoint(marker.getLatLng());
+   if (x >= 0 && x <= size.x && y >= 0 && y <= size.y) placed.push({ x, y, w: 8, h: 8 });
   });
  }
- const available=({x,y,w,h})=>x>w/2+4&&x<size.x-w/2-4&&y>h/2+4&&y<size.y-h/2-4&&
-  !placed.some(p=>Math.abs(p.x-x)<(p.w+w)/2+4&&Math.abs(p.y-y)<((p.h||16)+h)/2+2);
- function addLabel(name,point,angle,box,className){
+ const available = ({ x, y, w, h }) =>
+  x > w / 2 + 4 &&
+  x < size.x - w / 2 - 4 &&
+  y > h / 2 + 4 &&
+  y < size.y - h / 2 - 4 &&
+  !placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 4 && Math.abs(p.y - y) < ((p.h || 16) + h) / 2 + 2);
+ function addLabel(name, point, angle, box, className) {
   placed.push(box);
-  const icon=L.divIcon({className:'shanghai-feature-label '+className,
-   html:'<span style="transform:translate(-50%,-50%) rotate('+angle+'deg)">'+E(name)+'</span>',
-   iconSize:[0,0],iconAnchor:[0,0]});
-  regionLabels.push(L.marker(map.containerPointToLatLng(point),{pane:regionLabelPane,icon,interactive:false,keyboard:false}).addTo(map));
+  const icon = L.divIcon({
+   className: 'shanghai-feature-label ' + className,
+   html: '<span style="transform:translate(-50%,-50%) rotate(' + angle + 'deg)">' + E(name) + '</span>',
+   iconSize: [0, 0],
+   iconAnchor: [0, 0],
+  });
+  regionLabels.push(
+   L.marker(map.containerPointToLatLng(point), {
+    pane: regionLabelPane,
+    icon,
+    interactive: false,
+    keyboard: false,
+   }).addTo(map),
+  );
  }
- if(shanghaiLayerOptions.landmarks){
-  for(const {name,coordinates:[lon,lat]} of shanghaiLandmarks.landmarks){
-   const {x,y}=map.latLngToContainerPoint([lat,lon]);
-   const box={x,y:y-13,w:name.length*11+6,h:13};
-   if(available(box))addLabel(name,[x,y-13],0,box,'landmark-label');
+ if (shanghaiLayerOptions.landmarks) {
+  for (const {
+   name,
+   coordinates: [lon, lat],
+  } of shanghaiLandmarks.landmarks) {
+   const { x, y } = map.latLngToContainerPoint([lat, lon]);
+   const box = { x, y: y - 13, w: name.length * 11 + 6, h: 13 };
+   if (available(box)) addLabel(name, [x, y - 13], 0, box, 'landmark-label');
   }
  }
- if(zoom>=13)for(const {name,lines} of shanghaiLandmarks.rivers)addLineLabel(name,lines,'river-label');
- if(zoom<shanghaiLabelZoom)return;
- if(shanghaiLayerOptions.metro){
-  for(const {name,lines,sharedLines,branching} of shanghaiLandmarks.metro){
-   if(branching){
-    for(const line of lines)addLineLabel(name,[line],'rail-label');
-   }else if(!addLineLabel(name,lines,'rail-label')){
-    addLineLabel(name,sharedLines,'rail-label');
+ if (zoom >= 13)
+  for (const { name, lines } of shanghaiLandmarks.rivers) addLineLabel(name, lines, 'river-label');
+ if (zoom < shanghaiLabelZoom) return;
+ if (shanghaiLayerOptions.metro) {
+  for (const { name, lines, sharedLines, branching } of shanghaiLandmarks.metro) {
+   if (branching) {
+    for (const line of lines) addLineLabel(name, [line], 'rail-label');
+   } else if (!addLineLabel(name, lines, 'rail-label')) {
+    addLineLabel(name, sharedLines, 'rail-label');
    }
   }
  }
- if(shanghaiLayerOptions.roads){
-  const features=shanghaiLandmarks.features;
-  for(const {name,lines} of [...features.filter(f=>f.crossing),...features.filter(f=>!f.crossing)]){
-   addLineLabel(name,lines,'road-label');
+ if (shanghaiLayerOptions.roads) {
+  const features = shanghaiLandmarks.features;
+  for (const { name, lines } of [
+   ...features.filter((f) => f.crossing),
+   ...features.filter((f) => !f.crossing),
+  ]) {
+   addLineLabel(name, lines, 'road-label');
   }
  }
- function addLineLabel(name,lines,className){
-  const w=name.length*11+4,h=13;
-  let best, distance=Infinity;
-  for(const line of lines){
-   let prev=map.latLngToContainerPoint([line[0][1],line[0][0]]);
-   for(let i=1;i<line.length;i++){
-    const [lon,lat]=line[i];
-    const next=map.latLngToContainerPoint([lat,lon]);
-    const dx=next.x-prev.x,dy=next.y-prev.y;
-    const from=prev;
-    prev=next;
-    const length=Math.hypot(dx,dy);
-    if(length<10)continue;
-    const t=Math.max(.15,Math.min(.85,((size.x/2-from.x)*dx+(size.y/2-from.y)*dy)/length**2));
-    const x=from.x+t*dx,y=from.y+t*dy;
-    const box={x,y,w:(w*Math.abs(dx)+h*Math.abs(dy))/length,h:(w*Math.abs(dy)+h*Math.abs(dx))/length};
-    const score=Math.hypot(x-size.x/2,y-size.y/2);
-    if(score>=distance||!available(box))continue;
-    const angle=(Math.atan2(dy,dx)*180/Math.PI+270)%180-90;
-    best={x,y,angle,box};
-    distance=score;
+ function addLineLabel(name, lines, className) {
+  const w = name.length * 11 + 4,
+   h = 13;
+  let best,
+   distance = Infinity;
+  for (const line of lines) {
+   let prev = map.latLngToContainerPoint([line[0][1], line[0][0]]);
+   for (let i = 1; i < line.length; i++) {
+    const [lon, lat] = line[i];
+    const next = map.latLngToContainerPoint([lat, lon]);
+    const dx = next.x - prev.x,
+     dy = next.y - prev.y;
+    const from = prev;
+    prev = next;
+    const length = Math.hypot(dx, dy);
+    if (length < 10) continue;
+    const t = Math.max(
+     0.15,
+     Math.min(0.85, ((size.x / 2 - from.x) * dx + (size.y / 2 - from.y) * dy) / length ** 2),
+    );
+    const x = from.x + t * dx,
+     y = from.y + t * dy;
+    const box = {
+     x,
+     y,
+     w: (w * Math.abs(dx) + h * Math.abs(dy)) / length,
+     h: (w * Math.abs(dy) + h * Math.abs(dx)) / length,
+    };
+    const score = Math.hypot(x - size.x / 2, y - size.y / 2);
+    if (score >= distance || !available(box)) continue;
+    const angle = (((Math.atan2(dy, dx) * 180) / Math.PI + 270) % 180) - 90;
+    best = { x, y, angle, box };
+    distance = score;
    }
   }
-  if(best)addLabel(name,[best.x,best.y],best.angle,best.box,className);
+  if (best) addLabel(name, [best.x, best.y], best.angle, best.box, className);
   return Boolean(best);
  }
 }
-const mapShanghai=createMapShanghai({
- $,map,L,E,colors,getNightMode:()=>runtime.nightMode,getChina:()=>runtime.china,getCityBoundaries:()=>runtime.cityBoundaries,
- getShanghaiLandmarks:()=>shanghaiLandmarks,getShanghaiBase:()=>shanghaiBase,setShanghaiBase:value=>{shanghaiBase=value;},
- setOverviewLevel:value=>{runtime.overviewLevel=value;},getOverviewLayers:()=>overviewLayers,setBoundaryLayer:value=>{boundaryLayer=value;},
- shanghaiAttribution,createShanghaiStations,regionLabelPane,shanghaiClusterPane,counts,annualVisits,
- visitClusters,placeClusterOptions,placeVisitIcon,placeMarkerGlyph,markerNames,bindMapVisit,setEntityFilter,renderRegionLabels,
+const mapShanghai = createMapShanghai({
+ $,
+ map,
+ L,
+ E,
+ colors,
+ getNightMode: () => runtime.nightMode,
+ getChina: () => runtime.china,
+ getCityBoundaries: () => runtime.cityBoundaries,
+ getShanghaiLandmarks: () => shanghaiLandmarks,
+ getShanghaiBase: () => shanghaiBase,
+ setShanghaiBase: (value) => {
+  shanghaiBase = value;
+ },
+ setOverviewLevel: (value) => {
+  runtime.overviewLevel = value;
+ },
+ getOverviewLayers: () => overviewLayers,
+ setBoundaryLayer: (value) => {
+  boundaryLayer = value;
+ },
+ shanghaiAttribution,
+ createShanghaiStations,
+ regionLabelPane,
+ shanghaiClusterPane,
+ counts,
+ annualVisits,
+ visitClusters,
+ placeClusterOptions,
+ placeVisitIcon,
+ placeMarkerGlyph,
+ markerNames,
+ bindMapVisit,
+ setEntityFilter,
+ renderRegionLabels,
 });
-const drawShanghaiOverview=()=>mapShanghai.drawShanghaiOverview();
-function setupAnnualMonths(report,highlight,palette,selected){
- const grid=$('annual-months'),title=$('annual-month-heading'),summary=$('annual-month-stats'),list=$('annual-month-places');
- const buttons=[...grid.querySelectorAll('[data-annual-month]')];
- const periodTitle=(report.custom?'统计范围':'全年')+'常去地点 Top 5';
+const drawShanghaiOverview = () => mapShanghai.drawShanghaiOverview();
+function setupAnnualMonths(report, highlight, palette, selected) {
+ const grid = $('annual-months'),
+  title = $('annual-month-heading'),
+  summary = $('annual-month-stats'),
+  list = $('annual-month-places');
+ const buttons = [...grid.querySelectorAll('[data-annual-month]')];
+ const periodTitle = (report.custom ? '统计范围' : '全年') + '常去地点 Top 5';
  let shown;
- const show=month=>{
-  if(month===shown)return;
-  shown=month;
-  for(const [index,button] of buttons.entries())button.classList.toggle('active',index===month);
-  const detail=report.monthDetails[month];
-  title.innerHTML=detail?(month+1)+' 月足迹':(highlight?'<i class="annual-top-dot" style="background:'+palette.highlight+'" aria-hidden="true"></i>':'')+periodTitle;
-  summary.hidden=!detail;
-  summary.textContent=detail?report.months[month]+' 个事件 · '+detail.days+' 天 · '+detail.places+' 个地点':'';
-  list.innerHTML=(detail?.top??report.top).map(([name,total])=>'<div class="annual-row"><span class="annual-name" title="'+E(name)+'">'+E(name)+'</span><b>'+total+'</b></div>').join('')
-   ||emptyState({icon:'place',text:'暂无地点记录'});
+ const show = (month) => {
+  if (month === shown) return;
+  shown = month;
+  for (const [index, button] of buttons.entries()) button.classList.toggle('active', index === month);
+  const detail = report.monthDetails[month];
+  title.innerHTML = detail
+   ? month + 1 + ' 月足迹'
+   : (highlight
+      ? '<i class="annual-top-dot" style="background:' + palette.highlight + '" aria-hidden="true"></i>'
+      : '') + periodTitle;
+  summary.hidden = !detail;
+  summary.textContent = detail
+   ? report.months[month] + ' 个事件 · ' + detail.days + ' 天 · ' + detail.places + ' 个地点'
+   : '';
+  list.innerHTML =
+   (detail?.top ?? report.top)
+    .map(
+     ([name, total]) =>
+      '<div class="annual-row"><span class="annual-name" title="' +
+      E(name) +
+      '">' +
+      E(name) +
+      '</span><b>' +
+      total +
+      '</b></div>',
+    )
+    .join('') || emptyState({ icon: 'place', text: '暂无地点记录' });
  };
- const sync=()=>{
-  for(const [index,button] of buttons.entries())button.setAttribute('aria-pressed',String(index===selected));
+ const sync = () => {
+  for (const [index, button] of buttons.entries())
+   button.setAttribute('aria-pressed', String(index === selected));
   show(selected);
  };
  sync();
- grid.onpointerleave=()=>show(selected);
- grid.onfocusout=event=>{if(!grid.contains(event.relatedTarget))show(selected);};
- for(const [month,button] of buttons.entries()){
-  button.onpointerenter=event=>{if(event.pointerType!=='touch')show(month);};
-  button.onfocus=()=>{if(button.matches(':focus-visible'))show(month);};
-  button.onclick=()=>{
-   selected=selected===month?null:month;
+ grid.onpointerleave = () => show(selected);
+ grid.onfocusout = (event) => {
+  if (!grid.contains(event.relatedTarget)) show(selected);
+ };
+ for (const [month, button] of buttons.entries()) {
+  button.onpointerenter = (event) => {
+   if (event.pointerType !== 'touch') show(month);
+  };
+  button.onfocus = () => {
+   if (button.matches(':focus-visible')) show(month);
+  };
+  button.onclick = () => {
+   selected = selected === month ? null : month;
    sync();
   };
-  button.onkeydown=event=>{
-   const next={ArrowLeft:month-1,ArrowRight:month+1,Home:0,End:11}[event.key];
-   if(next===undefined)return;
+  button.onkeydown = (event) => {
+   const next = { ArrowLeft: month - 1, ArrowRight: month + 1, Home: 0, End: 11 }[event.key];
+   if (next === undefined) return;
    event.preventDefault();
-   buttons[Math.max(0,Math.min(next,11))]?.focus();
+   buttons[Math.max(0, Math.min(next, 11))]?.focus();
   };
  }
- return ()=>selected;
+ return () => selected;
 }
-function reviewStatCards(stats){
- return stats.map(([label,value,detail,help])=>'<div class="annual-stat"><b>'+value
-  +(detail?' <small'+(help?' title="'+E(help)+'" aria-label="'+E(help+' '+detail)+'"':'')+'>'+E(detail)+'</small>':'')
-  +'</b><span>'+E(label)+'</span></div>').join('');
+function reviewStatCards(stats) {
+ return stats
+  .map(
+   ([label, value, detail, help]) =>
+    '<div class="annual-stat"><b>' +
+    value +
+    (detail
+     ? ' <small' +
+       (help ? ' title="' + E(help) + '" aria-label="' + E(help + ' ' + detail) + '"' : '') +
+       '>' +
+       E(detail) +
+       '</small>'
+     : '') +
+    '</b><span>' +
+    E(label) +
+    '</span></div>',
+  )
+  .join('');
 }
-function editMetroExpense(filename){
- const expense=$('annual-metro-expense'),button=$('annual-metro-edit'),key=STORAGE_KEYS.metroExpensePrefix+filename;
- let amount='';
- try{amount=store.get(key)||'';}catch{}
- const display=()=>{
-  expense.hidden=true;
-  button.hidden=false;
-  button.textContent=amount||'—';
-  button.setAttribute('aria-label',amount?'编辑地铁费用，当前 '+amount+' 元':'点击填写地铁费用');
+function editMetroExpense(filename) {
+ const expense = $('annual-metro-expense'),
+  button = $('annual-metro-edit'),
+  key = STORAGE_KEYS.metroExpensePrefix + filename;
+ let amount = '';
+ try {
+  amount = store.get(key) || '';
+ } catch {}
+ const display = () => {
+  expense.hidden = true;
+  button.hidden = false;
+  button.textContent = amount || '—';
+  button.setAttribute('aria-label', amount ? '编辑地铁费用，当前 ' + amount + ' 元' : '点击填写地铁费用');
  };
  display();
- button.onclick=()=>{
-  button.hidden=true;
-  expense.hidden=false;
-  expense.value=amount;
+ button.onclick = () => {
+  button.hidden = true;
+  expense.hidden = false;
+  expense.value = amount;
   expense.focus();
  };
- expense.onblur=()=>{
-  if(expense.hidden)return;
-  if(expense.validity?.valid===false){
-   $('annual-status').textContent='金额须为非负数且最多两位小数，已保留原值。';
-  }else{
-   amount=expense.value;
-   $('annual-status').textContent='';
-   try{if(amount)store.set(key,amount);else store.remove(key);}catch{}
+ expense.onblur = () => {
+  if (expense.hidden) return;
+  if (expense.validity?.valid === false) {
+   $('annual-status').textContent = '金额须为非负数且最多两位小数，已保留原值。';
+  } else {
+   amount = expense.value;
+   $('annual-status').textContent = '';
+   try {
+    if (amount) store.set(key, amount);
+    else store.remove(key);
+   } catch {}
   }
   display();
  };
- expense.onkeydown=event=>{
-  if(event.key!=='Enter'&&event.key!=='Escape')return;
+ expense.onkeydown = (event) => {
+  if (event.key !== 'Enter' && event.key !== 'Escape') return;
   event.stopPropagation();
   event.preventDefault();
-  if(event.key==='Escape')expense.value=amount;
+  if (event.key === 'Escape') expense.value = amount;
   expense.blur();
   button.focus();
  };
- return ()=>amount;
+ return () => amount;
 }
 let annualMapResize;
-function renderAnnual(year,custom=$('annual-year-select').value==='range',selectedMonth=null){
+function renderAnnual(year, custom = $('annual-year-select').value === 'range', selectedMonth = null) {
  annualMapResize?.disconnect();
- const overlay=$('annual-review');
- overlay.dataset.year=year;
- const index=annualAvailableYears.indexOf(year);
- $('annual-prev').disabled=index>=annualAvailableYears.length-1;
- $('annual-next').disabled=index<=0;
- $('annual-prev').hidden=$('annual-next').hidden=custom;
- $('annual-range-controls').hidden=!custom;
- $('annual-title').textContent=custom?'跨年统计':year+' 年度回顾';
- renderAnnualYearSelect(year,custom);
- $('annual-status').textContent='';
- const period=custom?reviewPeriod($('annual-range-from').value,$('annual-range-to').value,true)
-  :reviewPeriod(year+'-01-01',year+'-12-31',false);
- if(!period){
-  $('annual-body').innerHTML='<p class="annual-note">请选择有效的起止日期，结束日期须不早于开始日期。</p>';
-  $('annual-export').disabled=true;
-  $('annual-export').onclick=null;
+ const overlay = $('annual-review');
+ overlay.dataset.year = year;
+ const index = annualAvailableYears.indexOf(year);
+ $('annual-prev').disabled = index >= annualAvailableYears.length - 1;
+ $('annual-next').disabled = index <= 0;
+ $('annual-prev').hidden = $('annual-next').hidden = custom;
+ $('annual-range-controls').hidden = !custom;
+ $('annual-title').textContent = custom ? '跨年统计' : year + ' 年度回顾';
+ renderAnnualYearSelect(year, custom);
+ $('annual-status').textContent = '';
+ const period = custom
+  ? reviewPeriod($('annual-range-from').value, $('annual-range-to').value, true)
+  : reviewPeriod(year + '-01-01', year + '-12-31', false);
+ if (!period) {
+  $('annual-body').innerHTML = '<p class="annual-note">请选择有效的起止日期，结束日期须不早于开始日期。</p>';
+  $('annual-export').disabled = true;
+  $('annual-export').onclick = null;
   return;
  }
- const report=annualStats(period);
- const topPlaces=new Set(report.top.map(([name])=>name));
- const highlight=report.shanghaiPoints.some(place=>topPlaces.has(place.name));
- const peak=Math.max(1,...report.months);
- const bars=report.months.map((v,i)=>{
-  const label=String(v);
-  return '<button type="button" class="annual-mbar" data-annual-month="'+i+'" aria-pressed="false" aria-controls="annual-month-detail" aria-label="'+(i+1)+'月，'+v+' 个事件">'
-   +'<strong style="--month-count-digits:'+label.length+'">'+label+'</strong><i style="--month-ratio:'+v/peak+'"></i><span>'+(i+1)+'</span></button>';
- }).join('');
- const palette=colors();
- const toggle=(id,key,label,position='')=>'<label class="annual-map-toggle'+(position?' '+position:'')+'">'
-  +'<input id="'+id+'" type="checkbox"'+(reviewMapOptions[key]?' checked':'')+'>'+label+'</label>';
- const emphasizeNumbers=text=>text.split(/(\d+)/).map((part,i)=>i%2?'<strong>'+part+'</strong>':E(part)).join('');
- $('annual-body').innerHTML='<div class="annual-map-head"><h3>全国足迹：<span>'+emphasizeNumbers(report.coverage)+'</span></h3>'
-  +'<div class="annual-legend">'+annualLegend.map((label,i)=>'<span><i style="background:'+E([palette.soft,palette.mid,palette.accent][i])+'"></i>'+label+'</span>').join('')
-  +'</div></div><div class="annual-map-frame"><canvas id="annual-map" role="img" aria-label="'+E('全国足迹，'+report.coverage)+'"></canvas>'
-  +'<div class="annual-map-toggles">'+toggle('annual-include-south-china-sea','includeSouthChinaSea','南海诸岛')
-  +toggle('annual-focus-visited','focusVisitedCities','聚焦到访')+'</div></div>'
-  +'<div class="annual-map-head"><h3>上海足迹：<span>'+emphasizeNumbers(report.shanghaiCoverage)+'</span></h3><span class="annual-map-credit">'+shanghaiAttribution+'</span></div>'
-  +'<div class="annual-map-frame"><canvas id="annual-shanghai-map" role="img" aria-label="'+E('上海足迹，'+report.shanghaiCoverage)+'"></canvas>'
-  +'<div id="annual-shanghai-tooltip" class="map-point-hint" role="tooltip" hidden></div>'
-  +'<div class="annual-map-toggles annual-shanghai-toggles">'+toggle('annual-include-chongming','includeChongming','崇明区')
-  +toggle('annual-aggregate-shanghai','aggregateShanghai','聚合地点')+'</div>'
-  +toggle('annual-inner-ring','innerRing','内环','annual-map-toggle-east')+'</div>'
-  +(report.shanghaiNote?'<p class="annual-note">'+E(report.shanghaiNote)+'</p>':'')+'<div class="annual-stats'+(custom?' annual-stats-range':'')+'">'
-  +reviewStatCards(report.stats)
-  +(custom?'':'<div class="annual-stat annual-expense"><b><button id="annual-metro-edit" type="button">—</button>'
-   +'<input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" hidden></b><span>地铁费用</span></div>')
-  +'</div><section class="annual-summary"><h3 id="annual-month-title">'+report.monthTitle+'</h3>'
-  +'<div id="annual-months" class="annual-months" role="group" aria-labelledby="annual-month-title">'+bars+'</div>'
-  +'<div id="annual-month-detail" class="annual-month-detail"><div class="annual-month-detail-head" aria-live="polite"><h4 id="annual-month-heading"></h4>'
-  +'<small id="annual-month-stats" hidden></small></div><div id="annual-month-places" class="annual-top-list"></div></div></section>';
- countUpAll($('annual-body'),'.annual-stat b');
- const selectedMonthValue=setupAnnualMonths(report,highlight,palette,selectedMonth);
- const nationalMap=$('annual-map'),shanghaiMap=$('annual-shanghai-map'),tooltip=$('annual-shanghai-tooltip');
- const isCompact=()=>nationalMap.clientWidth>0&&nationalMap.clientWidth<480;
- const labelSize=()=>nationalMap.clientWidth?Math.max(20,Math.min(46,Math.round(11200/nationalMap.clientWidth))):20;
- let compact=isCompact(),nationalFont=labelSize();
- const paintNational=(target,fontSize,colors=palette)=>{
-  const {focusVisitedCities,includeSouthChinaSea}=reviewMapOptions;
-  drawAnnualMap(target,runtime.china,runtime.cityBoundaries,report.visits,colors,
-   focusVisitedCities||includeSouthChinaSea,focusVisitedCities,{fontSize});
+ const report = annualStats(period);
+ const topPlaces = new Set(report.top.map(([name]) => name));
+ const highlight = report.shanghaiPoints.some((place) => topPlaces.has(place.name));
+ const peak = Math.max(1, ...report.months);
+ const bars = report.months
+  .map((v, i) => {
+   const label = String(v);
+   return (
+    '<button type="button" class="annual-mbar" data-annual-month="' +
+    i +
+    '" aria-pressed="false" aria-controls="annual-month-detail" aria-label="' +
+    (i + 1) +
+    '月，' +
+    v +
+    ' 个事件">' +
+    '<strong style="--month-count-digits:' +
+    label.length +
+    '">' +
+    label +
+    '</strong><i style="--month-ratio:' +
+    v / peak +
+    '"></i><span>' +
+    (i + 1) +
+    '</span></button>'
+   );
+  })
+  .join('');
+ const palette = colors();
+ const toggle = (id, key, label, position = '') =>
+  '<label class="annual-map-toggle' +
+  (position ? ' ' + position : '') +
+  '">' +
+  '<input id="' +
+  id +
+  '" type="checkbox"' +
+  (reviewMapOptions[key] ? ' checked' : '') +
+  '>' +
+  label +
+  '</label>';
+ const emphasizeNumbers = (text) =>
+  text
+   .split(/(\d+)/)
+   .map((part, i) => (i % 2 ? '<strong>' + part + '</strong>' : E(part)))
+   .join('');
+ $('annual-body').innerHTML =
+  '<div class="annual-map-head"><h3>全国足迹：<span>' +
+  emphasizeNumbers(report.coverage) +
+  '</span></h3>' +
+  '<div class="annual-legend">' +
+  annualLegend
+   .map(
+    (label, i) =>
+     '<span><i style="background:' +
+     E([palette.soft, palette.mid, palette.accent][i]) +
+     '"></i>' +
+     label +
+     '</span>',
+   )
+   .join('') +
+  '</div></div><div class="annual-map-frame"><canvas id="annual-map" role="img" aria-label="' +
+  E('全国足迹，' + report.coverage) +
+  '"></canvas>' +
+  '<div class="annual-map-toggles">' +
+  toggle('annual-include-south-china-sea', 'includeSouthChinaSea', '南海诸岛') +
+  toggle('annual-focus-visited', 'focusVisitedCities', '聚焦到访') +
+  '</div></div>' +
+  '<div class="annual-map-head"><h3>上海足迹：<span>' +
+  emphasizeNumbers(report.shanghaiCoverage) +
+  '</span></h3><span class="annual-map-credit">' +
+  shanghaiAttribution +
+  '</span></div>' +
+  '<div class="annual-map-frame"><canvas id="annual-shanghai-map" role="img" aria-label="' +
+  E('上海足迹，' + report.shanghaiCoverage) +
+  '"></canvas>' +
+  '<div id="annual-shanghai-tooltip" class="map-point-hint" role="tooltip" hidden></div>' +
+  '<div class="annual-map-toggles annual-shanghai-toggles">' +
+  toggle('annual-include-chongming', 'includeChongming', '崇明区') +
+  toggle('annual-aggregate-shanghai', 'aggregateShanghai', '聚合地点') +
+  '</div>' +
+  toggle('annual-inner-ring', 'innerRing', '内环', 'annual-map-toggle-east') +
+  '</div>' +
+  (report.shanghaiNote ? '<p class="annual-note">' + E(report.shanghaiNote) + '</p>' : '') +
+  '<div class="annual-stats' +
+  (custom ? ' annual-stats-range' : '') +
+  '">' +
+  reviewStatCards(report.stats) +
+  (custom
+   ? ''
+   : '<div class="annual-stat annual-expense"><b><button id="annual-metro-edit" type="button">—</button>' +
+     '<input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" hidden></b><span>地铁费用</span></div>') +
+  '</div><section class="annual-summary"><h3 id="annual-month-title">' +
+  report.monthTitle +
+  '</h3>' +
+  '<div id="annual-months" class="annual-months" role="group" aria-labelledby="annual-month-title">' +
+  bars +
+  '</div>' +
+  '<div id="annual-month-detail" class="annual-month-detail"><div class="annual-month-detail-head" aria-live="polite"><h4 id="annual-month-heading"></h4>' +
+  '<small id="annual-month-stats" hidden></small></div><div id="annual-month-places" class="annual-top-list"></div></div></section>';
+ countUpAll($('annual-body'), '.annual-stat b');
+ const selectedMonthValue = setupAnnualMonths(report, highlight, palette, selectedMonth);
+ const nationalMap = $('annual-map'),
+  shanghaiMap = $('annual-shanghai-map'),
+  tooltip = $('annual-shanghai-tooltip');
+ const isCompact = () => nationalMap.clientWidth > 0 && nationalMap.clientWidth < 480;
+ const labelSize = () =>
+  nationalMap.clientWidth ? Math.max(20, Math.min(46, Math.round(11200 / nationalMap.clientWidth))) : 20;
+ let compact = isCompact(),
+  nationalFont = labelSize();
+ const paintNational = (target, fontSize, colors = palette) => {
+  const { focusVisitedCities, includeSouthChinaSea } = reviewMapOptions;
+  drawAnnualMap(
+   target,
+   runtime.china,
+   runtime.cityBoundaries,
+   report.visits,
+   colors,
+   focusVisitedCities || includeSouthChinaSea,
+   focusVisitedCities,
+   { fontSize },
+  );
  };
- const renderNational=()=>{
-  $('annual-include-south-china-sea').disabled=reviewMapOptions.focusVisitedCities;
-  paintNational(nationalMap,nationalFont);
+ const renderNational = () => {
+  $('annual-include-south-china-sea').disabled = reviewMapOptions.focusVisitedCities;
+  paintNational(nationalMap, nationalFont);
  };
- const paintShanghai=(target,stacked,colors=palette)=>drawShanghaiMap(target,runtime.cityBoundaries,shanghaiLandmarks,report.shanghaiPoints,
-  {includeChongming:reviewMapOptions.includeChongming,innerRing:reviewMapOptions.innerRing,aggregate:reviewMapOptions.aggregateShanghai,topPlaces,palette:colors,stacked});
- const renderShanghai=()=>{
-  tooltip.hidden=true;
-  shanghaiMap.parentElement?.classList.toggle('annual-shanghai-stacked',compact);
-  return paintShanghai(shanghaiMap,compact);
+ const paintShanghai = (target, stacked, colors = palette) =>
+  drawShanghaiMap(target, runtime.cityBoundaries, shanghaiLandmarks, report.shanghaiPoints, {
+   includeChongming: reviewMapOptions.includeChongming,
+   innerRing: reviewMapOptions.innerRing,
+   aggregate: reviewMapOptions.aggregateShanghai,
+   topPlaces,
+   palette: colors,
+   stacked,
+  });
+ const renderShanghai = () => {
+  tooltip.hidden = true;
+  shanghaiMap.parentElement?.classList.toggle('annual-shanghai-stacked', compact);
+  return paintShanghai(shanghaiMap, compact);
  };
  renderNational();
- let markers=renderShanghai();
- if(typeof ResizeObserver==='function'){
-  annualMapResize=new ResizeObserver(()=>{
-   if(!overlay.open)return;
-   const nextLayout=isCompact(),nextFont=labelSize();
-   if(nextFont!==nationalFont){nationalFont=nextFont;renderNational();}
-   if(nextLayout!==compact){compact=nextLayout;markers=renderShanghai();}
+ let markers = renderShanghai();
+ if (typeof ResizeObserver === 'function') {
+  annualMapResize = new ResizeObserver(() => {
+   if (!overlay.open) return;
+   const nextLayout = isCompact(),
+    nextFont = labelSize();
+   if (nextFont !== nationalFont) {
+    nationalFont = nextFont;
+    renderNational();
+   }
+   if (nextLayout !== compact) {
+    compact = nextLayout;
+    markers = renderShanghai();
+   }
   });
   annualMapResize.observe(nationalMap);
  }
- for(const [id,key] of [['annual-focus-visited','focusVisitedCities'],['annual-include-south-china-sea','includeSouthChinaSea'],['annual-include-chongming','includeChongming'],['annual-inner-ring','innerRing'],['annual-aggregate-shanghai','aggregateShanghai']]){
-  const control=$(id);
-  control.checked=reviewMapOptions[key];
-  control.onchange=()=>{
-   if(control.disabled)return;
-   reviewMapOptions[key]=control.checked;
-   try{store.set(STORAGE_KEYS.reviewMapOptions,JSON.stringify(reviewMapOptions));}catch{}
-   if(key==='includeChongming'){
-    renderAnnual(year,custom,selectedMonthValue());
-    $(id).focus?.({preventScroll:true});
-   }else if(key==='innerRing'||key==='aggregateShanghai')markers=renderShanghai();
+ for (const [id, key] of [
+  ['annual-focus-visited', 'focusVisitedCities'],
+  ['annual-include-south-china-sea', 'includeSouthChinaSea'],
+  ['annual-include-chongming', 'includeChongming'],
+  ['annual-inner-ring', 'innerRing'],
+  ['annual-aggregate-shanghai', 'aggregateShanghai'],
+ ]) {
+  const control = $(id);
+  control.checked = reviewMapOptions[key];
+  control.onchange = () => {
+   if (control.disabled) return;
+   reviewMapOptions[key] = control.checked;
+   try {
+    store.set(STORAGE_KEYS.reviewMapOptions, JSON.stringify(reviewMapOptions));
+   } catch {}
+   if (key === 'includeChongming') {
+    renderAnnual(year, custom, selectedMonthValue());
+    $(id).focus?.({ preventScroll: true });
+   } else if (key === 'innerRing' || key === 'aggregateShanghai') markers = renderShanghai();
    else renderNational();
   };
  }
- const showPlaceTooltip=event=>{
-  const mapBounds=shanghaiMap.getBoundingClientRect();
-  const localX=event.clientX-mapBounds.left-shanghaiMap.clientLeft;
-  const localY=event.clientY-mapBounds.top-shanghaiMap.clientTop;
-  const xScale=shanghaiMap.clientWidth/shanghaiMap.width,yScale=shanghaiMap.clientHeight/shanghaiMap.height;
-  const hit=markers.map(point=>({point,distance:Math.hypot(point.x*xScale-localX,point.y*yScale-localY)}))
-   .filter(item=>item.distance<=10).reduce((nearest,item)=>!nearest||item.distance<=nearest.distance?item:nearest,null)?.point;
-  if(!hit){tooltip.hidden=true;return;}
-  const names=hit.names??[hit.name];
-  showMapHint(tooltip,shanghaiMap.parentElement,event,names.join('\n'));
+ const showPlaceTooltip = (event) => {
+  const mapBounds = shanghaiMap.getBoundingClientRect();
+  const localX = event.clientX - mapBounds.left - shanghaiMap.clientLeft;
+  const localY = event.clientY - mapBounds.top - shanghaiMap.clientTop;
+  const xScale = shanghaiMap.clientWidth / shanghaiMap.width,
+   yScale = shanghaiMap.clientHeight / shanghaiMap.height;
+  const hit = markers
+   .map((point) => ({ point, distance: Math.hypot(point.x * xScale - localX, point.y * yScale - localY) }))
+   .filter((item) => item.distance <= 10)
+   .reduce((nearest, item) => (!nearest || item.distance <= nearest.distance ? item : nearest), null)?.point;
+  if (!hit) {
+   tooltip.hidden = true;
+   return;
+  }
+  const names = hit.names ?? [hit.name];
+  showMapHint(tooltip, shanghaiMap.parentElement, event, names.join('\n'));
  };
- shanghaiMap.onpointermove=event=>{if(event.pointerType!=='touch')showPlaceTooltip(event);};
- shanghaiMap.onpointerup=event=>{if(event.pointerType==='touch')showPlaceTooltip(event);};
- shanghaiMap.onpointerleave=event=>{if(event.pointerType!=='touch')tooltip.hidden=true;};
- const amount=custom?null:editMetroExpense(period.filename);
- $('annual-export').disabled=false;
- $('annual-export').onclick=()=>{
-  const stats=amount?[...report.stats,['地铁费用',amount()]]:report.stats;
-  const paper=palettes[runtime.currentTheme];
-  openReportPreview(report.heading+' · PNG 预览');
-  return prepareReportPreview(()=>{
-   const national=!runtime.nightMode&&nationalFont===20?nationalMap:document.createElement('canvas');
-   const shanghai=runtime.nightMode||compact?document.createElement('canvas'):shanghaiMap;
-   if(national!==nationalMap)paintNational(national,20,paper);
-   if(shanghai!==shanghaiMap)paintShanghai(shanghai,false,paper);
-   const image=document.createElement('canvas');
-   drawAnnualImage(image,{...report,stats,highlight},national,shanghai,paper);
-   return {canvas:image,filename:report.filename,label:report.heading+'分享图'};
-  },()=> '未能生成预览。请关闭预览后重试。');
+ shanghaiMap.onpointermove = (event) => {
+  if (event.pointerType !== 'touch') showPlaceTooltip(event);
+ };
+ shanghaiMap.onpointerup = (event) => {
+  if (event.pointerType === 'touch') showPlaceTooltip(event);
+ };
+ shanghaiMap.onpointerleave = (event) => {
+  if (event.pointerType !== 'touch') tooltip.hidden = true;
+ };
+ const amount = custom ? null : editMetroExpense(period.filename);
+ $('annual-export').disabled = false;
+ $('annual-export').onclick = () => {
+  const stats = amount ? [...report.stats, ['地铁费用', amount()]] : report.stats;
+  const paper = palettes[runtime.currentTheme];
+  openReportPreview(report.heading + ' · PNG 预览');
+  return prepareReportPreview(
+   () => {
+    const national =
+     !runtime.nightMode && nationalFont === 20 ? nationalMap : document.createElement('canvas');
+    const shanghai = runtime.nightMode || compact ? document.createElement('canvas') : shanghaiMap;
+    if (national !== nationalMap) paintNational(national, 20, paper);
+    if (shanghai !== shanghaiMap) paintShanghai(shanghai, false, paper);
+    const image = document.createElement('canvas');
+    drawAnnualImage(image, { ...report, stats, highlight }, national, shanghai, paper);
+    return { canvas: image, filename: report.filename, label: report.heading + '分享图' };
+   },
+   () => '未能生成预览。请关闭预览后重试。',
+  );
  };
 }
-const reportPreview=createReportPreview({$,clearTripExportMap});
-const {openReportPreview,prepareReportPreview}=reportPreview;
+const reportPreview = createReportPreview({ $, clearTripExportMap });
+const { openReportPreview, prepareReportPreview } = reportPreview;
 
-let annualOpenRequest=0;
-async function openAnnualReview(){
- const overlay=$('annual-review');
- if(overlay.open)return;
- const request=++annualOpenRequest;
- const {min,max}=annualYears();
- const year=annualAvailableYears[0]??max;
- $('annual-range-controls').hidden=true;
- $('annual-title').textContent=year+' 年度回顾';
- if(!annualAvailableYears.length)annualAvailableYears=[year];
- renderAnnualYearSelect(year,false);
- const body=$('annual-body');
- body.setAttribute('aria-busy','true');
- body.innerHTML='<div class="annual-loading" aria-hidden="true"><div class="loading-placeholder annual-loading-title"></div>'
-  +'<div class="loading-placeholder annual-loading-map"></div><div class="loading-placeholder annual-loading-title"></div>'
-  +'<div class="loading-placeholder annual-loading-shanghai"></div></div>';
- for(const id of ['annual-prev','annual-next','annual-export','annual-year-select']){
-  $(id).disabled=true;
-  $(id).hidden=false;
+let annualOpenRequest = 0;
+async function openAnnualReview() {
+ const overlay = $('annual-review');
+ if (overlay.open) return;
+ const request = ++annualOpenRequest;
+ const { min, max } = annualYears();
+ const year = annualAvailableYears[0] ?? max;
+ $('annual-range-controls').hidden = true;
+ $('annual-title').textContent = year + ' 年度回顾';
+ if (!annualAvailableYears.length) annualAvailableYears = [year];
+ renderAnnualYearSelect(year, false);
+ const body = $('annual-body');
+ body.setAttribute('aria-busy', 'true');
+ body.innerHTML =
+  '<div class="annual-loading" aria-hidden="true"><div class="loading-placeholder annual-loading-title"></div>' +
+  '<div class="loading-placeholder annual-loading-map"></div><div class="loading-placeholder annual-loading-title"></div>' +
+  '<div class="loading-placeholder annual-loading-shanghai"></div></div>';
+ for (const id of ['annual-prev', 'annual-next', 'annual-export', 'annual-year-select']) {
+  $(id).disabled = true;
+  $(id).hidden = false;
  }
- $('annual-status').textContent='正在加载地图边界…';
+ $('annual-status').textContent = '正在加载地图边界…';
  rememberFootprintPosition();
  overlay.showModal();
- $('annual').setAttribute('aria-pressed','true');
- try{
-  await Promise.all([loadChina(),loadCityBoundaries(),loadShanghaiLandmarks()]);
-  if(overlay.open&&request===annualOpenRequest){
-   const from=new Date(min,0,1),to=new Date(max,11,31,23,59,59,999);
-   const events=reviewEvents(from,to);
-   const years=new Set();
-   for(const {day} of occurrenceDays(events,from,to,$('split-trip-days').checked))years.add(new Date(day).getUTCFullYear());
-   annualAvailableYears=[...years].sort((a,b)=>b-a);
-   if(!annualAvailableYears.length)annualAvailableYears=[year];
-   $('annual-year-select').disabled=false;
-   renderAnnual(annualAvailableYears[0],false);
+ $('annual').setAttribute('aria-pressed', 'true');
+ try {
+  await Promise.all([loadChina(), loadCityBoundaries(), loadShanghaiLandmarks()]);
+  if (overlay.open && request === annualOpenRequest) {
+   const from = new Date(min, 0, 1),
+    to = new Date(max, 11, 31, 23, 59, 59, 999);
+   const events = reviewEvents(from, to);
+   const years = new Set();
+   for (const { day } of occurrenceDays(events, from, to, $('split-trip-days').checked))
+    years.add(new Date(day).getUTCFullYear());
+   annualAvailableYears = [...years].sort((a, b) => b - a);
+   if (!annualAvailableYears.length) annualAvailableYears = [year];
+   $('annual-year-select').disabled = false;
+   renderAnnual(annualAvailableYears[0], false);
   }
- }catch{
-  if(overlay.open&&request===annualOpenRequest){
-   body.textContent='';
-   $('annual-status').textContent='地图边界加载失败，请关闭后重试';
+ } catch {
+  if (overlay.open && request === annualOpenRequest) {
+   body.textContent = '';
+   $('annual-status').textContent = '地图边界加载失败，请关闭后重试';
   }
- }finally{
-  if(request===annualOpenRequest)body.setAttribute('aria-busy','false');
+ } finally {
+  if (request === annualOpenRequest) body.setAttribute('aria-busy', 'false');
  }
 }
-$('annual').onclick=openAnnualReview;
-$('annual-close').onclick=()=>$('annual-review').close();
-$('annual-review').onclose=()=>{
- if($('annual-review').open)return;
+$('annual').onclick = openAnnualReview;
+$('annual-close').onclick = () => $('annual-review').close();
+$('annual-review').onclose = () => {
+ if ($('annual-review').open) return;
  restoreFootprintPosition();
- $('annual').setAttribute('aria-pressed','false');
+ $('annual').setAttribute('aria-pressed', 'false');
  annualMapResize?.disconnect();
 };
-const mobileNavigation=globalThis.matchMedia?.('(max-width:650px)');
+const mobileNavigation = globalThis.matchMedia?.('(max-width:650px)');
 let footprintPosition;
-function rememberFootprintPosition(){
- if(!mobileNavigation?.matches||footprintPosition)return;
- footprintPosition={page:window.scrollY,events:$('eventlist-body').scrollTop};
+function rememberFootprintPosition() {
+ if (!mobileNavigation?.matches || footprintPosition) return;
+ footprintPosition = { page: window.scrollY, events: $('eventlist-body').scrollTop };
 }
-function restoreFootprintPosition(){
- if(!footprintPosition||$('trip-dialog').open||$('annual-review').open)return;
- const {page,events}=footprintPosition;
- footprintPosition=null;
- $('eventlist-body').scrollTop=events;
- if(window.scrollY!==page)window.scrollTo({top:page,behavior:'instant'});
+function restoreFootprintPosition() {
+ if (!footprintPosition || $('trip-dialog').open || $('annual-review').open) return;
+ const { page, events } = footprintPosition;
+ footprintPosition = null;
+ $('eventlist-body').scrollTop = events;
+ if (window.scrollY !== page) window.scrollTo({ top: page, behavior: 'instant' });
 }
-const mobileViews=[['home','足迹','home'],['trips','行程','trip'],['annual','回顾','history']];
-for(const nav of document.querySelectorAll('[data-mobile-view]')){
- const current=nav.dataset.mobileView;
- nav.innerHTML=mobileViews.map(([view,label,icon])=>'<button type="button" data-mobile-target="'+view+'"'+
-  (view===current?' aria-current="page"':'')+(view==='home'?'':' aria-controls="'+(view==='trips'?'trip-dialog':'annual-review')+'"')+
-  '>'+entityIcon(icon)+'<span>'+label+'</span></button>').join('');
- nav.onclick=event=>{
-  const target=event.target.closest('[data-mobile-target]')?.dataset.mobileTarget;
-  if(!target||target===current)return;
-  if(current==='trips')$('trip-dialog').close();
-  if(current==='annual')$('annual-review').close();
-  if(target==='home'){
+const mobileViews = [
+ ['home', '足迹', 'home'],
+ ['trips', '行程', 'trip'],
+ ['annual', '回顾', 'history'],
+];
+for (const nav of document.querySelectorAll('[data-mobile-view]')) {
+ const current = nav.dataset.mobileView;
+ nav.innerHTML = mobileViews
+  .map(
+   ([view, label, icon]) =>
+    '<button type="button" data-mobile-target="' +
+    view +
+    '"' +
+    (view === current ? ' aria-current="page"' : '') +
+    (view === 'home' ? '' : ' aria-controls="' + (view === 'trips' ? 'trip-dialog' : 'annual-review') + '"') +
+    '>' +
+    entityIcon(icon) +
+    '<span>' +
+    label +
+    '</span></button>',
+  )
+  .join('');
+ nav.onclick = (event) => {
+  const target = event.target.closest('[data-mobile-target]')?.dataset.mobileTarget;
+  if (!target || target === current) return;
+  if (current === 'trips') $('trip-dialog').close();
+  if (current === 'annual') $('annual-review').close();
+  if (target === 'home') {
    restoreFootprintPosition();
-   document.querySelector('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]')?.focus({preventScroll:true});
-  }else if(target==='trips')void openTrips();
+   document
+    .querySelector('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]')
+    ?.focus({ preventScroll: true });
+  } else if (target === 'trips') void openTrips();
   else void openAnnualReview();
  };
 }
-$('annual-year-select').onchange=event=>{
- const custom=event.target.value==='range';
- const year=custom?Number($('annual-review').dataset.year):Number(event.target.value);
- if(custom&&!$('annual-range-from').value){
-  $('annual-range-from').value=Math.max(annualYears().min,year-1)+'-01-01';
-  $('annual-range-to').value=year+'-12-31';
+$('annual-year-select').onchange = (event) => {
+ const custom = event.target.value === 'range';
+ const year = custom ? Number($('annual-review').dataset.year) : Number(event.target.value);
+ if (custom && !$('annual-range-from').value) {
+  $('annual-range-from').value = Math.max(annualYears().min, year - 1) + '-01-01';
+  $('annual-range-to').value = year + '-12-31';
  }
- renderAnnual(year,custom);
+ renderAnnual(year, custom);
 };
-$('annual-range-from').onchange=$('annual-range-to').onchange=()=>renderAnnual(Number($('annual-review').dataset.year));
-for(const [id,step] of [['annual-prev',1],['annual-next',-1]]){
- $(id).onclick=()=>{
-  const index=annualAvailableYears.indexOf(Number($('annual-review').dataset.year));
-  const year=annualAvailableYears[index+step];
-  if(year)renderAnnual(year,false);
+$('annual-range-from').onchange = $('annual-range-to').onchange = () =>
+ renderAnnual(Number($('annual-review').dataset.year));
+for (const [id, step] of [
+ ['annual-prev', 1],
+ ['annual-next', -1],
+]) {
+ $(id).onclick = () => {
+  const index = annualAvailableYears.indexOf(Number($('annual-review').dataset.year));
+  const year = annualAvailableYears[index + step];
+  if (year) renderAnnual(year, false);
  };
 }
 createCommandPalette({
  $,
  openAnnualReview,
  openTrips,
- openSettings:()=>$('toggle-settings').click(),
- toggleNight:()=>setNightPreference(runtime.nightMode?'day':'night'),
- applyTheme:key=>applyTheme(key),
+ openSettings: () => $('toggle-settings').click(),
+ toggleNight: () => setNightPreference(runtime.nightMode ? 'day' : 'night'),
+ applyTheme: (key) => applyTheme(key),
  setTimeRange,
- expandTimeline:()=>setSectionCollapsed('timeline',false),
- setEntityFilter:(field,name)=>setEntityFilter(field,name),
- getYears:()=>{const {min,max}=annualYears();const years=[];for(let year=max;year>=min&&years.length<12;year--)years.push(year);return years;},
- getPlaces:()=>[...new Set(reference.places.map(place=>place.location))].slice(0,25),
- getThemes:()=>Object.entries(palettes).map(([key,value])=>[key,value.name]),
- clearFilters:()=>{runtime.activeCriteria=[];$('search').value='';refresh();fitPoints();},
- focusSearch:()=>$('search').focus?.(),
- notify:message=>toast.show(message),
+ expandTimeline: () => setSectionCollapsed('timeline', false),
+ setEntityFilter: (field, name) => setEntityFilter(field, name),
+ getYears: () => {
+  const { min, max } = annualYears();
+  const years = [];
+  for (let year = max; year >= min && years.length < 12; year--) years.push(year);
+  return years;
+ },
+ getPlaces: () => [...new Set(reference.places.map((place) => place.location))].slice(0, 25),
+ getThemes: () => Object.entries(palettes).map(([key, value]) => [key, value.name]),
+ clearFilters: () => {
+  runtime.activeCriteria = [];
+  $('search').value = '';
+  refresh();
+  fitPoints();
+ },
+ focusSearch: () => $('search').focus?.(),
+ notify: (message) => toast.show(message),
 });
 
-function renderEventSkeleton(count=6){
- const rows=Array.from({length:count},()=>'<div class="skeleton-row"><span class="skeleton-block skeleton-time"></span><span class="skeleton-block skeleton-title"></span></div>').join('');
- $('events').innerHTML='<div class="event-skeleton" role="status" aria-label="正在载入事件">'+rows+'</div>';
+function renderEventSkeleton(count = 6) {
+ const rows = Array.from(
+  { length: count },
+  () =>
+   '<div class="skeleton-row"><span class="skeleton-block skeleton-time"></span><span class="skeleton-block skeleton-title"></span></div>',
+ ).join('');
+ $('events').innerHTML =
+  '<div class="event-skeleton" role="status" aria-label="正在载入事件">' + rows + '</div>';
 }
-createShortcuts({$});
+createShortcuts({ $ });
 
-async function startAtlas(){
+async function startAtlas() {
  renderEventSkeleton();
- const [config,places,calendar]=await Promise.allSettled([
-  readConfigFiles(),readCSV(),fetchCalendar(),
- ]);
+ const [config, places, calendar] = await Promise.allSettled([readConfigFiles(), readCSV(), fetchCalendar()]);
  renderBlacklist();
- let calendarError=calendar.status==='rejected'?calendar.reason:null;
- if(calendar.status==='fulfilled'){
-  try{load(calendar.value,false,true);}catch(error){calendarError=error;}
+ let calendarError = calendar.status === 'rejected' ? calendar.reason : null;
+ if (calendar.status === 'fulfilled') {
+  try {
+   load(calendar.value, false, true);
+  } catch (error) {
+   calendarError = error;
+  }
  }
- reportSource('calendar',calendarError);
- reportSource('places',places.status==='rejected'?places.reason:null);
- reportSource('blacklist',config.status==='rejected'?config.reason:null);
- if(calendarError){
-  const message=calendarError.status===404?(mobileImport?'导入 ICS 日历后即可查看时间分布。':'请把 calendar.ics 放到 atlas-data，然后重新读取。'):sourceHelp.calendar;
-  $('events').innerHTML=emptyState({icon:'calendar-day',text:message,action:'<button type="button" data-open-source-settings>打开数据设置</button>',role:'status'});
-  $('events').querySelector('[data-open-source-settings]')?.addEventListener('click',openDataSettings);
+ reportSource('calendar', calendarError);
+ reportSource('places', places.status === 'rejected' ? places.reason : null);
+ reportSource('blacklist', config.status === 'rejected' ? config.reason : null);
+ if (calendarError) {
+  const message =
+   calendarError.status === 404
+    ? mobileImport
+      ? '导入 ICS 日历后即可查看时间分布。'
+      : '请把 calendar.ics 放到 atlas-data，然后重新读取。'
+    : sourceHelp.calendar;
+  $('events').innerHTML = emptyState({
+   icon: 'calendar-day',
+   text: message,
+   action: '<button type="button" data-open-source-settings>打开数据设置</button>',
+   role: 'status',
+  });
+  $('events').querySelector('[data-open-source-settings]')?.addEventListener('click', openDataSettings);
   draw();
  }
- if(!mobileSource||mobileImport)void updateDataTimes();
+ if (!mobileSource || mobileImport) void updateDataTimes();
 }
 await startAtlas();
-(()=>{
- const level=new URLSearchParams(globalThis.location?.search).get('level');
- if(['place','shanghai','domestic','country'].includes(level)){
-  $('level').value=level;
-  if($('map-body').hidden)setSectionCollapsed('map',false);
+(() => {
+ const level = new URLSearchParams(globalThis.location?.search).get('level');
+ if (['place', 'shanghai', 'domestic', 'country'].includes(level)) {
+  $('level').value = level;
+  if ($('map-body').hidden) setSectionCollapsed('map', false);
   else void loadMainMap();
- }else if(!$('map-body').hidden){
-  setTimeout(loadMainMap,0);
+ } else if (!$('map-body').hidden) {
+  setTimeout(loadMainMap, 0);
  }
 })();
-(()=>{try{const ay=new URLSearchParams(location.search).get('annual');if(ay)setTimeout(()=>{const b=annualYears(),y=Number(ay)||new Date().getFullYear();openAnnualReview(Math.max(b.min,Math.min(b.max,y)));},500);}catch{}})();
+(() => {
+ try {
+  const ay = new URLSearchParams(location.search).get('annual');
+  if (ay)
+   setTimeout(() => {
+    const b = annualYears(),
+     y = Number(ay) || new Date().getFullYear();
+    openAnnualReview(Math.max(b.min, Math.min(b.max, y)));
+   }, 500);
+ } catch {}
+})();

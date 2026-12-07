@@ -5,8 +5,6 @@ temps
 data
 package-lock.json
 lib/country-names.js
-app.js
 index.html
-style.css
 docs
 tests
