@@ -7,6 +7,8 @@
     "start": "node server/server.mjs",
     "test": "node tests/run.mjs",
     "test:dom": "node --test tests/dom/command-palette.test.mjs tests/dom/trips-empty.test.mjs",
+    "lint": "eslint app.js ui lib",
+    "place": "node tools/place.mjs",
     "audit": "node tools/audit-calendar.mjs",
     "clean:calendar": "node tools/clean-calendar.mjs",
     "sync": "node tools/place-sync.mjs",
@@ -21,6 +23,7 @@
     "build:mobile": "node tools/build-mobile.mjs"
   },
   "devDependencies": {
+    "eslint": "^8.57.1",
     "happy-dom": "^21.0.4"
   }
 }

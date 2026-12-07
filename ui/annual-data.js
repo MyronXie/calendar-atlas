@@ -5,11 +5,9 @@ import {shortRegionName} from '../lib/geo.js';
 import {cityKey,shanghaiName,shanghaiMapPlaces} from '../lib/annual-review.js';
 import {occurrenceCounts,occurrenceDays} from '../lib/travel.js';
 import {reviewMapOptions} from './state.js';
-import {countryNamesByEnglish} from '../lib/country-names.js';
+import {canonCountry} from '../lib/country-names.js';
 
 const provinceCities=new Set(['北京市','上海市','天津市','重庆市','香港特别行政区','澳门特别行政区']);
-const COUNTRY_CANON={'中国大陆':'中国','中国内地':'中国','香港':'中国香港','中国香港':'中国香港','澳门':'中国澳门','中国澳门':'中国澳门','台湾':'中国台湾','中国台湾':'中国台湾','Hong Kong':'中国香港','Macau':'中国澳门','Macao':'中国澳门','Taiwan':'中国台湾'};
-const canonCountry=name=>{const s=String(name??'').trim();return COUNTRY_CANON[s]||countryNamesByEnglish[s]||s;};
 const reviewDateFormat=date=>date.getFullYear()+'年'+(date.getMonth()+1)+'月'+date.getDate()+'日';
 
 export function createAnnualData({$,ensureTimelineYears,ensureTimeline,expand,applyRules,getSource,getTimelineEvents,getYearBounds,getRules,getChina,getCityBoundaries,getBaseCoords,pos,getAvailableYears,activityStats}){

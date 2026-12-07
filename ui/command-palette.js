@@ -2,7 +2,7 @@
 // filter places and focus search. Static markup is built lazily on first open so
 // importing the module never touches the DOM.
 export function createCommandPalette(deps){
- const {$,openAnnualReview,openTrips,openSettings,toggleNight,applyTheme,setTimeRange,expandTimeline,setEntityFilter,getYears,getPlaces,getThemes,clearFilters,focusSearch,notify}=deps;
+ const {openAnnualReview,openTrips,openSettings,toggleNight,applyTheme,setTimeRange,expandTimeline,setEntityFilter,getYears,getPlaces,getThemes,clearFilters,focusSearch,notify}=deps;
  let root,input,listEl,commands=[],filtered=[],active=0,built=false,opened=false;
  const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 

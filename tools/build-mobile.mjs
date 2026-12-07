@@ -10,6 +10,7 @@ import {partitionCityBoundaries} from '../lib/city-boundary-data.mjs';
 import {feature as topoFeature} from '../vendor/topojson-client.mjs';
 import {palettes} from '../lib/appearance.js';
 import {stampAppVersion} from '../server/app-version.mjs';
+import {runtimeLibFiles,vendorAssets,iconAssets} from './assets-manifest.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = path.join(root, 'mobile');
 const DATA_LESS = process.argv.includes('--data-less');
@@ -19,11 +20,9 @@ const appIcons = [
   {src:'assets/icons/icon-512.png', sizes:'512x512', type:'image/png', purpose:'any maskable'},
 ];
 const staticFiles = [
-  'style.css', 'lib/core.js', 'lib/data-formats.js', 'lib/place-name.js', 'lib/geo.js', 'lib/place-categories.js', 'lib/country-names.js', 'lib/organize.js', 'lib/basemaps.js', 'lib/filters.js', 'lib/appearance.js', 'lib/timeline.js', 'lib/annual-review.js',
-  'lib/travel.js', 'lib/trip-share.js', 'lib/activity.js',
-  'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet.markercluster.js', 'vendor/MarkerCluster.css', 'vendor/leaflet-heat.js', 'vendor/ical.min.js', 'vendor/topojson-client.mjs', 'vendor/pinyin-pro.mjs', 'vendor/fuse.mjs',
+  'style.css', ...runtimeLibFiles, ...vendorAssets,
   'data/world.topo.json', 'data/china.json', 'data/shanghai-landmarks.json',
-  'assets/icons/favicon-32.png', 'assets/icons/apple-touch-icon.png', ...appIcons.map(icon => icon.src),
+  ...iconAssets,
 ];
 for (const file of (await fs.readdir(path.join(root, 'ui')).catch(() => [])).filter(name => name.endsWith('.js'))) staticFiles.push('ui/' + file);
 
@@ -122,19 +121,15 @@ self.addEventListener('fetch',e=>{
 await fs.writeFile(path.join(out, 'sw.js'), sw);
 
 await fs.writeFile(path.join(out, 'serve.mjs'), `import http from 'node:http';import fs from 'node:fs/promises';import path from 'node:path';import os from 'node:os';import {createRequire} from 'node:module';import {fileURLToPath} from 'node:url';
+import {safePath,sendFile} from '../tools/static-server.mjs';
 const root=await fs.realpath(path.dirname(fileURLToPath(import.meta.url)));const port=Number(process.env.PORT)||8790;const require=createRequire(import.meta.url);const qrcode=require('./vendor/qrcode-terminal/lib/main.js');
-const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.csv':'text/csv; charset=utf-8','.ics':'text/calendar; charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json'};
 http.createServer(async(req,res)=>{
-  if(!['GET','HEAD'].includes(req.method)){res.writeHead(405).end();return;}
-  try{
-    const pathname=decodeURIComponent(new URL(req.url,'http://x').pathname);
-    const file=await fs.realpath(path.join(root,pathname==='/'?'index.html':pathname));
-    const relative=path.relative(root,file);
-    if(relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative))throw Error('Not found');
-    const body=await fs.readFile(file);
-    res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff'});
-    res.end(req.method==='HEAD'?undefined:body);
-  }catch{res.writeHead(404).end('not found');}
+ if(!['GET','HEAD'].includes(req.method)){res.writeHead(405).end();return;}
+ try{
+  const pathname=new URL(req.url,'http://x').pathname;
+  const file=await fs.realpath(safePath(root,pathname));
+  await sendFile(res,file,{head:req.method==='HEAD'});
+ }catch{res.writeHead(404).end('not found');}
 }).listen(port,'0.0.0.0',()=>{
  const lan=Object.values(os.networkInterfaces()).flat().find(n=>n&&n.family==='IPv4'&&!n.internal);
  const local='http://localhost:'+port;

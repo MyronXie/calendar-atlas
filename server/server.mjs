@@ -6,6 +6,8 @@ import {partitionCityBoundaries} from '../lib/city-boundary-data.mjs';
 import {feature as topoFeature} from '../vendor/topojson-client.mjs';
 import {tileOrigins} from '../lib/basemaps.js';
 import {stampAppVersion} from './app-version.mjs';
+import {runtimeStaticFiles} from '../tools/assets-manifest.mjs';
+import {MIME as types} from '../tools/static-server.mjs';
 import http from 'node:http';import fs from 'node:fs/promises';import path from 'node:path';import {fileURLToPath} from 'node:url';import {readPlaces,updatePlaces} from './csv-store.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),port=Number(process.env.PORT)||8787;
 const dataDir=fileURLToPath(atlasDataDirectory(root));const calendar=process.env.CALENDAR_PATH||path.join(dataDir,'calendar.ics');const placeFile=process.env.PLACES_PATH||path.join(dataDir,'place.csv');let writeQueue=Promise.resolve();
@@ -15,7 +17,6 @@ function enqueueWrite(work){
  writeQueue=result.catch(()=>{});
  return result;
 }
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png'};
 let cityMapRequest;
 function cityMapData(){
  cityMapRequest??=fs.readFile(path.join(root,'data','city-boundaries.topo.json'),'utf8')
@@ -60,5 +61,5 @@ if(text===null)return json(404,{error:'本地日历不存在'});
 res.setHeader('Content-Type','text/calendar; charset=utf-8');
 const stat=await fs.stat(calendar).catch(()=>null);
 if(stat)res.setHeader('Last-Modified',stat.mtime.toUTCString());
-return res.end(text);}else{const name=decodeURIComponent(url.pathname);if(!/^\/(app\.js|style\.css|(?:lib|ui)\/[a-z0-9-]+\.js|vendor\/(ical\.min\.js|leaflet\.js|leaflet\.css|leaflet\.markercluster\.js|MarkerCluster\.css|leaflet-heat\.js|topojson-client\.mjs|pinyin-pro\.mjs|fuse\.mjs)|assets\/icons\/(favicon-32|apple-touch-icon)\.png|data\/(world\.topo|world|china|city-boundaries\.topo|city-boundaries|shanghai-landmarks)\.json)$/.test(name)){res.writeHead(404).end();return;}file=path.join(root,name);res.setHeader('Content-Type',types[path.extname(file)]||'text/plain');}res.end(await fs.readFile(file));}catch(e){json(e.status||(e.code==='ENOENT'?404:400),{error:e.code==='ENOENT'?'本地文件不存在':e.message||'本地操作失败'});}});
+return res.end(text);}else{const name=decodeURIComponent(url.pathname);if(!runtimeStaticFiles.has(name.slice(1))&&!/^\/(?:lib|ui)\/[a-z0-9-]+\.js$/.test(name)){res.writeHead(404).end();return;}file=path.join(root,name);res.setHeader('Content-Type',types[path.extname(file)]||'text/plain');}res.end(await fs.readFile(file));}catch(e){json(e.status||(e.code==='ENOENT'?404:400),{error:e.code==='ENOENT'?'本地文件不存在':e.message||'本地操作失败'});}});
 server.listen(port,'127.0.0.1',()=>console.log('Calendar Atlas: http://127.0.0.1:'+port));

@@ -3,7 +3,7 @@ import {heatmapMonths} from '../lib/timeline.js';
 import {eventListDays} from '../lib/travel.js';
 
 export function createDayHeatmap(deps){
- const {$,getTimelineEvents,getYearBounds,getFilteredView,getEventRows,getSelectedRange,getFocusedDay,setFocusedDay,dayGrid,timelineHintAttributes,hideFloatingHint,getHintOwner,dateInputValue}=deps;
+ const {getTimelineEvents,getYearBounds,getFilteredView,getEventRows,getSelectedRange,getFocusedDay,setFocusedDay,dayGrid,timelineHintAttributes,hideFloatingHint,getHintOwner,dateInputValue}=deps;
 
  function renderDailyOverview(){
   const {yearMin,yearMax}=getYearBounds();

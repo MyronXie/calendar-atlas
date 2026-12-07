@@ -58,7 +58,7 @@ kbd{display:inline-block;min-width:22px;padding:2px 6px;border:1px solid var(--l
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px}
 @media(prefers-reduced-motion:reduce){.skeleton-block{animation:none}}
 details{margin:16px 0}summary{font-size:var(--control-font);color:var(--muted);cursor:pointer}
-#status,#blacklist-error,#blacklist-form-error,#editerror{font-size:var(--annotation-font);color:#a44836;white-space:pre-wrap}#status:empty,#blacklist-error:empty,#blacklist-form-error:empty,#editerror:empty{display:none}
+#blacklist-error,#blacklist-form-error,#editerror{font-size:var(--annotation-font);color:#a44836;white-space:pre-wrap}#blacklist-error:empty,#blacklist-form-error:empty,#editerror:empty{display:none}
 /* Drawers and tab controls share geometry and active states. */
 body{--drawer-width:390px;--drawer-padding:16px}
 aside{position:fixed;inset:0 auto 0 0;width:var(--drawer-width);display:flex;flex-direction:column;background:var(--surface,#fff);border-right:1px solid var(--line);overflow:hidden;z-index:1000;transition:transform var(--motion-drawer),visibility var(--motion-drawer)}
@@ -768,7 +768,7 @@ body[data-color-mode=night]{color-scheme:dark;--overlay:#0009;--map-label-halo:#
 [data-color-mode=night] :is(#map,#trip-map){background:var(--canvas)}
 [data-color-mode=night] .closed-badge{background:var(--soft);border-color:var(--line);color:#efc59d}
 [data-color-mode=night] #mapnotice{background:#483b29;color:#fde5b1}
-[data-color-mode=night] :is(#status,#blacklist-error,#blacklist-form-error,#editerror){color:#ff9d8b}
+[data-color-mode=night] :is(#blacklist-error,#blacklist-form-error,#editerror){color:#ff9d8b}
 [data-color-mode=night] :is(.bar-match-count,.bar-date-count):not(.inside){--label-edge:var(--surface)}
 
 /* 匹配备注：窄栏放在事件详情下方 */
