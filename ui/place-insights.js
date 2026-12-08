@@ -3,13 +3,11 @@ export function createPlaceInsights({
  E,
  entityIcon,
  emptyState,
- getSource,
  getPlaces,
- getAllPlaces,
+ getHistory,
  getBaseCoords,
  normalizePlace,
  pos,
- details,
  placeTypes,
  placeGlyph,
  countryFlag,
@@ -21,33 +19,39 @@ export function createPlaceInsights({
  locateRegion,
  filterPlace,
  editPlace,
+ filterRegion,
+ filterType,
  canEdit,
+ onFiltersChanged,
 }) {
  const PAGE = 25;
  const EVENTS_PER_PAGE = 10;
  let level = 'place';
  let state = 'all';
+ let typeFilter = 'all';
+ let regionPath = [];
+ let regionBase = 'country';
  let query = '';
  let sort = 'count';
  let dir = 'desc';
- let regionFilter = null;
  let modalDetailName = null;
  let searchOpen = false;
  let placeLimit = PAGE;
  let eventLimit = EVENTS_PER_PAGE;
  let cachedRange = null;
- let cachedAll = null;
 
- const LEVELS = [
-  ['country', '国家'],
-  ['province', '省份'],
-  ['city', '城市'],
+ const TAB_LEVELS = [
+  ['region', '地区'],
+  ['type', '类型'],
   ['place', '地点'],
  ];
- const SORT_ORDER = ['count', 'name', 'first', 'last'];
+ const REGION_LEVELS = ['country', 'province', 'city'];
  const SORT_LABELS = { count: '到访次数', name: '地点名称', first: '首次到访', last: '最近到访' };
- const STATE_ORDER = ['all', 'open', 'closed'];
- const STATE_LABELS = { all: '全部', open: '营业中', closed: '已停业' };
+ const STATE_LABELS = { all: '全部', open: '营业中', closed: '已停业', unlocated: '未定位' };
+ const TYPE_LABELS = {
+  all: '全部类型',
+  ...Object.fromEntries(Object.entries(placeTypes || {}).map(([key, value]) => [key, value])),
+ };
 
  function formatFullDate(date) {
   if (!date) return '';
@@ -96,51 +100,39 @@ export function createPlaceInsights({
    : '';
  }
 
- function collect(all = false) {
-  const cached = all ? cachedAll : cachedRange;
-  if (cached) return cached;
-  const counts = new Map(all ? getAllPlaces() : getPlaces());
-  const rows = [];
-  for (const [name, count] of counts) {
+ function collect() {
+  if (cachedRange) return cachedRange;
+  cachedRange = [];
+  for (const [name, { count, first, last }] of getPlaces()) {
    const raw = getBaseCoords().get(normalizePlace(name)) || {};
-   if (isExcluded && isExcluded(name, raw)) continue;
+   if (isExcluded(name, raw)) continue;
    const geo = pos(name) || {};
    const pick = (key) => raw[key] || geo[key] || '';
-   rows.push({
+   cachedRange.push({
     name,
     count,
+    first: occurrenceDate(first),
+    last: occurrenceDate(last),
     country: pick('country'),
     province: pick('province'),
     city: pick('city'),
-    address: raw.address || '',
     type: raw.type || '',
     valid: raw.valid,
-    lat: raw.lat || geo.lat,
-    lon: raw.lon || geo.lon,
     precision: geo.precision || '',
-    first: null,
-    last: null,
+    located: geo.lat != null && geo.lon != null,
    });
   }
-  const byName = new Map(rows.map((row) => [normalizePlace(row.name), row]));
-  for (const event of getSource()) {
-   const date = event.startDate?.toJSDate();
-   if (!date) continue;
-   for (const name of details(event).places || []) {
-    const row = byName.get(normalizePlace(name));
-    if (!row) continue;
-    if (!row.first || date < row.first) row.first = date;
-    if (!row.last || date > row.last) row.last = date;
-   }
-  }
-  if (all) cachedAll = rows;
-  else cachedRange = rows;
-  return rows;
+  return cachedRange;
+ }
+
+ // Occurrence days are stored as UTC calendar dates, independent of the local timezone.
+ function occurrenceDate(day) {
+  const date = new Date(day);
+  return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
  }
 
  function invalidate() {
   cachedRange = null;
-  cachedAll = null;
  }
 
  function group(rows, key) {
@@ -162,6 +154,7 @@ export function createPlaceInsights({
  function matchesState(row) {
   if (state === 'closed') return isClosed(row.valid);
   if (state === 'open') return !isClosed(row.valid);
+  if (state === 'unlocated') return !row.located;
   return true;
  }
 
@@ -169,14 +162,6 @@ export function createPlaceInsights({
   if (!query) return true;
   if (fuzzyMatch) return fuzzyMatch(text, query);
   return text.toLowerCase().includes(query);
- }
-
- function relatedEvents(name) {
-  const key = normalizePlace(name);
-  return getSource()
-   .map((event, index) => ({ event, index }))
-   .filter(({ event }) => (details(event).places || []).some((place) => normalizePlace(place) === key))
-   .sort(({ event: a }, { event: b }) => (b.startDate?.toJSDate() || 0) - (a.startDate?.toJSDate() || 0));
  }
 
  function placeMeta(row) {
@@ -221,16 +206,40 @@ export function createPlaceInsights({
   root.querySelectorAll('[data-insight-region-drill]').forEach(
    (button) =>
     (button.onclick = () => {
-     level = 'place';
-     regionFilter = { key: button.dataset.insightRegionLevel, value: button.dataset.insightRegionDrill };
-     placeLimit = PAGE;
-     render();
-     $('places-insights-body').querySelector('[data-insight-level="place"]')?.focus();
+     const key = button.dataset.insightRegionLevel;
+     const value = button.dataset.insightRegionDrill;
+     if (key === 'type') {
+      level = 'place';
+      typeFilter = value;
+      placeLimit = PAGE;
+      render();
+     } else if (key === 'country') {
+      regionBase = 'country';
+      regionPath = [{ key: 'country', value }];
+      level = 'province';
+      placeLimit = PAGE;
+      render();
+     } else if (key === 'province') {
+      regionPath = [...regionPath, { key: 'province', value }];
+      level = 'city';
+      placeLimit = PAGE;
+      render();
+     } else {
+      regionPath = [...regionPath, { key: 'city', value }];
+      level = 'place';
+      placeLimit = PAGE;
+      render();
+     }
     }),
   );
-  root
-   .querySelectorAll('[data-insight-event]')
-   .forEach((button) => (button.onclick = () => openEvent(Number(button.dataset.insightEvent))));
+  root.querySelectorAll('[data-insight-region-filter]').forEach((button) => {
+   button.onclick = () => {
+    const key = button.dataset.insightRegionLevel;
+    const value = button.dataset.insightRegionFilter;
+    if (key === 'type') filterType?.(value);
+    else filterRegion?.(key, value);
+   };
+  });
   root.querySelectorAll('[data-insight-more-events]').forEach(
    (button) =>
     (button.onclick = () => {
@@ -273,47 +282,40 @@ export function createPlaceInsights({
 
  function renderDetail(name) {
   const target = $('place-detail-body');
-  const allRows = collect(true);
-  const row = allRows.find((item) => item.name === name) || {
-   name,
-   count: 0,
-   address: '',
-   valid: '',
-   lat: '',
-   lon: '',
-  };
-  const events = relatedEvents(name);
+  const row = getBaseCoords().get(normalizePlace(name)) || {};
+  const geo = pos(name);
+  const lat = row.lat === '' || row.lat == null ? geo?.lat : row.lat;
+  const lon = row.lon === '' || row.lon == null ? geo?.lon : row.lon;
+  const history = getHistory(name);
+  const events = [...(history?.records || [])].sort((a, b) => b.day - a.day || b.event.start - a.event.start);
   const shown = events.slice(0, eventLimit);
   const eventsHtml = shown.length
    ? shown
       .map(
-       ({ event, index }) =>
+       ({ event, day }, index) =>
         '<button type="button" class="insight-event" data-insight-event="' +
         index +
         '"><time>' +
-        E(formatFullDate(event.startDate?.toJSDate())) +
+        E(formatFullDate(occurrenceDate(day))) +
         '</time><span>' +
-        E(event.summary || '') +
+        E(event.title) +
         '</span></button>',
       )
       .join('')
    : '<div class="empty">没有相关事件</div>';
-  const coords =
-   row.lat !== '' && row.lon !== '' && row.lat != null && row.lon != null
-    ? String(row.lat) + ', ' + String(row.lon)
-    : '';
+  const coords = lat != null && lon != null ? String(lat) + ', ' + String(lon) : '';
   const placeLine = [row.address, coords ? '(' + coords + ')' : ''].filter(Boolean).join(' ') || '—';
   const typeText = placeTypes?.[row.type] || '地点';
-  const rangeText =
-   row.first && row.last
-    ? formatFullDate(row.first) + '~' + formatFullDate(row.last)
-    : row.first
-      ? formatFullDate(row.first)
-      : row.last
-        ? formatFullDate(row.last)
-        : '';
-  const counts = E('共' + row.count + '次' + (rangeText ? ': ' + rangeText : ''));
+  const first = history ? formatFullDate(occurrenceDate(history.first)) : '';
+  const last = history ? formatFullDate(occurrenceDate(history.last)) : '';
+  const rangeText = first && last ? (first === last ? first : first + '~' + last) : first || last;
+  const counts = E('共' + (history?.count || 0) + '次' + (rangeText ? ': ' + rangeText : ''));
   $('place-detail-title').textContent = name;
+  $('place-detail-actions').innerHTML =
+   (geo?.precision === 'exact' ? iconButton('locate', name, 'target', '定位') : '') +
+   iconButton('filter', name, 'filter', '筛选') +
+   (canEdit() ? iconButton('edit', name, 'edit', '编辑') : '');
+  bindActions($('place-detail-actions'));
   target.innerHTML =
    '<div class="insight-scroll">' +
    '<dl class="event-detail-data place-detail-data">' +
@@ -324,7 +326,7 @@ export function createPlaceInsights({
    E(placeLine) +
    '</dd>' +
    '</dl>' +
-   '<details class="insight-detail-events">' +
+   '<details class="insight-detail-events" open>' +
    '<summary class="insight-detail-counts">' +
    counts +
    '</summary>' +
@@ -337,6 +339,9 @@ export function createPlaceInsights({
     : '') +
    '</div></details></div>';
   bindActions(target);
+  for (const button of target.querySelectorAll('[data-insight-event]')) {
+   button.onclick = () => openEvent(events[Number(button.dataset.insightEvent)], button);
+  }
  }
 
  function renderRegionRows(groups, key) {
@@ -344,11 +349,12 @@ export function createPlaceInsights({
    groups
     .map((row) => {
      const parent = key === 'city' ? row.province : key === 'province' ? row.country : '';
+     const rowLabel = key === 'type' ? TYPE_LABELS[row.name] || row.name : row.name;
      let title =
       '<span class="insight-region-title">' +
       (key === 'country' ? countryFlag?.(row.name) + ' ' : '') +
       '<b>' +
-      E(row.name) +
+      E(rowLabel) +
       '</b>';
      if (parent && parent !== row.name && key !== 'province')
       title += ' <span class="insight-region-parent">(' + E(parent) + ')</span>';
@@ -363,60 +369,55 @@ export function createPlaceInsights({
       title +
       '<small>' +
       detail +
-      '</small></span></button><div class="insight-actions">' +
-      iconButton('region-locate', row.name, 'target', '定位', key) +
-      '</div></div>'
+      '</small></span></button>' +
+      (key === 'type'
+       ? ''
+       : '<div class="insight-actions">' +
+         iconButton('region-locate', row.name, 'target', '定位', key) +
+         iconButton('region-filter', row.name, 'filter', '筛选', key) +
+         '</div>') +
+      (key === 'type'
+       ? '<div class="insight-actions">' +
+         iconButton('region-filter', row.name, 'filter', '筛选', key) +
+         '</div>'
+       : '') +
+      '</div>'
      );
     })
     .join('') || '<div class="empty">没有匹配区域</div>'
   );
  }
 
- function render() {
+ function render({ resultsOnly = false } = {}) {
   const body = $('places-insights-body');
   const rows = collect();
-  $('places-insights-title').textContent = '地点';
-  if (!rows.length) {
-   body.innerHTML = emptyState({ icon: 'place', text: '还没有地点记录' });
-   return;
-  }
-  const counts = {
-   country: new Set(rows.map((row) => row.country).filter(Boolean)).size,
-   province: new Set(rows.map((row) => row.province).filter(Boolean)).size,
-   city: new Set(rows.map((row) => row.city).filter(Boolean)).size,
-   place: rows.length,
-  };
-  const hasRegion = rows.some(
-   (row) => row.country && row.country !== '中国' && row.country.startsWith('中国'),
+
+  const pathRows = regionPath.reduce(
+   (result, segment) => result.filter((row) => row[segment.key] === segment.value),
+   rows,
   );
+  const selectedTab = regionPath.length || REGION_LEVELS.includes(level) ? 'region' : level;
   const placeFilteredRows =
    level === 'place'
-    ? rows
+    ? pathRows
        .filter((row) => matchesState(row))
-       .filter((row) => !regionFilter || row[regionFilter.key] === regionFilter.value)
+       .filter((row) => typeFilter === 'all' || row.type === typeFilter)
        .filter((row) => match([row.name, row.country, row.province, row.city].join(' ')))
     : [];
-  counts.place = level === 'place' ? placeFilteredRows.length : rows.length;
-  const tabs = LEVELS.map(
+  $('places-insights-title').textContent = '地点 · ' + rows.length;
+  const tabs = TAB_LEVELS.map(
    ([key, label]) =>
     '<button type="button" data-insight-level="' +
     key +
     '" aria-pressed="' +
-    (level === key) +
+    (selectedTab === key) +
     '"><span>' +
-    (key === 'country' && hasRegion ? '国家/地区' : label) +
-    '</span><b class="insight-count">' +
-    counts[key] +
-    '</b></button>',
+    label +
+    '</span></button>',
   ).join('');
   let content = '';
   if (level === 'place') {
-   const visible = sortRows(
-    rows
-     .filter((row) => matchesState(row))
-     .filter((row) => !regionFilter || row[regionFilter.key] === regionFilter.value)
-     .filter((row) => match([row.name, row.country, row.province, row.city].join(' '))),
-   );
+   const visible = sortRows(placeFilteredRows);
    content = visible
     .slice(0, placeLimit)
     .map(
@@ -429,11 +430,7 @@ export function createPlaceInsights({
       lockIcon(row) +
       '</b><small>' +
       E(placeMeta(row)) +
-      '</small></span></button><div class="insight-actions">' +
-      (row.precision === 'exact' ? iconButton('locate', row.name, 'target', '定位') : '') +
-      iconButton('filter', row.name, 'filter', '筛选') +
-      (canEdit() ? iconButton('edit', row.name, 'edit', '编辑') : '') +
-      '</div></div>',
+      '</small></span></button></div>',
     )
     .join('');
    if (visible.length > placeLimit)
@@ -442,21 +439,36 @@ export function createPlaceInsights({
      (visible.length - placeLimit) +
      '）</button>';
   } else {
-   let groups = group(rows, level);
+   let groups = group(level === 'type' ? rows : pathRows, level);
    if (query) groups = groups.filter((row) => match(row.name));
    content = renderRegionRows(groups, level);
   }
-  const activeRegion =
-   regionFilter && level === 'place'
-    ? '<div class="insight-filterbar"><span class="insight-filter-current">' +
-      entityIcon('filter') +
-      E(regionFilter.value) +
-      '(' +
-      E(LEVELS.find(([key]) => key === regionFilter.key)?.[1] || '') +
-      ')</span><button type="button" class="insight-clear-filter" data-insight-clear-region aria-label="清除筛选">' +
-      entityIcon('dialog-close') +
-      '</button></div>'
+  const breadcrumb =
+   selectedTab === 'region'
+    ? '<div class="insight-breadcrumb" aria-label="地区路径">' +
+      '<button type="button" data-region-crumb="-1">全部</button>' +
+      '<button type="button" data-region-crumb="-2">所有城市</button>' +
+      regionPath
+       .map(
+        (segment, index) =>
+         '<span aria-hidden="true"> › </span><button type="button" data-region-crumb="' +
+         index +
+         '">' +
+         E(segment.value) +
+         '</button>',
+       )
+       .join('') +
+      '</div>'
     : '';
+  const list = body.querySelector('.insight-list');
+  if (resultsOnly && list) {
+   list.innerHTML = content || emptyState({ icon: 'place', text: '没有匹配地点' });
+   list.parentElement.scrollTop = 0;
+   bindResults(list.parentElement);
+   onFiltersChanged?.();
+   return;
+  }
+  $('places-insights-search').setAttribute('aria-pressed', String(searchOpen));
   body.innerHTML =
    '<div class="insight-head"><div class="insight-topline"><div class="insight-levels" role="group" aria-label="地点层级">' +
    tabs +
@@ -464,57 +476,142 @@ export function createPlaceInsights({
    (searchOpen
     ? '<input id="insight-search" type="search" aria-label="搜索当前层级" placeholder="搜索当前层级" value="' +
       E(query) +
+      '">'
+    : '') +
+   (level === 'place'
+    ? selectControl('insight-sort', '排序', SORT_LABELS, sort) +
+      '<button type="button" class="round-control" data-insight-dir aria-label="' +
+      (dir === 'asc' ? '当前正序，切换逆序' : '当前逆序，切换正序') +
       '">' +
-      (level === 'place'
-       ? '<div class="insight-sort-group"><button type="button" class="insight-sort-cycle" data-insight-sort-cycle>' +
-         SORT_LABELS[sort] +
-         '</button><button type="button" class="insight-sort-dir" data-insight-dir aria-label="切换正序/逆序">' +
-         (dir === 'asc' ? '↑' : '↓') +
-         '</button></div><button type="button" class="insight-state-cycle" data-insight-state-cycle aria-label="切换营业状态">' +
-         STATE_LABELS[state] +
-         '</button>'
-       : '')
+      (dir === 'asc' ? '↑' : '↓') +
+      '</button>' +
+      selectControl('insight-state', '营业状态', STATE_LABELS, state)
     : '') +
    '</div>' +
-   activeRegion +
-   '</div><div class="insight-scroll"><div class="insight-list">' +
-   content +
+   '</div>' +
+   breadcrumb +
+   '<div class="insight-scroll"><div class="insight-list">' +
+   (content || emptyState({ icon: 'place', text: '没有匹配地点' })) +
    '</div></div>';
   const search = $('insight-search');
   if (search) {
-   search.oninput = () => {
+   search.oninput = (event) => {
+    if (event.isComposing) return;
     query = search.value.trim().toLowerCase();
     placeLimit = PAGE;
-    render();
-    const next = $('insight-search');
-    next.focus();
-    next.setSelectionRange(next.value.length, next.value.length);
+    render({ resultsOnly: true });
    };
+   search.oncompositionend = search.oninput;
   }
-  body.querySelector('[data-insight-sort-cycle]')?.addEventListener('click', () => {
-   sort = SORT_ORDER[(SORT_ORDER.indexOf(sort) + 1) % SORT_ORDER.length];
-   render();
-  });
-  body.querySelector('[data-insight-state-cycle]')?.addEventListener('click', () => {
-   state = STATE_ORDER[(STATE_ORDER.indexOf(state) + 1) % STATE_ORDER.length];
+  $('insight-sort')?.addEventListener('change', (event) => {
+   sort = event.target.value;
    placeLimit = PAGE;
-   render();
+   render({ resultsOnly: true });
   });
-  body.querySelector('[data-insight-dir]')?.addEventListener('click', () => {
+  $('insight-state')?.addEventListener('change', (event) => {
+   state = event.target.value;
+   placeLimit = PAGE;
+   render({ resultsOnly: true });
+  });
+  body.querySelector('[data-insight-dir]')?.addEventListener('click', (event) => {
    dir = dir === 'asc' ? 'desc' : 'asc';
-   render();
+   event.currentTarget.textContent = dir === 'asc' ? '↑' : '↓';
+   event.currentTarget.setAttribute(
+    'aria-label',
+    dir === 'asc' ? '当前正序，切换逆序' : '当前逆序，切换正序',
+   );
+   render({ resultsOnly: true });
   });
   body.querySelectorAll('[data-insight-level]').forEach(
    (button) =>
     (button.onclick = () => {
-     level = button.dataset.insightLevel;
-     regionFilter = null;
+     const tab = button.dataset.insightLevel;
+     if (tab === 'region') {
+      level =
+       regionBase === 'all-cities'
+        ? 'city'
+        : regionPath.length === 0
+          ? 'country'
+          : regionPath.length === 1
+            ? 'province'
+            : 'city';
+     } else {
+      level = tab;
+      regionPath = [];
+      regionBase = 'country';
+     }
      placeLimit = PAGE;
      render();
-     body.querySelector('[data-insight-level="' + level + '"]')?.focus();
     }),
   );
-  body.querySelectorAll('[data-insight-open]').forEach(
+  body.querySelectorAll('[data-region-crumb]').forEach((button) => {
+   button.onclick = () => {
+    const index = Number(button.dataset.regionCrumb);
+    if (index === -2) {
+     regionBase = 'all-cities';
+     regionPath = [];
+     level = 'city';
+     placeLimit = PAGE;
+     render();
+     return;
+    }
+    if (index === -1) {
+     regionBase = 'country';
+     regionPath = [];
+     level = 'country';
+     placeLimit = PAGE;
+     render();
+     return;
+    }
+    regionPath = regionPath.slice(0, index + 1);
+    level = regionPath.length === 0 ? 'country' : regionPath.length === 1 ? 'province' : 'city';
+    placeLimit = PAGE;
+    render();
+   };
+  });
+  bindResults(body);
+  bindScroller(body);
+  onFiltersChanged?.();
+ }
+
+ function filterLabels() {
+  const labels = [];
+  if (state === 'open') labels.push('营业中地点');
+  else if (state === 'closed') labels.push('已停业地点');
+  else if (state === 'unlocated') labels.push('未定位地点');
+  if (typeFilter !== 'all') labels.push('类型：' + TYPE_LABELS[typeFilter]);
+  if (query) labels.push('搜索：' + query);
+  if (regionPath.length) labels.push('地区：' + regionPath.map(({ value }) => value).join(' / '));
+  return labels;
+ }
+
+ function removeFilter(label) {
+  if (label === '营业中地点' || label === '已停业地点' || label === '未定位地点') state = 'all';
+  else if (label.startsWith('搜索：')) query = '';
+  else if (label.startsWith('类型：')) typeFilter = 'all';
+  else if (label === '地区：' + regionPath.map(({ value }) => value).join(' / ')) {
+   regionPath = [];
+   regionBase = 'country';
+   level = 'country';
+  } else return;
+  placeLimit = PAGE;
+  render();
+ }
+
+ function clearFilters() {
+  level = 'place';
+  regionPath = [];
+  regionBase = 'country';
+  state = 'all';
+  typeFilter = 'all';
+  query = '';
+  placeLimit = PAGE;
+  searchOpen = false;
+  render();
+ }
+
+ function bindResults(root) {
+  root.querySelectorAll('[data-insight-open]').forEach(
    (element) =>
     (element.onclick = () => {
      const name = element.dataset.insightOpen;
@@ -524,20 +621,30 @@ export function createPlaceInsights({
      $('place-detail-dialog').showModal();
     }),
   );
-  body.querySelectorAll('[data-insight-clear-region]').forEach(
-   (button) =>
-    (button.onclick = () => {
-     regionFilter = null;
-     placeLimit = PAGE;
-     render();
-    }),
+  bindActions(root);
+ }
+
+ function selectControl(id, label, options, value) {
+  return (
+   '<select id="' +
+   id +
+   '" aria-label="' +
+   label +
+   '">' +
+   Object.entries(options)
+    .map(
+     ([key, text]) =>
+      '<option value="' + key + '"' + (value === key ? ' selected' : '') + '>' + text + '</option>',
+    )
+    .join('') +
+   '</select>'
   );
-  bindActions(body);
-  bindScroller(body);
  }
 
  function toggleSearch() {
   searchOpen = !searchOpen;
+  if (!searchOpen) query = '';
+  placeLimit = PAGE;
   render();
   if (searchOpen) $('insight-search')?.focus();
  }
@@ -546,5 +653,21 @@ export function createPlaceInsights({
   modalDetailName = null;
  }
 
- return { render, invalidate, toggleSearch, clearDetail };
+ function showPlace(name) {
+  modalDetailName = name;
+  renderDetail(name);
+  const dialog = $('place-detail-dialog');
+  if (!dialog.open) dialog.showModal();
+ }
+
+ return {
+  render,
+  invalidate,
+  toggleSearch,
+  clearDetail,
+  showPlace,
+  filterLabels,
+  removeFilter,
+  clearFilters,
+ };
 }

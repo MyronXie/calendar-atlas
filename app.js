@@ -318,6 +318,9 @@ function recentTimeRange() {
   from = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate() + 1);
  return [dateInputValue(from), dateInputValue(now)];
 }
+function rangeLabelText(start, end) {
+ return start.replaceAll('-', '/') + '~' + end.replaceAll('-', '/');
+}
 function load(text, keepRange = false, startup = false) {
  const { events: next, recordCount } = parseCalendarData(text);
  if (!next.some((event) => Number.isFinite(event.startDate?.toJSDate().getTime())))
@@ -366,7 +369,7 @@ function refresh({ timeline = true, deferPanels = false } = {}) {
  const [start, end] = runtime.selectedRange;
  const from = new Date(start + 'T00:00:00'),
   to = new Date(end + 'T23:59:59.999');
- const rangeLabel = start.replaceAll('-', '/') + '-' + end.replaceAll('-', '/');
+ const rangeLabel = rangeLabelText(start, end);
  setSectionTitle('timeline-range-label', rangeLabel);
  const result = rangeEvents(from, to);
  const chosenDates = runtime.activeCriteria.filter((c) => c.kind === 'time');
@@ -420,7 +423,7 @@ function refresh({ timeline = true, deferPanels = false } = {}) {
  runtime.filteredView = {
   events: result.events,
   scoped: dates.length ? scoped : null,
-  matched: others.length || dayFilter ? filtered : null,
+  matched: others.length || dates.length || dayFilter ? filtered : null,
   from,
   to,
   matchedDays,
@@ -436,20 +439,38 @@ function refresh({ timeline = true, deferPanels = false } = {}) {
  renderEvents(selectedDays);
  const newEventChips = renderFilterChips(addedIds);
  revealFilterChips([...newDateChips, ...newEventChips]);
- const placeTotal = rangePlaceCounts().length;
+ const dayCount = new Set(runtime.eventRows.map((row) => dateInputValue(row.day))).size;
+ const dayCountEl = $('timeline-day-count');
+ if (dayCountEl) dayCountEl.textContent = ' · ' + dayCount + ' 天';
+ const placeTotal = rangePlaceCounts().size;
  countUpLabel($('map-title'), '地图 · ', placeTotal);
+ const unlocated = [...rangePlaceCounts().keys()].filter((name) => {
+  const point = pos(name);
+  return !point || !validCoord(point);
+ }).length;
+ const unlocatedIcon = $('map-unlocated');
+ if (unlocatedIcon) {
+  unlocatedIcon.hidden = !unlocated;
+  unlocatedIcon.title = unlocated + ' 个地点未定位';
+  unlocatedIcon.setAttribute('aria-label', unlocated + ' 个地点未定位');
+ }
  scheduleSectionTools();
  if ($('places-insights')) {
   placeInsights.invalidate();
-  placeInsights.render();
+  const pane = $('places-insights').closest?.('.places-pane');
+  const visible = !pane || getComputedStyle(pane).display !== 'none';
+  if (placesInsightsOpened && visible && !$('places-insights').classList.contains('is-collapsed')) {
+   placeInsights.render();
+  }
  }
+ updatePlaceFilterDock();
  if (deferPanels) panelRefreshTimer = setTimeout(() => refreshVisiblePanels(timeline), 110);
  else refreshVisiblePanels(timeline);
 }
 function renderTimePanel(timeline = true) {
  if (collapsedSections.timeline || !runtime.filteredView) return;
- const { events, scoped, matched, from, to } = runtime.filteredView;
- renderTimeStats(events, scoped, matched, from, to);
+ const { events, matched, from, to } = runtime.filteredView;
+ renderTimeStats(events, null, matched, from, to);
  if (focusView()) renderFocusChart();
  else if (timeline) renderOverviewChart();
 }
@@ -508,7 +529,7 @@ function renderDateConditions(criteria, addedIds) {
  );
  if (indicator.hidden !== wasHidden) scheduleSectionTools();
  chips.innerHTML = groups
-  .map(({ label }, index) => filterChip('data-remove-date="' + index + '"', '移除日期条件：' + label, label))
+  .map(({ label }, index) => filterChip('data-remove-date="' + index + '"', '移除日期筛选：' + label, label))
   .join('');
  const added = [];
  for (const button of chips.querySelectorAll('[data-remove-date]')) {
@@ -801,7 +822,7 @@ const eventDetail = createEventDetail({
  fitPoints,
  rankValues,
 });
-const showEventDetails = (event, trigger) => eventDetail.show(event, trigger);
+const showEventDetails = (event, trigger, options) => eventDetail.show(event, trigger, options);
 
 const eventRowKey = (row) => eventKey(row.event) + '|' + row.day.toISOString();
 const dateField = eventRowsUi.dateField;
@@ -835,6 +856,7 @@ const eventsView = createEventsView({
  scheduleEventJump,
  applyCriterion,
  setEntityFilter,
+ showPlacePopup: (name) => placeInsights.showPlace(name),
  refresh,
  fitPoints,
  showEventDetails,
@@ -881,13 +903,11 @@ const placeInsights = createPlaceInsights({
  E,
  entityIcon,
  emptyState,
- getSource: () => source,
  getPlaces: () => rangePlaceCounts(),
- getAllPlaces: () => allPlaceCounts(),
+ getHistory: placeHistory,
  getBaseCoords: () => baseCoords,
  normalizePlace,
  pos,
- details,
  isClosed,
  placeTypes,
  isExcluded: (name, raw) => isPlaceExcluded({ ...raw, location: name }, rules),
@@ -896,24 +916,37 @@ const placeInsights = createPlaceInsights({
  coordinateLabel,
  fuzzyMatch: (text, query) =>
   isReady() ? matchText(text, query) : String(text).toLowerCase().includes(query),
- openEvent: (index) => openEventFromInsight(index),
- locatePlace: (name) => locatePlace(name),
+ openEvent: ({ event, day }, trigger) =>
+  showEventDetails(event, trigger, { onViewDay: () => viewInsightDay(day) }),
+ locatePlace: (name) => {
+  $('place-detail-dialog')?.close();
+  locatePlace(name);
+ },
  locateRegion: (level, name) => locateMapRegion(level, name),
  filterPlace: (name) => {
   $('place-detail-dialog')?.close();
-  if (globalThis.matchMedia?.('(max-width: 650px)').matches) document.body.dataset.mobilePane = 'home';
+  setMobilePane('home');
+  restoreFootprintPosition();
   setEntityFilter('places', name);
  },
+ onFiltersChanged: () => updatePlaceFilterDock(),
  editPlace: (name) => {
   $('place-detail-dialog')?.close();
   edit(name);
  },
+ filterRegion: (level, name) => filterPlaceRegion(level, name),
+ filterType: (type) => filterPlaceType(type),
  canEdit: () => !mobileSource,
 });
+let placesInsightsOpened = false;
 function openPlacesInsights() {
- if (globalThis.matchMedia?.('(max-width: 650px)').matches) document.body.dataset.mobilePane = 'places';
+ if (placesInsightsOpened && document.body.dataset.mobilePane === 'places' && mobileNavigation?.matches)
+  return;
  rememberFootprintPosition();
- $('places-insights-body').innerHTML = '<div class="empty">正在加载地点数据…</div>';
+ setMobilePane('places');
+ placesInsightsOpened = true;
+ $('places-insights-body').innerHTML =
+  '<div class="loading-state" role="status"><span>正在加载地点数据…</span><span class="loading-bar"></span></div>';
  placeInsights.invalidate();
  ensureFuzzy().catch(() => {});
  void Promise.allSettled([loadChina(), loadCityBoundaries(), loadWorld()]).then(() => {
@@ -921,30 +954,90 @@ function openPlacesInsights() {
   placeInsights.render();
  });
 }
-function allPlaceCounts() {
+function placeSummaries(rows, includeRecords = false) {
  const map = new Map();
- for (const place of reference.places) map.set(place.location, 0);
- for (const event of source) {
-  for (const name of details(event).places || []) map.set(name, (map.get(name) || 0) + 1);
+ for (const row of rows) {
+  for (const name of new Set(row.places)) {
+   if (!map.has(name))
+    map.set(name, { first: row.day, last: row.day, ...(includeRecords ? { records: [] } : {}) });
+   const entry = map.get(name);
+   entry.first = Math.min(entry.first, row.day);
+   entry.last = Math.max(entry.last, row.day);
+   entry.records?.push(row);
+  }
  }
- return [...map];
+ const counts = occurrenceCounts(rows, ({ places }) => places, $('merge-same-day').checked);
+ for (const [name, entry] of map) entry.count = counts.get(name);
+ return map;
 }
+let rangePlaceCache;
 function rangePlaceCounts() {
- if (!runtime.filteredView) return [];
- return [...occurrenceCounts(currentCountedRows(), ({ places }) => places, $('merge-same-day').checked)];
+ const rows = currentCountedRows();
+ if (rangePlaceCache?.rows !== rows) rangePlaceCache = { rows, places: placeSummaries(rows) };
+ return rangePlaceCache.places;
 }
-function openEventFromInsight(index) {
- const event = source[index];
- if (!event) return;
- if (globalThis.matchMedia?.('(max-width: 650px)').matches) document.body.dataset.mobilePane = 'home';
- const date = event.startDate?.toJSDate();
- if (date) {
-  const value = dateInputValue(date);
+function filterPlaceRegion(level, name) {
+ const names = [...new Set(source.flatMap((event) => details(event).places))].filter((place) => {
+  const point = pos(place);
+  if (!point) return false;
+  if (level === 'country') return point.country === name;
+  if (level === 'province') return point.province === name;
+  return point.city === name;
+ });
+ if (!names.length) return;
+ applyCriterion(criterion('placeGroup', name, { values: names }));
+}
+function filterPlaceType(type) {
+ if (!type || type === 'all') return;
+ const names = [...new Set(source.flatMap((event) => details(event).places))].filter((place) => {
+  const point = baseCoords.get(normalizePlace(place));
+  return point && point.type === type;
+ });
+ if (!names.length) return;
+ applyCriterion(criterion('placeGroup', '类型：' + (placeTypes[type] || type), { values: names }));
+}
+let historyCache;
+function placeHistory(name) {
+ ensureTimeline();
+ const split = $('split-trip-days').checked,
+  merge = $('merge-same-day').checked;
+ if (
+  historyCache?.events !== timelineEvents ||
+  historyCache.split !== split ||
+  historyCache.merge !== merge
+ ) {
+  historyCache = {
+   events: timelineEvents,
+   split,
+   merge,
+   places: placeSummaries(
+    [
+     ...occurrenceDays(
+      timelineEvents,
+      new Date(yearMin, 0, 1),
+      new Date(yearMax, 11, 31, 23, 59, 59, 999),
+      split,
+      true,
+     ),
+    ],
+    true,
+   ),
+  };
+ }
+ return historyCache.places.get(name);
+}
+function viewInsightDay(day) {
+ $('place-detail-dialog').close();
+ setMobilePane('home');
+ restoreFootprintPosition();
+ const utc = new Date(day);
+ if (Number.isFinite(+utc)) {
+  const value = utc.toISOString().slice(0, 10);
   const [start, end] = runtime.selectedRange || [];
-  if (!start || value < start) setTimeRange(value, end && value < end ? end : value);
-  else if (value > end) setTimeRange(start, value);
-  if (!runtime.activeCriteria.some((item) => item.kind === 'eventDay' && item.value === value))
-   applyCriterion(criterion('eventDay', value));
+  if (!start || value < start) runtime.selectedRange = [value, end || value];
+  else if (value > end) runtime.selectedRange = [start, value];
+  runtime.activeCriteria = runtime.activeCriteria.filter((item) => item.kind !== 'eventDay');
+  runtime.activeCriteria.push(criterion('eventDay', value));
  }
  setSectionCollapsed('eventlist', false);
  refresh();
@@ -1109,7 +1202,7 @@ function flashLocate(point, name) {
 }
 const locateRegionHighlights = [];
 async function locateMapRegion(level, name) {
- if (globalThis.matchMedia?.('(max-width: 650px)').matches) document.body.dataset.mobilePane = 'places';
+ setMobilePane('places');
  if (level === 'country') $('level').value = 'country';
  else {
   $('level').value = 'domestic';
@@ -1173,7 +1266,7 @@ function locatePlace(name) {
   toast.show('该地点暂无坐标');
   return;
  }
- if (globalThis.matchMedia?.('(max-width: 650px)').matches) document.body.dataset.mobilePane = 'places';
+ setMobilePane('places');
  setSectionCollapsed('map', false);
  $('level').value = 'place';
  Promise.resolve($('level').onchange?.())
@@ -1261,8 +1354,6 @@ function clearTouchPreview() {
  touchPreview = null;
  mapPointHint.hidden = true;
 }
-const recentPlaceRows = (names) =>
- runtime.eventRows.filter((row) => row.places.some((place) => names.has(place))).slice(0, 8);
 function bindMapVisit(layer, text, action, visit) {
  const container = $('map');
  const show = (event, message = text) => {
@@ -1285,17 +1376,18 @@ function bindMapVisit(layer, text, action, visit) {
    if (touchPreview?.layer !== layer && !held) {
     clearTouchPreview();
     touchPreview = { layer };
-    const records = visit && mobileNavigation?.matches && recentPlaceRows(visit().names).length;
-    show(event, text + (records ? '\n再点查看记录' : '\n再点筛选'));
+    show(event, text + '\n再点查看地点');
     return;
    }
-   if (visit && mobileNavigation?.matches && openPlaceSheet(visit(), action)) {
+   if (visit) {
+    placeInsights.showPlace(visit().name);
     clearTouchPreview();
     return;
    }
   }
   clearTouchPreview();
-  action();
+  if (visit) placeInsights.showPlace(visit().name);
+  else action();
  });
  layer.on('contextmenu', (event) => {
   const original = event.originalEvent;
@@ -1304,7 +1396,8 @@ function bindMapVisit(layer, text, action, visit) {
   original.preventDefault?.();
   ignoreTouchClickUntil = Date.now() + 750;
   clearTouchPreview();
-  if (!visit || !mobileNavigation?.matches || !openPlaceSheet(visit(), action)) action();
+  if (visit) placeInsights.showPlace(visit().name);
+  else action();
  });
  layer.on('dblclick', (event) => {
   if (isMapTouch(event.originalEvent)) stopVisitEvent(event.originalEvent);
@@ -1314,106 +1407,7 @@ function bindMapVisit(layer, text, action, visit) {
  };
 }
 map.on('dragstart zoomstart', clearTouchPreview);
-const placeSheet = $('place-sheet'),
- placeSheetHandle = $('place-sheet-handle');
-const placeSheetRecords = $('place-sheet-records');
-const sheetReducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-let sheetAnimation,
- sheetGesture,
- skipSheetClick = false;
-function settlePlaceSheet(expanded, { animate = true, from = placeSheet.getBoundingClientRect().top } = {}) {
- sheetAnimation?.cancel();
- placeSheet.style.transform = '';
- placeSheetRecords.hidden = !expanded;
- placeSheetHandle.setAttribute('aria-expanded', String(expanded));
- placeSheetHandle.setAttribute('aria-label', expanded ? '收起到访记录' : '展开到访记录');
- placeSheet.scrollTop = 0;
- if (!animate || sheetReducedMotion?.matches || !placeSheet.animate) return;
- const offset = from - placeSheet.getBoundingClientRect().top;
- if (Math.abs(offset) > 1)
-  sheetAnimation = placeSheet.animate(
-   [{ transform: 'translateY(' + offset + 'px)' }, { transform: 'none' }],
-   { duration: 220, easing: 'cubic-bezier(.2,.75,.25,1)' },
-  );
-}
-function openPlaceSheet({ name, count, names }, filter) {
- if (placeSheet.open) return true;
- const recent = recentPlaceRows(names);
- if (!recent.length) return false;
- $('place-sheet-title').textContent = name;
- $('place-sheet-count').textContent = '当前筛选下到访 ' + count + ' 次';
- $('place-sheet-filter').onclick = () => {
-  placeSheet.close();
-  filter();
- };
- $('place-sheet-events').innerHTML = recent
-  .map(
-   ({ day, event }) =>
-    '<li><time datetime="' +
-    dateInputValue(day) +
-    '">' +
-    dateInputValue(day) +
-    '</time><span>' +
-    E(event.title) +
-    '</span></li>',
-  )
-  .join('');
- settlePlaceSheet(false, { animate: false });
- placeSheet.showModal();
- return true;
-}
-$('place-sheet-close').onclick = () => placeSheet.close();
-placeSheetHandle.onclick = () => {
- if (!skipSheetClick) settlePlaceSheet(placeSheetRecords.hidden);
- skipSheetClick = false;
-};
-placeSheetHandle.onpointerdown = (event) => {
- if (!event.isPrimary || event.button !== 0) return;
- skipSheetClick = false;
- sheetAnimation?.cancel();
- sheetGesture = { id: event.pointerId, start: event.clientY };
- placeSheetHandle.setPointerCapture(event.pointerId);
-};
-placeSheetHandle.onpointermove = (event) => {
- if (sheetGesture?.id !== event.pointerId || sheetReducedMotion?.matches) return;
- const offset = event.clientY - sheetGesture.start;
- if (Math.abs(offset) < 4) return;
- const travel = offset < 0 ? Math.max(-18, offset * 0.22) : Math.min(placeSheet.clientHeight, offset);
- placeSheet.style.transform = 'translateY(' + travel + 'px)';
-};
-placeSheetHandle.onpointerup = (event) => {
- if (sheetGesture?.id !== event.pointerId) return;
- const change = event.clientY - sheetGesture.start;
- sheetGesture = null;
- skipSheetClick = Math.abs(change) >= 8;
- if (!skipSheetClick) {
-  placeSheet.style.transform = '';
-  return;
- }
- requestAnimationFrame(() => {
-  if (!placeSheet.open) return;
-  if (change >= 34 && placeSheetRecords.hidden) {
-   placeSheet.close();
-   return;
-  }
-  const expanded = Math.abs(change) < 34 ? !placeSheetRecords.hidden : change < 0;
-  settlePlaceSheet(expanded);
- });
-};
-placeSheetHandle.onpointercancel = () => {
- sheetGesture = null;
- settlePlaceSheet(!placeSheetRecords.hidden);
-};
-placeSheet.onclose = () => {
- sheetGesture = null;
- skipSheetClick = false;
- sheetAnimation?.cancel();
- placeSheet.style.transform = '';
-};
-placeSheet.onclick = (event) => {
- if (event.target === placeSheet && event.clientY < placeSheet.getBoundingClientRect().top)
-  placeSheet.close();
-};
+
 let hoverTip, hoverTarget, hoverText, hoverTimer, hoverPosition;
 function hideHoverTip() {
  clearTimeout(hoverTimer);
@@ -1793,6 +1787,69 @@ showSearchButton.onclick = () => {
  if (searchOpen) $('search').focus?.({ preventScroll: true });
 };
 applySearchVisibility();
+const filterSummary = $('filter-summary');
+if (filterSummary) {
+ filterSummary.classList.add('filter-dock');
+ if (typeof document.body.append === 'function') document.body.append(filterSummary);
+}
+function updatePlaceFilterDock() {
+ const container = $('place-filter-chips');
+ if (!container) return;
+ const labels = new Map(placeInsights.filterLabels().map((label) => [label, { local: true }]));
+ for (const c of runtime.activeCriteria) {
+  if (!['place', 'placeGroup', 'placeType', 'businessArea'].includes(c.kind)) continue;
+  const label = criterionDisplay(c).value;
+  if (!label) continue;
+  if (!labels.has(label)) labels.set(label, {});
+  const entry = labels.get(label);
+  (entry.criteria ??= new Set()).add(c.id);
+ }
+ const filterButton = $('places-insights-filter');
+ if (filterButton) {
+  filterButton.hidden = !labels.size;
+  filterButton.title = labels.size ? '地点筛选：' + [...labels.keys()].join('、') : '当前地点筛选';
+  filterButton.setAttribute('aria-label', filterButton.title);
+ }
+ container.innerHTML = [...labels.keys()]
+  .map(
+   (label) =>
+    '<button type="button" class="filter-chip" data-place-filter-remove="' +
+    E(label) +
+    '" aria-label="移除地点筛选：' +
+    E(label) +
+    '">' +
+    entityIcon('place') +
+    '<strong>' +
+    E(label) +
+    '</strong>' +
+    entityIcon('dialog-close', 'filter-chip-dismiss') +
+    '</button>',
+  )
+  .join('');
+ container.querySelectorAll('[data-place-filter-remove]').forEach((button) => {
+  button.onclick = () => {
+   const label = button.dataset.placeFilterRemove;
+   const { local, criteria } = labels.get(label);
+   if (local) placeInsights.removeFilter(label);
+   if (criteria) runtime.activeCriteria = runtime.activeCriteria.filter((c) => !criteria.has(c.id));
+   refresh();
+   fitPoints();
+  };
+ });
+ const hasEvent = Boolean($('activefilters')?.innerHTML);
+ const hasDate = $('timeline-date-conditions') && !$('timeline-date-conditions').hidden;
+ $('filter-summary').hidden = !labels.size && !hasEvent && !hasDate;
+}
+$('filter-dock-clear').onclick = () => {
+ placeInsights.clearFilters();
+ runtime.activeCriteria = [];
+ $('search').value = '';
+ refresh();
+ fitPoints();
+};
+$('places-insights-filter').onclick = () => {
+ $('filter-summary').hidden = false;
+};
 
 function setupReference() {
  baseCoords = placeIndex(reference.places, normalizePlace);
@@ -1969,11 +2026,10 @@ const syncMapHeight = heightPreference('map-height', {
  },
 });
 globalThis.addEventListener?.('resize', syncMapHeight, { passive: true });
-function timelineHintRows(total, matched, scoped) {
+function timelineHintRows(total, matched) {
  return [
   ['hit', '筛选命中', matched],
-  ['dates', '日期条件', scoped],
-  ['total', '总数', total],
+  ['total', '全部', total],
  ].filter(([, , count]) => count !== null);
 }
 function timelineHintAttributes(label, total, matched, scoped) {
@@ -4267,13 +4323,28 @@ $('annual-review').onclose = () => {
  annualMapResize?.disconnect();
 };
 const mobileNavigation = globalThis.matchMedia?.('(max-width:650px)');
+function setMobilePane(pane) {
+ if (!mobileNavigation?.matches) return;
+ document.body.dataset.mobilePane = pane;
+ for (const button of document.querySelectorAll(
+  '.mobile-nav[data-mobile-view="home"] [data-mobile-target]',
+ )) {
+  if (button.dataset.mobileTarget === pane) button.setAttribute('aria-current', 'page');
+  else button.removeAttribute('aria-current');
+ }
+}
 let footprintPosition;
 function rememberFootprintPosition() {
  if (!mobileNavigation?.matches || footprintPosition) return;
  footprintPosition = { page: window.scrollY, events: $('eventlist-body').scrollTop };
 }
 function restoreFootprintPosition() {
- if (!footprintPosition || $('trip-dialog').open || $('annual-review').open || $('places-insights').open)
+ if (
+  !footprintPosition ||
+  $('trip-dialog').open ||
+  $('annual-review').open ||
+  document.body.dataset.mobilePane === 'places'
+ )
   return;
  const { page, events } = footprintPosition;
  footprintPosition = null;
@@ -4313,14 +4384,10 @@ for (const nav of document.querySelectorAll('[data-mobile-view]')) {
   if (target === 'home' || target === 'places') {
    if (current === 'trips') $('trip-dialog').close();
    if (current === 'annual') $('annual-review').close();
-   document.body.dataset.mobilePane = target;
-   document
-    .querySelectorAll('.mobile-nav[data-mobile-view="home"] [data-mobile-target]')
-    .forEach((button) =>
-     button.setAttribute('aria-current', button.dataset.mobileTarget === target ? 'page' : 'false'),
-    );
-   if (target === 'home') restoreFootprintPosition();
-   else openPlacesInsights();
+   if (target === 'home') {
+    setMobilePane('home');
+    restoreFootprintPosition();
+   } else openPlacesInsights();
    return;
   }
   if (target === current) return;
@@ -4386,7 +4453,9 @@ function renderEventSkeleton(count = 6) {
    '<div class="skeleton-row"><span class="skeleton-block skeleton-time"></span><span class="skeleton-block skeleton-title"></span></div>',
  ).join('');
  $('events').innerHTML =
-  '<div class="event-skeleton" role="status" aria-label="正在载入事件">' + rows + '</div>';
+  '<div class="event-skeleton" role="status" aria-label="正在载入事件"><div class="loading-state"><span class="loading-label">正在加载日历数据…</span><span class="loading-bar"></span></div>' +
+  rows +
+  '</div>';
 }
 setupShortcuts();
 
@@ -4424,7 +4493,11 @@ async function startAtlas() {
  if (!mobileSource || mobileImport) void updateDataTimes();
 }
 await startAtlas();
-if (!globalThis.matchMedia?.('(max-width: 650px)').matches) setTimeout(() => openPlacesInsights(), 1000);
+if (
+ document.body?.classList?.contains?.('drawer-closed') &&
+ !globalThis.matchMedia?.('(max-width: 650px)').matches
+)
+ setTimeout(() => openPlacesInsights(), 1000);
 (() => {
  const level = new URLSearchParams(globalThis.location?.search).get('level');
  if (['place', 'shanghai', 'domestic', 'country'].includes(level)) {

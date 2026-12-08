@@ -46,11 +46,24 @@ try{
  await page.reload({waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),null,{timeout:15000});
 
- // Offline: the app shell must still load from the service worker cache.
+ const upload=page.locator('[data-upload-source="calendar"] + input[type="file"]');
+ await upload.setInputFiles(path.join(root,'tests','fixtures','fixture.ics'));
+ await page.waitForFunction(()=>document.querySelector('#source-calendar-state')?.textContent==='已导入');
+ // Imported records must survive an offline reload alongside the cached app shell.
  await context.setOffline(true);
  await page.reload({waitUntil:'domcontentloaded'});
  await page.waitForSelector('#events',{timeout:15000});
  assert.match(await page.title(),/日历足迹/,'offline shell title');
+ await page.waitForSelector('#events [data-event-detail]',{timeout:15000});
+ await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
+ await page.locator('#places-insights [data-insight-open]').first().click();
+ await page.waitForSelector('#place-detail-dialog[open]',{timeout:10000});
+ const records=page.locator('#place-detail-dialog details');
+ if(await records.count() && !await records.evaluate(el=>el.open))await records.locator('summary').click();
+ const record=page.locator('#place-detail-dialog [data-insight-event]').first();
+ const title=await record.locator('span').last().textContent();
+ await record.click();
+ assert.equal(await page.locator('#event-detail-title').textContent(),title);
  assert.equal(errors.length,0,'no page errors offline: '+errors.join(' | '));
  console.log('pwa offline ok');
 }finally{

@@ -17,7 +17,7 @@ export function createEventDetail({
  rankValues,
 }) {
  let trigger, animation;
- function show(event, triggerEl) {
+ function show(event, triggerEl, { onViewDay } = {}) {
   const dialog = $('event-detail-dialog');
   trigger = triggerEl;
   const origin = triggerEl?.getBoundingClientRect();
@@ -41,6 +41,15 @@ export function createEventDetail({
    ['备注', note],
   ];
   $('event-detail-title').textContent = event.title;
+  const viewDay = $('event-detail-view-day');
+  viewDay.hidden = !onViewDay;
+  viewDay.onclick = onViewDay
+   ? () => {
+      trigger = null;
+      dialog.close();
+      onViewDay(event);
+     }
+   : null;
   const tripButton = $('event-detail-trip');
   tripButton.hidden = !isTrip(event);
   tripButton.onclick = tripButton.hidden

@@ -32,6 +32,7 @@ export function createEventsView(deps) {
   scheduleEventJump,
   applyCriterion,
   setEntityFilter,
+  showPlacePopup,
   refresh,
   fitPoints,
   showEventDetails,
@@ -218,7 +219,13 @@ export function createEventsView(deps) {
    const key = kind === 'place' ? 'filterPlace' : 'filterPerson';
    container
     .querySelectorAll('[data-filter-' + kind + ']')
-    .forEach((el) => (el.onclick = () => setEntityFilter(field, el.dataset[key])));
+    .forEach(
+     (el) =>
+      (el.onclick =
+       kind === 'place'
+        ? () => showPlacePopup?.(el.dataset[key], el)
+        : () => setEntityFilter(field, el.dataset[key])),
+    );
   }
   container
    .querySelectorAll('[data-event-detail]')
@@ -248,8 +255,11 @@ export function createEventsView(deps) {
   const container = $('activefilters');
   const activeCriteria = getActiveCriteria(),
    draftCriterion = getDraftCriterion();
-  const showsChip = (c) => c.kind !== 'time' && c.kind !== 'eventDay';
-  const eventCriteria = getAppliedCriteria().filter((c) => c.kind !== 'time');
+  const PLACE_FILTER_KINDS = ['place', 'placeGroup', 'placeType', 'businessArea'];
+  const showsChip = (c) => c.kind !== 'time' && c.kind !== 'eventDay' && !PLACE_FILTER_KINDS.includes(c.kind);
+  const eventCriteria = getAppliedCriteria().filter(
+   (c) => c.kind !== 'time' && !PLACE_FILTER_KINDS.includes(c.kind),
+  );
   updateFilterHint(
    'event-filter-indicator',
    eventCriteria.map((c) => criterionDisplay(c).value),
