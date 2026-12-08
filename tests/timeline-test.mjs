@@ -42,13 +42,13 @@ const dateConditionLabels=criteria=>dateConditionGroups(criteria).map(group=>gro
 const facet=(scope,...values)=>values.map(value=>({scope,value:String(value)}));
 const span=(from,to)=>Array.from({length:to-from+1},(_,i)=>from+i);
 assert.deepEqual(dateConditionLabels([...facet('date',23),...facet('weekday',6,5),...facet('month',7),...facet('year',2012,2014)]),
- ['2012年','2014年','7月','双休日','23日']);
+ ['2012, 2014年','7月','双休日','23日']);
 assert.deepEqual(dateConditionLabels([...facet('year',...span(2012,2020),2023),...facet('month',4,5,6),...facet('weekday',1,2,3,4)]),
- ['2012~2020年','2023年','二季度','周二~五']);
-assert.deepEqual(dateConditionLabels([...facet('month',12,1,2,3,4,5)]),['1~5月','12月']);
-assert.deepEqual(dateConditionLabels([...facet('month',12,1,2,6,7,8),...facet('date',...span(1,10),...span(21,31))]),['夏季','冬季','上旬','下旬']);
+ ['2012~2020, 2023年','二季度','周二~五']);
+assert.deepEqual(dateConditionLabels([...facet('month',12,1,2,3,4,5)]),['1~5, 12月']);
+assert.deepEqual(dateConditionLabels([...facet('month',12,1,2,6,7,8),...facet('date',...span(1,10),...span(21,31))]),['1~2, 夏季, 12月','上旬, 下旬']);
 const night=hourGroups.find(group=>group.label==='深夜');
-assert.deepEqual(dateConditionLabels(facet('hour',...night.hours,...span(5,11),15)),['清晨','上午','15时','深夜']);
+assert.deepEqual(dateConditionLabels(facet('hour',...night.hours,...span(5,11),15)),['清晨, 上午, 15时, 深夜']);
 assert.deepEqual([...new Set(hourGroups.flatMap(group=>group.hours))].sort((a,b)=>a-b),span(0,23));
 const untimed={...overlapping,allDay:true};
 const hours=frequencyBuckets([untimed,february],[february],[], 'hour',from,to);

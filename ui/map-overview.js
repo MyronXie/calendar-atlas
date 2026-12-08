@@ -25,10 +25,8 @@ export function createMapOverview(deps) {
   renderRegionLabels,
   drawShanghaiOverview,
   loadVisitedCityBoundaries,
-  cityFeatures,
+  mapRegionFeatures,
   shortRegionName,
-  zhCountry,
-  canonCountry,
   validCoord,
   bindMapVisit,
   setMapFilter,
@@ -97,16 +95,9 @@ export function createMapOverview(deps) {
   }
   const peak = Math.max(1, ...points.map((p) => p.count)),
    used = [];
-  const sourceFeatures =
-   level === 'country' ? world.features : level === 'province' ? china.features : cityFeatures();
+  const features = mapRegionFeatures(level);
   for (const p of points) {
-   const f = sourceFeatures.find((f) => {
-    const prop = f.properties,
-     name = prop.name || prop.ADMIN || prop.NAME;
-    if (level === 'country') return canonCountry(zhCountry(prop)) === canonCountry(p.name);
-    if (level === 'city') return name === p.name && (!p.province || prop.province === p.province);
-    return name === p.name;
-   });
+   const f = features.get(p.regionKey);
    const intensity = Math.sqrt(p.count / peak);
    const fillColor = theme.accent;
    const fillOpacity = emphasizeProvinces ? 0.6 + 0.35 * intensity : 0.25 + 0.65 * intensity;

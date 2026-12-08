@@ -2,7 +2,7 @@
 export const runtimeLibFiles=[
  'lib/core.js','lib/data-formats.js','lib/place-name.js','lib/geo.js','lib/place-categories.js','lib/country-names.js',
  'lib/organize.js','lib/basemaps.js','lib/filters.js','lib/appearance.js','lib/timeline.js','lib/annual-review.js',
- 'lib/travel.js','lib/trip-share.js','lib/activity.js',
+ 'lib/travel.js','lib/trip-share.js','lib/activity.js','lib/admin-regions.js',
 ];
 export const vendorAssets=[
  'vendor/leaflet.js','vendor/leaflet.css','vendor/leaflet.markercluster.js','vendor/MarkerCluster.css',

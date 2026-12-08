@@ -2,7 +2,7 @@ import {atlasDataDirectory} from './atlas-data.mjs';
 import {readConfig,saveConfig} from './config-store.mjs';
 import {calendarVersion,replaceCalendar} from './calendar-store.mjs';
 import {syncOutlookCalendar} from './outlook-calendar.mjs';
-import {partitionCityBoundaries} from '../lib/city-boundary-data.mjs';
+import {cityBoundaryIndex,partitionCityBoundaries} from '../lib/city-boundary-data.mjs';
 import {feature as topoFeature} from '../vendor/topojson-client.mjs';
 import {tileOrigins} from '../lib/basemaps.js';
 import {stampAppVersion} from './app-version.mjs';
@@ -20,10 +20,11 @@ function enqueueWrite(work){
 let cityMapRequest;
 function cityMapData(){
  cityMapRequest??=fs.readFile(path.join(root,'data','city-boundaries.topo.json'),'utf8')
-  .then(raw=>{const data=JSON.parse(raw);return partitionCityBoundaries(data.type==='Topology'?topoFeature(data,data.objects.boundaries):data);})
+  .then(JSON.parse)
   .catch(error=>{cityMapRequest=null;throw error;});
  return cityMapRequest;
 }
+let cityProvinces;
 const originAllowed=s=>['http://127.0.0.1:'+port,'http://localhost:'+port].includes(s);
 const writeAllowed=req=>req.method==='POST'&&originAllowed(req.headers.origin)&&req.headers['x-atlas-write']==='1';
 const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: "+tileOrigins.join(' ')+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'");
@@ -51,8 +52,10 @@ if(url.pathname==='/api/health'&&req.method==='GET')return json(200,{app:'calend
 if(req.method!=='GET'){res.writeHead(405).end();return;}
 const provincePath=url.pathname.match(/^\/data\/cities\/(\d{2})\.json$/);
 if(url.pathname==='/data/city-index.json'||provincePath){
- const {index,provinces}=await cityMapData();
- const result=provincePath?provinces.get(provincePath[1]):index;
+ const data=await cityMapData();
+ if(!provincePath)return json(200,cityBoundaryIndex(data));
+ cityProvinces??=partitionCityBoundaries(data.type==='Topology'?topoFeature(data,data.objects.boundaries):data);
+ const result=cityProvinces.get(provincePath[1]);
  return result?json(200,result):json(404,{error:'城市边界不存在'});
 }
 let file;if(url.pathname==='/api/calendar'){const text=await fs.readFile(calendar,'utf8').catch(error=>{if(error.code==='ENOENT')return null;throw error;});

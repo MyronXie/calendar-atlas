@@ -12,7 +12,7 @@ export function createRegionLabels({
  renderShanghaiFeatureLabels,
  syncShanghaiStations,
  clearRegionLabels,
- cityFeatures,
+ mapRegionFeatures,
  mapLevel,
  zhCountry,
  regionLabelPane,
@@ -37,23 +37,19 @@ export function createRegionLabels({
    renderProvinceLabels(size);
    return;
   }
-  const src =
+  const features =
    level === 'shanghai'
     ? shanghaiLayerOptions.boundaries
-      ? shanghaiDistricts(cityBoundaries)
+      ? shanghaiDistricts(cityBoundaries).map((f) => [null, f])
       : []
-    : level === 'country'
-      ? world.features
-      : cityFeatures();
-  const lit = new Set(
-   (typeof points !== 'undefined' ? points : []).filter((p) => p && p.count > 0).map((p) => p.name),
-  );
+    : mapRegionFeatures(level);
+  const lit = new Set(points.filter((p) => p?.count > 0).map((p) => p.regionKey));
   const capName = (f) => {
    const pr = f.properties || {};
    return CAPITALS[pr.province] === pr.name || MUNI.includes(pr.name);
   };
-  let entries = src
-   .map((f) => {
+  let entries = [...features]
+   .map(([id, f]) => {
     const pr = f.properties || {};
     const raw = level === 'country' ? pr.name || pr.ADMIN || pr.NAME : pr.name;
     const name = level === 'country' ? zhCountry(pr) : raw;
@@ -61,16 +57,15 @@ export function createRegionLabels({
     return {
      f,
      name,
-     lit: lit.has(name) || lit.has(raw),
+     lit: lit.has(id),
      cap: level === 'city' && capName(f),
      adcode: pr.adcode || 0,
     };
    })
    .filter(Boolean);
-  const fnames = new Set(src.map((f) => f.properties.name));
   if (level === 'city') {
-   for (const q of typeof points !== 'undefined' ? points : []) {
-    if (!q || !q.count || !q.name || fnames.has(q.name) || !validCoord(q)) continue;
+   for (const q of points) {
+    if (!q?.count || !q.name || features.has(q.regionKey) || !validCoord(q)) continue;
     entries.push({ f: null, name: q.name, pt: [+q.lat, +q.lon], lit: true, cap: false, adcode: 0 });
    }
   }

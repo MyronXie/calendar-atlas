@@ -26,7 +26,6 @@ export function createSections({
   if (key === 'map') {
    $('map-tools').hidden = closed;
    if (!closed) map.invalidateSize({ pan: false });
-   else if (!$('map-title').textContent) $('map-title').textContent = '地图';
   }
  }
  function setSectionCollapsed(key, closed) {

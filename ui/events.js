@@ -1,6 +1,5 @@
 // Event list rendering + active-filter chips. Shared state is read via getters so the
 // module stays free of app.js globals; per-row HTML helpers are injected.
-import { countUpLabel } from './count-up.js';
 
 export function createEventsView(deps) {
  const {
@@ -62,7 +61,6 @@ export function createEventsView(deps) {
    eventColumns = getEventColumns(),
    limit = getLimit(),
    expandedEventPlaces = getExpandedEventPlaces();
-  countUpLabel($('eventtitle'), '事件 · ', filtered.length);
   const statusEl = $('filter-status');
   if (statusEl) statusEl.textContent = '共 ' + filtered.length + ' 条事件';
   const forcePlaces = appliedCriteria.some(
@@ -275,7 +273,6 @@ export function createEventsView(deps) {
    (draftCriterion && !activeCriteria.some((c) => c.id === draftCriterion.id)
     ? chip(draftCriterion, 'data-remove-draft')
     : '');
-  $('filter-summary').hidden = !container.innerHTML && $('timeline-date-conditions').hidden;
   const added = [];
   for (const button of container.querySelectorAll('[data-remove-filter]')) {
    const index = +button.dataset.removeFilter;

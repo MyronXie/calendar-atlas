@@ -28,5 +28,4 @@ export const runtime = {
  world: null,
  china: null,
  cityBoundaries: null,
- cityBoundaryParts: new Map(),
 };

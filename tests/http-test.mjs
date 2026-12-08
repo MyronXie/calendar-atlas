@@ -100,6 +100,8 @@ try{
  const [index,part]=await Promise.all(['/data/city-index.json','/data/cities/31.json']
   .map(route=>request(route).then(response=>response.json())));
  assert.ok(index.length>300&&index.every(city=>!Object.hasOwn(city,'geometry')));
+ assert.equal(index.find(city=>city.adcode===310101).parent.adcode,310000);
+ assert.equal(index.find(city=>city.adcode===320500).level,'city');
  assert.ok(part.features.length&&part.features.every(f=>f.properties.province==='上海市'));
  assert.equal((await request('/data/cities/99.json')).status,404);
  await fs.rename(places,path.join(dir,'moved-synthetic-places.csv'));

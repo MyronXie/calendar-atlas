@@ -24,11 +24,22 @@ async function freePort(){
 const port=await freePort();
 const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-e2e-'));
 await fs.copyFile(fileURLToPath(new URL('./fixtures/config.json',import.meta.url)),path.join(tmp,'config.json'));
+const places=path.join(tmp,'place.csv');
+await fs.writeFile(places,[
+ 'location,adcode,lat,lon,datum,type,valid,aliases',
+ 'Museum,320508,31.3,120.6,wgs84,art,no',
+ 'Park,330402,30.75,120.75,wgs84,food,,Synthetic alias',
+ 'Test city,,35.68,139.69,wgs84,other,',
+ 'District stop,310115,31.22,121.54,wgs84,other,',
+].join('\n'));
+const calendar=path.join(tmp,'calendar.ics');
+const fixture=await fs.readFile(new URL('./fixtures/fixture.ics',import.meta.url),'utf8');
+await fs.writeFile(calendar,fixture.replace('Place: Museum;Park','Place: Museum;Park;Test city;District stop'));
 
 const child=spawn(process.execPath,[fileURLToPath(new URL('../server/server.mjs',import.meta.url))],{
  env:{...process.env,PORT:String(port),ATLAS_DATA_DIR:tmp,
-  PLACES_PATH:fileURLToPath(new URL('./fixtures/place.csv',import.meta.url)),
-  CALENDAR_PATH:fileURLToPath(new URL('./fixtures/fixture.ics',import.meta.url))},
+  PLACES_PATH:places,
+  CALENDAR_PATH:calendar},
  stdio:['ignore','ignore','inherit'],
 });
 
@@ -44,7 +55,7 @@ let browser;
 try{
  await waitServer();
  browser=await chromium.launch({channel:'msedge',headless:true});
- const page=await browser.newPage({viewport:{width:390,height:844}});
+ const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
  await page.addInitScript({path:require.resolve('axe-core/axe.min.js')});
  const errors=[];
  page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
@@ -64,19 +75,36 @@ try{
  console.log('axe: '+axeResult.violations.map(v=>v.id+':'+v.impact).join(', ')||'axe: none');
  assert.equal(serious.length,0,'serious/critical a11y violations: '+serious.map(v=>v.id).join(','));
 
- // --- Event / place counts + count-up settles to filtered length ---
+ // --- Titles use the same totals and hits as the timeline cards ---
  const readEventCount=async()=>{
   const text=await page.textContent('#eventtitle');
   const match=/事件\s*·\s*(\d+)/.exec(text||'');
   return match?Number(match[1]):NaN;
  };
  const initialEvents=await readEventCount();
+ assert.equal(await page.locator('#eventtitle').textContent(),'事件 · '+initialEvents);
+ assert.equal(await page.locator('#timeline-stats').count(),0);
+ if(await page.locator('#timeline-body').isHidden())await page.click('#collapse-timeline');
+ const mode=page.locator('#timeline-mode-toggle');
+ assert.equal(await page.locator('#collapse-timeline').evaluate(el=>el.getBoundingClientRect().top < document.querySelector('#overview-tools').getBoundingClientRect().top),true);
+ assert.equal(await mode.evaluate(el=>el.getBoundingClientRect().top < document.querySelector('#overview-tools').getBoundingClientRect().top),true);
+ await page.click('#collapse-timeline');
+ assert.ok(await mode.isHidden());
+ await page.click('#collapse-timeline');
+ await mode.click();
+ assert.equal(await page.locator('#timeline-clear-dates').getAttribute('aria-label'),'清除');
+ assert.equal(await page.locator('#timeline-clear-dates use').getAttribute('href'),'#icon-trash');
+ await mode.click();
+ await page.click('#timeline-range');
+ await page.click('#timeline-all');
+ await page.locator('#timeline-range-form button[type="submit"]').click();
+ assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'· 2 天');
  const personFilter=page.locator('#events [data-filter-person]').first();
  assert.ok(await personFilter.count(),'fixture must contain a visible person filter');
  {
   await personFilter.click();
   await page.waitForFunction(()=>{
-   const count=document.querySelector('#eventtitle')?.textContent.match(/\d+$/)?.[0];
+   const count=document.querySelector('#eventtitle .count-hit')?.textContent;
    return Number(count)===document.querySelectorAll('#events .event').length;
   });
   const filteredEvents=await readEventCount();
@@ -85,20 +113,148 @@ try{
   assert.equal(filteredEvents,renderedRows,'numeric counter must settle to the filtered row count');
   const live=await page.textContent('#filter-status');
   assert.equal(live,'共 '+filteredEvents+' 条事件','live region should announce result count');
+  assert.equal(await page.locator('#eventtitle').textContent(),'事件 · 1 / 2');
+  assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'· 1 / 2 天');
  }
 
+ await page.evaluate(()=>document.querySelector('#unselect').click());
+
  // --- Place insights tab ---
+ let releaseBoundaries;
+ const boundaries=new Promise(resolve=>{releaseBoundaries=resolve;});
+ const cityRequest=page.waitForResponse('**/data/city-boundaries.topo.json').catch(()=>null);
+ const renameCities=rows=>{
+  for(const row of rows)if([320500,330400].includes(Number(row.adcode)))row.name='测试同名市';
+ };
+ await page.route('**/data/city-index.json',async route=>{
+  const response=await route.fetch();
+  const index=await response.json();
+  renameCities(index);
+  await route.fulfill({response,json:index});
+ });
+ await page.route(/\/data\/(china|world|city-boundaries)\.topo\.json$/,async route=>{
+  await boundaries;
+  if(route.request().url().endsWith('city-boundaries.topo.json')){
+   const response=await route.fetch();
+   const topology=await response.json();
+   renameCities(topology.objects.boundaries.geometries.map(({properties})=>properties));
+   await route.fulfill({response,json:topology});
+  }else await route.continue();
+ });
  await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]');
  await page.waitForFunction(()=>document.body.dataset.mobilePane==='places');
  await page.waitForSelector('#places-insights .insight-item',{timeout:10000});
  assert.equal(await page.locator('.insight-levels button').count(),3,'place insights level tabs');
  assert.ok(await page.locator('.insight-item').count()>0,'place insights should list places');
- await page.selectOption('#insight-sort','last');
+ await page.evaluate(()=>{
+  const body=document.querySelector('#places-insights-body');
+  const scroller=body.querySelector('.insight-scroll');
+  window.placeScroller=scroller;
+  body.style.minHeight='1200px';
+  window.scrollTo({top:180,behavior:'instant'});
+ });
+ assert.equal(await page.evaluate(()=>window.scrollY),180);
+ await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]');
+ await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]');
+ assert.equal(await page.evaluate(()=>window.placeScroller===document.querySelector('#places-insights-body .insight-scroll')&&window.scrollY===180),true);
+ await page.evaluate(()=>{document.querySelector('#places-insights-body').style.minHeight='';});
+ releaseBoundaries();
+ assert.ok(await cityRequest,'background boundary response');
+ await page.click('[data-insight-level="region"]');
+ assert.equal(await page.locator('[data-region-crumb="-1"]').textContent(),'国家');
+ await page.click('[data-region-crumb="-1"]');
+ assert.equal(await page.locator('[data-region-crumb="-1"]').textContent(),'所有城市');
+ const cityButton=code=>page.locator('[data-insight-region-drill="cn:'+code+'"]');
+ await cityButton('320500').waitFor({timeout:10000});
+ await cityButton('330400').waitFor({timeout:10000});
+ assert.match(await cityButton('320500').textContent(),/测试同名市.*江苏省/);
+ assert.match(await cityButton('330400').textContent(),/测试同名市.*浙江省/);
+ await cityButton('320500').click();
+ assert.ok(await page.locator('[data-insight-open="Museum"]').isVisible());
+ assert.equal(await page.locator('[data-insight-open="Park"]').count(),0);
+ await page.locator('[data-region-crumb="0"]').click();
+ assert.ok(await page.locator('[data-insight-open="Museum"]').isVisible());
+ await page.click('[data-region-crumb="-1"]');
+ await page.click('[data-region-crumb="-1"]');
+ await page.click('[data-insight-region-locate="cn:330400"]');
+ await page.locator('.region-highlight-label').filter({hasText:'测试同名市'}).waitFor();
+ assert.equal(await page.locator('.region-highlight-label').count(),1,'one city boundary is highlighted');
+ assert.equal(await page.locator('#map-title').textContent(),'地图');
+ await page.click('[data-insight-region-filter="cn:330400"]');
+ await page.waitForFunction(()=>document.querySelector('#filter-status')?.textContent==='共 1 条事件');
+ assert.equal(await page.locator('#events [data-event-detail]').filter({hasText:'Changed'}).count(),0);
+ await page.locator('#places-insights-filter').tap();
+ assert.match(await page.locator('#floating-hint').textContent(),/测试同名市（浙江省）/);
+ assert.ok(await page.locator('#floating-hint').isVisible());
+ await page.locator('#places-insights-filter').tap();
+ assert.ok(await page.locator('#floating-hint').isHidden());
+ const dock=page.locator('#filter-summary');
+ const expand=page.locator('#filter-dock-expand');
+ await dock.evaluate(el=>{el.style.maxWidth='115px';});
+ await page.evaluate(()=>window.dispatchEvent(new Event('resize')));
+ await expand.waitFor();
+ const dockBounds=await dock.boundingBox();
+ const arrowBounds=await expand.boundingBox();
+ assert.ok(Math.abs(dockBounds.x-arrowBounds.x)<=2 && arrowBounds.y+arrowBounds.height<dockBounds.y);
+ await expand.press('Enter');
+ assert.equal(await expand.getAttribute('aria-expanded'),'true');
+ await expand.press('Enter');
+ assert.equal(await expand.getAttribute('aria-expanded'),'false');
+ await dock.evaluate(el=>{el.style.maxWidth='';});
+ await page.evaluate(()=>window.dispatchEvent(new Event('resize')));
+ await page.evaluate(()=>document.querySelector('#unselect').click());
+ await page.waitForFunction(count=>document.querySelector('#filter-status')?.textContent==='共 '+count+' 条事件',initialEvents);
+ await page.click('[data-insight-level="place"]');
+ assert.deepEqual(await page.locator('.insight-levels button').allTextContents(),['地点','地区','类型']);
+ assert.equal(await page.locator('#insight-sort').evaluate(select=>{
+  const tab=select.previousElementSibling.getBoundingClientRect(), sort=select.getBoundingClientRect();
+  return sort.left>=tab.right && Math.abs(sort.top-tab.top)<8;
+ }),true);
+ await page.selectOption('#insight-sort','count-asc');
+ assert.notEqual(await page.locator('[data-insight-open]').first().getAttribute('data-insight-open'),'Museum');
+ await page.selectOption('#insight-sort','count-desc');
+ assert.equal(await page.locator('[data-insight-open]').first().getAttribute('data-insight-open'),'Museum');
+ await page.selectOption('#insight-sort','last-desc');
  const eventCountBeforePlaceStatus=await readEventCount();
- await page.selectOption('#insight-state','closed');
+ await page.click('[data-insight-level="type"]');
+ assert.ok(await page.locator('.insight-type-divider').isVisible());
+ await page.click('[data-insight-region-level="state"][data-insight-region-drill="closed"]');
+ assert.match(await page.locator('[aria-label="类型路径"]').textContent(),/全部.*已停业/);
+ assert.ok(await page.locator('[data-insight-open="Museum"]').isVisible());
+ assert.equal(await page.locator('[data-insight-open="Park"]').count(),0);
  assert.equal(await readEventCount(),eventCountBeforePlaceStatus,'place status only filters the place list');
- await page.selectOption('#insight-state','all');
+ await page.click('[data-type-crumb="-1"]');
+ await page.click('[data-insight-region-level="type"][data-insight-region-drill="food"]');
+ assert.equal(await page.locator('[data-insight-level="type"]').getAttribute('aria-pressed'),'true');
+ assert.match(await page.locator('[aria-label="类型路径"]').textContent(),/全部.*餐饮/);
+ assert.ok(await page.locator('[data-insight-open="Park"]').isVisible());
+ assert.ok(await page.locator('#places-insights-filter').isHidden());
+ await page.click('[data-insight-level="region"]');
+ await page.locator('[data-insight-region-level="country"][data-insight-region-drill]').filter({hasText:'日本'}).click();
+ assert.ok(await page.locator('[data-insight-open="Test city"]').isVisible());
+ await page.locator('[data-region-crumb="0"]').click();
+ assert.ok(await page.locator('[data-insight-open="Test city"]').isVisible());
+ await page.click('[data-insight-level="place"]');
+ await page.click('[data-insight-level="region"]');
+ await page.locator('[data-insight-region-level="country"][data-insight-region-drill]').filter({hasText:'中国'}).click();
+ await page.click('[data-insight-region-drill="cn:320000"]');
+ assert.equal(await page.locator('[data-region-crumb="1"]').textContent(),'江苏省');
+ assert.doesNotMatch(await cityButton('320500').textContent(),/江苏省/);
+ await page.click('[data-region-crumb="0"]');
+ await page.click('[data-insight-region-drill="cn:310000"]');
+ await page.click('[data-insight-region-level="district"][data-insight-region-drill="cn:310115"]');
+ assert.ok(await page.locator('[data-insight-open="District stop"]').isVisible());
+ assert.ok(await page.locator('#places-insights-filter').isHidden());
+ await page.click('[data-insight-level="type"]');
+ assert.equal(await page.locator('[aria-label="类型路径"]').count(),0);
+ await page.click('[data-insight-level="place"]');
+ assert.equal(await page.locator('#insight-state').count(),0);
+ assert.match(await page.locator('#places-insights-title').textContent(),/^地点 · \d+$/);
  await page.click('#places-insights-search');
+ await page.locator('#insight-search').fill('synthetic alias');
+ assert.ok(await page.locator('[data-insight-open="Park"]').isVisible());
+ assert.equal(await page.locator('[data-insight-open="Museum"]').count(),0);
+ assert.ok(await page.locator('#places-insights-filter').isHidden());
  await page.evaluate(()=>{
   const input=document.querySelector('#insight-search');
   window.insightInput=input;
@@ -174,7 +330,7 @@ try{
  // --- Map levels / labels / scale ---
  await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]');
  await page.waitForFunction(()=>document.body.dataset.mobilePane==='places');
- await page.click('#collapse-map');
+ if(await page.locator('#map-body').isHidden())await page.click('#collapse-map');
  await page.waitForFunction(()=>document.querySelector('#map-body')&&!document.querySelector('#map-body').hidden);
  await page.selectOption('#level','shanghai');
  await page.waitForFunction(()=>document.querySelectorAll('.region-label,.shanghai-feature-label').length>0);

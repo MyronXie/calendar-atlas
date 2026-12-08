@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {rankSections,toggleRankHidden} from '../lib/filters.js';
 import {regionFromAddress} from '../lib/place-categories.js';
+import {createAdminIndex,matchesRegion,regionKey} from '../lib/admin-regions.js';
+import {cityBoundaryIndex} from '../lib/city-boundary-data.mjs';
 const rows=[['A',12],['B',8],['C',3]],original=JSON.stringify(rows);
 let hidden=toggleRankHidden([],' A ');assert.deepEqual(rankSections(rows,hidden),{visible:[['B',8],['C',3]],hidden:[['A',12]]});
 hidden=toggleRankHidden(hidden,'A');assert.deepEqual(rankSections(rows,hidden).visible,rows);assert.equal(JSON.stringify(rows),original);
@@ -12,3 +15,24 @@ assert.deepEqual(regionFromAddress('某路4号',cities,provinces,{country:'中�
 assert.deepEqual(regionFromAddress('Singapore EXPO',cities,provinces,{country:'中国',province:'上海市',city:'上海市'}),{country:'新加坡',city:'新加坡'});
 assert.deepEqual(regionFromAddress('',cities,provinces,{country:'中国'}),{});
 console.log('Rank demotion/restoration preserves counts; local address region inference: passed');
+
+const chinaTopo=JSON.parse(readFileSync(new URL('../data/china.topo.json',import.meta.url)));
+const cityTopo=JSON.parse(readFileSync(new URL('../data/city-boundaries.topo.json',import.meta.url)));
+const china=chinaTopo.objects.china.geometries.map(({properties})=>properties);
+const admin=createAdminIndex(china,cityBoundaryIndex(cityTopo));
+assert.equal(admin.fromCode('310101').cityCode,'310000','municipal district rolls up to the municipality');
+assert.equal(admin.fromCode('320508').cityCode,'320500','county code resolves to its prefecture');
+assert.equal(admin.fromCode('469001').cityCode,'469001','directly administered county-level city keeps its code');
+assert.equal(admin.fromCode('469099').city,undefined,'no fabricated city for an unknown province-administered county');
+assert.equal(admin.fromCode('xyz'),null);
+assert.equal(admin.resolve({adcode:'310101',country:'日本',city:'大阪市'}),null);
+assert.equal(admin.resolve({adcode:'310101',province:'江苏',city:'苏州'}).cityCode,'320500');
+assert.equal(admin.resolve({province:'上海市',city:'闵行区'}).cityCode,'310000');
+assert.equal(admin.resolve({country:'China',province:'上海',city:'上海'}).cityCode,'310000');
+const cityA={country:'中国',province:'甲省',city:'同名市',cityCode:'130100'};
+const cityB={country:'中国',province:'乙省',city:'同名市',cityCode:'140100'};
+assert.notEqual(regionKey('city',cityA),regionKey('city',cityB));
+assert.ok(matchesRegion('city',regionKey('city',{...cityA,cityCode:undefined}),cityA));
+assert.ok(!matchesRegion('city',regionKey('city',cityA),cityB));
+assert.notEqual(regionKey('province',{country:'甲国',province:'同名省'}),regionKey('province',{country:'乙国',province:'同名省'}));
+console.log('Administrative codes, name fallbacks and same-name region keys: passed');

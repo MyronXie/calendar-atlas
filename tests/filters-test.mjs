@@ -42,3 +42,8 @@ const noon=criterion('time','12',{scope:'hour'});
 assert.ok(matchesFilters(dated,[noon,year]));
 assert.ok(!matchesFilters({...dated,allDay:true},[noon]));
 assert.ok(!matchesFilters(dated,[criterion('time','11',{scope:'hour'})]));
+
+const region=criterion('placeGroup','cn:130100',{scope:'city',label:'同名市（甲省）',matchPlace:(name)=>name==='B'});
+assert.ok(matchesFilters(e,[region]));
+assert.ok(!matchesFilters({...e,places:['A']},[region]));
+assert.equal(criterionDisplay(region).value,'同名市（甲省）');

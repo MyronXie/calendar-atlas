@@ -8,6 +8,7 @@ import {createHash} from 'node:crypto';
 import {atlasFiles,atlasDataDirectory} from '../server/atlas-data.mjs';
 import {palettes} from '../lib/appearance.js';
 import {stampAppVersion} from '../server/app-version.mjs';
+import {cityBoundaryIndex} from '../lib/city-boundary-data.mjs';
 import {runtimeLibFiles,vendorAssets,iconAssets} from './assets-manifest.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = path.join(root, 'mobile');
@@ -30,7 +31,9 @@ for (const dir of ['data', 'vendor', 'assets/icons', 'lib', 'ui']) await fs.mkdi
 for (const file of staticFiles) await fs.copyFile(path.join(root, file), path.join(out, file));
 await fs.cp(path.join(root,'vendor','qrcode-terminal'),path.join(out,'vendor','qrcode-terminal'),{recursive:true});
 const fullBoundaries='data/city-boundaries.topo.json';
+const cityIndex='data/city-index.json';
 await fs.copyFile(path.join(root,fullBoundaries),path.join(out,fullBoundaries));
+await fs.writeFile(path.join(out,cityIndex),JSON.stringify(cityBoundaryIndex(JSON.parse(await rd(fullBoundaries)))));
 if (!DATA_LESS) {
   const data=atlasDataDirectory(root);
   for(const name of atlasFiles)await fs.copyFile(new URL(name,data),path.join(out,'data',name));
@@ -71,7 +74,7 @@ await fs.writeFile(path.join(out, 'manifest.webmanifest'), JSON.stringify({
 }, null, 2));
 
 // service worker
-const optionalAssets=[fullBoundaries,'data/china.topo.json','data/world.topo.json','data/shanghai-landmarks.json','vendor/leaflet-heat.js','vendor/pinyin-pro.mjs','vendor/fuse.mjs'];
+const optionalAssets=[fullBoundaries,cityIndex,'data/china.topo.json','data/world.topo.json','data/shanghai-landmarks.json','vendor/leaflet-heat.js','vendor/pinyin-pro.mjs','vendor/fuse.mjs'];
 const files = ['index.html', 'app.js', 'data-provider.js', 'mobile-readonly.js', 'manifest.webmanifest',
   ...staticFiles.filter(file=>!optionalAssets.includes(file))];
 if (!DATA_LESS) files.push(...atlasFiles.map(name=>'data/'+name));
