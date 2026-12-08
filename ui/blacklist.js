@@ -177,5 +177,5 @@ export function createBlacklist({
   renderBlacklist();
  };
 
- return { renderBlacklist, persistBlacklist, editBlacklist };
+ return { renderBlacklist };
 }

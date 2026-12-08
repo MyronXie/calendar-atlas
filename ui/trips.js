@@ -490,5 +490,5 @@ export function createTrips(deps) {
   tripMap = tripMarkers = tripRoutes = tripLayerControl = tripShareData = tripTileLayer = null;
  };
 
- return { openTrips, renderTrip, clearTripExportMap, updateTripShareControls };
+ return { openTrips, renderTrip, clearTripExportMap };
 }

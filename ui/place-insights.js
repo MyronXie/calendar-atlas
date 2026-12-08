@@ -22,7 +22,6 @@ export function createPlaceInsights({
  filterPlace,
  editPlace,
  canEdit,
- isMobile,
 }) {
  const PAGE = 25;
  const EVENTS_PER_PAGE = 10;
@@ -32,7 +31,6 @@ export function createPlaceInsights({
  let sort = 'count';
  let dir = 'desc';
  let regionFilter = null;
- let detailName = null;
  let modalDetailName = null;
  let searchOpen = false;
  let placeLimit = PAGE;
@@ -225,7 +223,6 @@ export function createPlaceInsights({
     (button.onclick = () => {
      level = 'place';
      regionFilter = { key: button.dataset.insightRegionLevel, value: button.dataset.insightRegionDrill };
-     detailName = null;
      placeLimit = PAGE;
      render();
      $('places-insights-body').querySelector('[data-insight-level="place"]')?.focus();
@@ -240,11 +237,9 @@ export function createPlaceInsights({
      const scroller = root.querySelector('.insight-scroll');
      const top = scroller?.scrollTop || 0;
      eventLimit += EVENTS_PER_PAGE;
-     if ($('place-detail-dialog')?.open && modalDetailName) {
-      renderDetail(collect(), modalDetailName, $('place-detail-body'), true);
-     } else {
-      render();
-     }
+     if (!$('place-detail-dialog')?.open || !modalDetailName) return;
+     renderDetail(modalDetailName);
+     root.querySelector('.insight-detail-events').open = true;
      requestAnimationFrame(() => {
       const next = root.querySelector('.insight-scroll') || $('place-detail-body');
       if (next) next.scrollTop = top;
@@ -276,7 +271,8 @@ export function createPlaceInsights({
   };
  }
 
- function renderDetail(rows, name, target = $('places-insights-body'), modal = false) {
+ function renderDetail(name) {
+  const target = $('place-detail-body');
   const allRows = collect(true);
   const row = allRows.find((item) => item.name === name) || {
    name,
@@ -306,51 +302,41 @@ export function createPlaceInsights({
    row.lat !== '' && row.lon !== '' && row.lat != null && row.lon != null
     ? String(row.lat) + ', ' + String(row.lon)
     : '';
-  const countParts = [E(row.count + ' 次')];
-  if (row.first)
-   countParts.push(
-    '<span class="insight-date">' +
-     entityIcon('calendar-day', 'insight-date-icon') +
-     E(formatFullDate(row.first)) +
-     '</span>',
-   );
-  if (row.last)
-   countParts.push(
-    '<span class="insight-date">' +
-     entityIcon('history', 'insight-date-icon') +
-     E(formatFullDate(row.last)) +
-     '</span>',
-   );
-  const counts = countParts.join(' · ');
+  const placeLine = [row.address, coords ? '(' + coords + ')' : ''].filter(Boolean).join(' ') || '—';
+  const typeText = placeTypes?.[row.type] || '地点';
+  const rangeText =
+   row.first && row.last
+    ? formatFullDate(row.first) + '~' + formatFullDate(row.last)
+    : row.first
+      ? formatFullDate(row.first)
+      : row.last
+        ? formatFullDate(row.last)
+        : '';
+  const counts = E('共' + row.count + '次' + (rangeText ? ': ' + rangeText : ''));
+  $('place-detail-title').textContent = name;
   target.innerHTML =
-   '<div class="insight-scroll"><h3 class="insight-detail-title">' +
-   glyph(name, row.type) +
-   E(name) +
-   lockIcon(row) +
-   '</h3>' +
-   (row.address
-    ? '<p class="insight-detail-line">' + entityIcon('place') + '<span>' + E(row.address) + '</span></p>'
-    : '') +
-   (coords
-    ? '<p class="insight-detail-line">' +
-      entityIcon('activity-compass') +
-      '<span>' +
-      E(coords) +
-      '</span></p>'
-    : '') +
-   '<p class="insight-detail-line">' +
+   '<div class="insight-scroll">' +
+   '<dl class="event-detail-data place-detail-data">' +
+   '<dt>类型</dt><dd>' +
+   E(typeText) +
+   '</dd>' +
+   '<dt>地点</dt><dd>' +
+   E(placeLine) +
+   '</dd>' +
+   '</dl>' +
+   '<details class="insight-detail-events">' +
+   '<summary class="insight-detail-counts">' +
    counts +
-   '</p>' +
-   '<section class="insight-section"><div class="insight-events">' +
+   '</summary>' +
+   '<div class="insight-events">' +
    eventsHtml +
    (events.length > eventLimit
     ? '<button type="button" class="insight-more" data-insight-more-events>加载更多事件（剩余 ' +
       (events.length - eventLimit) +
       '）</button>'
     : '') +
-   '</div></section></div>';
+   '</div></details></div>';
   bindActions(target);
-  if (!modal) bindScroller(target);
  }
 
  function renderRegionRows(groups, key) {
@@ -390,10 +376,6 @@ export function createPlaceInsights({
   const body = $('places-insights-body');
   const rows = collect();
   $('places-insights-title').textContent = '地点';
-  if (detailName) {
-   renderDetail(rows, detailName);
-   return;
-  }
   if (!rows.length) {
    body.innerHTML = emptyState({ icon: 'place', text: '还没有地点记录' });
    return;
@@ -423,9 +405,9 @@ export function createPlaceInsights({
     (level === key) +
     '"><span>' +
     (key === 'country' && hasRegion ? '国家/地区' : label) +
-    '</span>' +
-    (key === 'place' ? '<b class="insight-count">' + counts.place + '</b>' : '') +
-    '</button>',
+    '</span><b class="insight-count">' +
+    counts[key] +
+    '</b></button>',
   ).join('');
   let content = '';
   if (level === 'place') {
@@ -527,7 +509,6 @@ export function createPlaceInsights({
     (button.onclick = () => {
      level = button.dataset.insightLevel;
      regionFilter = null;
-     detailName = null;
      placeLimit = PAGE;
      render();
      body.querySelector('[data-insight-level="' + level + '"]')?.focus();
@@ -539,7 +520,7 @@ export function createPlaceInsights({
      const name = element.dataset.insightOpen;
      eventLimit = EVENTS_PER_PAGE;
      modalDetailName = name;
-     renderDetail(rows, name, $('place-detail-body'), true);
+     renderDetail(name);
      $('place-detail-dialog').showModal();
     }),
   );
@@ -562,7 +543,6 @@ export function createPlaceInsights({
  }
 
  function clearDetail() {
-  detailName = null;
   modalDetailName = null;
  }
 

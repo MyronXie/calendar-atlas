@@ -52,6 +52,11 @@ try{
  await page.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
  await page.waitForSelector('#eventtitle',{timeout:15000});
  await page.waitForFunction(()=>/事件\s*·\s*\d+/.test(document.querySelector('#eventtitle')?.textContent||''),null,{timeout:15000});
+ await page.waitForFunction(()=>{
+  const live=document.querySelector('#filter-status')?.textContent;
+  const count=document.querySelector('#eventtitle')?.textContent.match(/\d+$/)?.[0];
+  return live==='共 '+count+' 条事件';
+ });
 
  // --- Accessibility scan on the initial screen ---
  const axeResult=await page.evaluate(async()=>await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa']}}));
@@ -67,9 +72,13 @@ try{
  };
  const initialEvents=await readEventCount();
  const personFilter=page.locator('#events [data-filter-person]').first();
- if(await personFilter.count()){
+ assert.ok(await personFilter.count(),'fixture must contain a visible person filter');
+ {
   await personFilter.click();
-  await page.waitForTimeout(800);
+  await page.waitForFunction(()=>{
+   const count=document.querySelector('#eventtitle')?.textContent.match(/\d+$/)?.[0];
+   return Number(count)===document.querySelectorAll('#events .event').length;
+  });
   const filteredEvents=await readEventCount();
   const renderedRows=await page.locator('#events .event').count();
   assert.ok(filteredEvents<initialEvents,'filtering by person should reduce event count');
@@ -84,9 +93,9 @@ try{
  await page.waitForSelector('#places-insights .insight-item',{timeout:10000});
  assert.equal(await page.locator('.insight-levels button').count(),4,'place insights level tabs');
  assert.ok(await page.locator('.insight-item').count()>0,'place insights should list places');
- await page.locator('button[data-insight-open]').first().click();
- await page.waitForSelector('.insight-detail-title',{timeout:5000});
- assert.ok(await page.locator('.insight-detail-title').count()>0,'place detail should show title');
+ await page.locator('button[data-insight-open]').first().press('Enter');
+ await page.waitForSelector('#place-detail-dialog[open]',{timeout:5000});
+ assert.ok((await page.locator('#place-detail-title').textContent()).trim().length>0,'place detail should show title');
  await page.click('#place-detail-close');
  await page.waitForFunction(()=>!document.querySelector('#place-detail-dialog')?.open);
  await page.waitForSelector('#places-insights .insight-item',{timeout:5000});
@@ -133,7 +142,6 @@ try{
  assert.ok(exported.width>0&&exported.height>0&&exported.opaque>0,'annual export canvas should be non-empty');
  await page.click('#report-preview-close');
  await page.click('#annual-close');
- await page.waitForTimeout(300);
 
  // --- Map levels / labels / scale ---
  await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]');
@@ -141,12 +149,15 @@ try{
  await page.click('#collapse-map');
  await page.waitForFunction(()=>document.querySelector('#map-body')&&!document.querySelector('#map-body').hidden);
  await page.selectOption('#level','shanghai');
- await page.waitForTimeout(3000);
+ await page.waitForFunction(()=>document.querySelectorAll('.region-label,.shanghai-feature-label').length>0);
  const shLabels=await page.$$eval('.region-label,.shanghai-feature-label',els=>els.map(el=>el.textContent.trim()));
  console.log('shanghai labels: '+shLabels.length+' -> '+shLabels.slice(0,12).join(' | '));
 
  await page.selectOption('#level','country');
- await page.waitForTimeout(2000);
+ await page.waitForFunction((previous)=>{
+  const labels=[...document.querySelectorAll('.region-label')].map(el=>el.textContent.trim());
+  return labels.includes('中国')&&!labels.some(label=>previous.includes(label));
+ },shLabels);
  const countryLabels=await page.$$eval('.region-label',els=>els.map(el=>el.textContent.trim()));
  console.log('country labels: '+countryLabels.length+' -> '+countryLabels.slice(0,12).join(' | '));
  assert.ok(shLabels.length>0,'shanghai level should render district labels');

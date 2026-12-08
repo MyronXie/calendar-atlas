@@ -64,6 +64,16 @@ function Show-PreviewAddresses {
   foreach($address in $lan){
     Write-Host ('    http://{0}:{1}/  ({2})' -f $address.IPAddress,$atlasPreviewPort,$address.InterfaceAlias)
   }
+  $first=$lan[0]
+  $url=('http://{0}:{1}/' -f $first.IPAddress,$atlasPreviewPort)
+  Write-Host '  Scan with your phone camera:'
+  $node=Get-NodePath
+  Push-Location $atlasRoot
+  try{
+    & $node (Join-Path $atlasRoot 'tools\preview-qr.mjs') $url
+  }finally{
+    Pop-Location
+  }
 }
 
 function Start-Desktop($atlasNode) {

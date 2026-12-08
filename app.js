@@ -436,9 +436,9 @@ function refresh({ timeline = true, deferPanels = false } = {}) {
  renderEvents(selectedDays);
  const newEventChips = renderFilterChips(addedIds);
  revealFilterChips([...newDateChips, ...newEventChips]);
- const placeTotal = new Set(currentCountedRows().flatMap((row) => row.places)).size;
- setSectionTitle('map-title', '地图 · ' + placeTotal);
+ const placeTotal = rangePlaceCounts().length;
  countUpLabel($('map-title'), '地图 · ', placeTotal);
+ scheduleSectionTools();
  if ($('places-insights')) {
   placeInsights.invalidate();
   placeInsights.render();
@@ -909,7 +909,6 @@ const placeInsights = createPlaceInsights({
   edit(name);
  },
  canEdit: () => !mobileSource,
- isMobile: () => Boolean(globalThis.matchMedia?.('(max-width: 650px)').matches),
 });
 function openPlacesInsights() {
  if (globalThis.matchMedia?.('(max-width: 650px)').matches) document.body.dataset.mobilePane = 'places';
@@ -931,13 +930,8 @@ function allPlaceCounts() {
  return [...map];
 }
 function rangePlaceCounts() {
- if (!runtime.selectedRange.length) return [];
- const [start, end] = runtime.selectedRange;
- const from = new Date(start + 'T00:00:00'),
-  to = new Date(end + 'T23:59:59.999');
- const result = rangeEvents(from, to);
- const rows = [...occurrenceDays(result.events, from, to, $('split-trip-days').checked, true)];
- return [...occurrenceCounts(rows, ({ places }) => places, $('merge-same-day').checked)];
+ if (!runtime.filteredView) return [];
+ return [...occurrenceCounts(currentCountedRows(), ({ places }) => places, $('merge-same-day').checked)];
 }
 function openEventFromInsight(index) {
  const event = source[index];
@@ -975,10 +969,7 @@ async function loadWorld() {
  return worldRequest;
 }
 $('places-insights-search').onclick = () => placeInsights.toggleSearch();
-$('place-detail-close').onclick = () => {
- placeInsights.clearDetail();
- $('place-detail-dialog').close();
-};
+$('place-detail-close').onclick = () => $('place-detail-dialog').close();
 $('place-detail-dialog').onclose = () => placeInsights.clearDetail();
 $('collapse-places').onclick = () => {
  const body = $('places-insights-body');

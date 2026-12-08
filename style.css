@@ -9,7 +9,7 @@ body {
  margin: 0;
  --overlay: #1c2f2466;
  --app-font-size: 15px;
- --app-font: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+ --app-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
  font: var(--app-font-size)/1.5 var(--app-font);
  --accent: #4d7147;
  --soft: #e9f1e4;
@@ -3597,6 +3597,9 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
 }
 .atlas-dialog {
  width: 620px;
+ font-family: var(--app-font);
+ font-size: var(--app-font-size);
+ font-variant-numeric: tabular-nums;
 }
 .atlas-dialog-head {
  display: flex;
@@ -3609,6 +3612,37 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
 }
 .event-detail-dialog {
  width: 480px;
+}
+.place-detail-dialog {
+ width: 480px;
+}
+.place-detail-dialog h2 {
+ overflow-wrap: anywhere;
+}
+.place-detail-body {
+ padding: var(--space-2) var(--space-4);
+}
+.place-detail-data {
+ gap: var(--space-1) var(--space-3);
+ margin: var(--space-2) 0;
+}
+.place-detail-body .insight-section {
+ margin-top: var(--space-2);
+}
+.insight-detail-events {
+ margin-top: var(--space-1);
+}
+.insight-detail-counts {
+ cursor: pointer;
+ font-weight: 600;
+ color: var(--deep);
+ padding: var(--space-1) 0;
+}
+.insight-detail-events .insight-events {
+ max-height: min(42vh, 320px);
+ overflow: auto;
+ overscroll-behavior: contain;
+ padding-right: 4px;
 }
 .event-detail-dialog h2 {
  overflow-wrap: anywhere;
@@ -4265,9 +4299,9 @@ body:has(.trip-dialog[open], .annual-card[open]) {
   max-height: none;
  }
 }
-@media (max-width: 650px) {
+@media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
  body {
-  --mobile-nav-height: calc(66px + env(safe-area-inset-bottom, 0px));
+  --mobile-nav-height: calc(76px + env(safe-area-inset-bottom, 0px));
   padding-bottom: var(--mobile-nav-height);
  }
  .app-toolbar .toolbar-reports {
@@ -4321,7 +4355,7 @@ body:has(.trip-dialog[open], .annual-card[open]) {
  .mobile-nav [aria-current='page'] .entity-icon {
   color: var(--accent);
  }
- :is(.trip-dialog, .annual-card.atlas-dialog, .places-insights.atlas-dialog)[open] {
+ :is(.trip-dialog, .annual-card.atlas-dialog)[open] {
   width: 100%;
   max-width: 100%;
   height: 100dvh;
@@ -4758,17 +4792,18 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
 }
 .places-insights.is-collapsed {
  flex: none;
+ height: auto;
+ background: var(--surface);
+ border-radius: var(--panel-radius);
+ box-shadow: var(--shadow-1);
+}
+.places-insights.is-collapsed .places-insights-body {
+ display: none;
 }
 .home-panels > .places-pane .places-insights.is-collapsed,
 .places-pane .places-insights.is-collapsed {
  flex: none;
  min-height: 0;
-}
-#places-insights-back {
- position: absolute;
- left: var(--space-3);
- top: 50%;
- transform: translateY(-50%);
 }
 .insight-main {
  border: 0;
@@ -4859,22 +4894,6 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
  border: 1px solid var(--line);
  border-radius: var(--radius);
 }
-.insight-detail-title {
- margin: 0;
- font-size: calc(var(--app-font-size) + 8px);
- display: flex;
- align-items: center;
- gap: 4px;
-}
-.insight-detail-actions {
- display: flex;
- gap: var(--space-2);
- flex-wrap: wrap;
-}
-.insight-detail-actions button {
- min-height: 36px;
- padding: 4px 12px;
-}
 .insight-events {
  display: grid;
  gap: var(--space-1);
@@ -4948,15 +4967,6 @@ button.insight-main:hover b {
  color: var(--muted);
  font-size: var(--annotation-font);
 }
-.insight-date {
- display: inline-flex;
- align-items: center;
- gap: 4px;
-}
-.insight-date-icon {
- width: 13px;
- height: 13px;
-}
 .insight-actions {
  display: flex;
  gap: 4px;
@@ -5009,28 +5019,13 @@ button.insight-main:hover b {
  width: 14px;
  height: 14px;
 }
-.insight-detail-line {
- display: flex;
- align-items: flex-start;
- gap: 6px;
- margin: 0;
- color: var(--ink);
- font-size: var(--app-font-size);
-}
-.insight-detail-line .entity-icon {
- flex: none;
- width: 15px;
- height: 15px;
- margin-top: 3px;
- color: var(--muted);
-}
 .insight-more {
  width: 100%;
  min-height: 36px;
  padding: 4px 10px;
  margin-top: var(--space-1);
 }
-@media (max-width: 650px) {
+@media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
  .places-pane {
   display: none;
  }
