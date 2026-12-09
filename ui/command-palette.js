@@ -6,6 +6,8 @@ export function createCommandPalette(deps) {
   openAnnualReview,
   openTrips,
   openSettings,
+  openRank,
+  openPlaces,
   toggleNight,
   applyTheme,
   setTimeRange,
@@ -73,6 +75,8 @@ export function createCommandPalette(deps) {
   });
   list.push({ label: '打开行程', hint: '行程', keywords: 'trip 行程 旅行', run: () => openTrips() });
   list.push({ label: '打开设置', hint: '设置', keywords: 'settings 设置 数据', run: () => openSettings() });
+  list.push({ label: '打开排行', hint: '排行', keywords: 'rank 排行 榜', run: () => openRank?.() });
+  list.push({ label: '打开地点', hint: '地点', keywords: 'places 地点 洞察', run: () => openPlaces?.() });
   list.push({
    label: '切换日/夜模式',
    hint: '外观',

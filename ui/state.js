@@ -69,6 +69,40 @@ export const store = {
   store.set(key, JSON.stringify(value));
  },
 };
+export const STORE_SCHEMA_KEY = 'atlas-store-schema';
+export const STORE_SCHEMA = 2;
+const JSON_PREF_KEYS = [
+ STORAGE_KEYS.reviewMapOptions,
+ STORAGE_KEYS.shanghaiLayers,
+ STORAGE_KEYS.rankHidden,
+ STORAGE_KEYS.countOptions,
+ STORAGE_KEYS.eventColumns,
+];
+// One-time, idempotent migrations. Runs before the app reads any preferences.
+export function runMigrations() {
+ const current = Number(store.get(STORE_SCHEMA_KEY) || 0);
+ if (current >= STORE_SCHEMA) return false;
+ if (current < 2) {
+  // Derive night preference from the legacy boolean key when the newer key is absent.
+  if (store.get(STORAGE_KEYS.nightPref) == null) {
+   const legacy = store.get(STORAGE_KEYS.night);
+   if (legacy === '1') store.set(STORAGE_KEYS.nightPref, 'night');
+   else if (legacy === '0') store.set(STORAGE_KEYS.nightPref, 'day');
+  }
+  // Drop malformed JSON preferences so they rehydrate from defaults instead of throwing.
+  for (const key of JSON_PREF_KEYS) {
+   const raw = store.get(key);
+   if (raw == null) continue;
+   try {
+    JSON.parse(raw);
+   } catch {
+    store.remove(key);
+   }
+  }
+ }
+ store.set(STORE_SCHEMA_KEY, String(STORE_SCHEMA));
+ return true;
+}
 // Shared runtime option objects (mutated in place by the UI, hydrated from storage in app.js).
 export const reviewMapOptions = {
  focusVisitedCities: false,

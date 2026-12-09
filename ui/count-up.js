@@ -3,6 +3,14 @@
 const previousAll = new WeakMap();
 const previousLabels = new WeakMap();
 const animations = new WeakMap();
+function motionCountDuration() {
+ try {
+  const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--motion-count'));
+  return Number.isFinite(value) ? value : 480;
+ } catch {
+  return 480;
+ }
+}
 function animateCount(el, from, target, duration, set) {
  const animation = {};
  animations.set(el, animation);
@@ -21,7 +29,7 @@ function animateCount(el, from, target, duration, set) {
  };
  requestAnimationFrame(tick);
 }
-export function countUpAll(root, selector, { duration = 480 } = {}) {
+export function countUpAll(root, selector, { duration = motionCountDuration() } = {}) {
  if (!root || typeof root.querySelectorAll !== 'function') return;
  for (const el of root.querySelectorAll(selector)) {
   if (el.children && el.children.length) continue;
@@ -38,7 +46,7 @@ export function countUpAll(root, selector, { duration = 480 } = {}) {
 }
 
 // Animate a labelled counter such as "事件 · 128" / "地点 · 37".
-export function countUpLabel(el, prefix, target, suffix = '', { duration = 480 } = {}) {
+export function countUpLabel(el, prefix, target, suffix = '', { duration = motionCountDuration() } = {}) {
  if (!el) return;
  const value = Math.max(0, Math.round(Number(target) || 0));
  const set = (v) => {

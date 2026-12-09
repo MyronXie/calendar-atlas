@@ -16,11 +16,10 @@ export function createEventDetail({
  fitPoints,
  rankValues,
 }) {
- let trigger, animation;
+ let trigger;
  function show(event, triggerEl, { onViewDay } = {}) {
   const dialog = $('event-detail-dialog');
   trigger = triggerEl;
-  const origin = triggerEl?.getBoundingClientRect();
   const activity = eventActivity(event);
   const source = activity ? [activity.source, activity.place].filter(Boolean).join(' · ') : '';
   const note = displayEventNote(event.note);
@@ -72,25 +71,10 @@ export function createEventDetail({
    $('search').focus?.({ preventScroll: true });
   };
   dialog.showModal();
-  animation?.cancel();
-  if (origin && dialog.animate && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-   const target = dialog.getBoundingClientRect();
-   const x = origin.left + origin.width / 2 - target.left - target.width / 2;
-   const y = origin.top + origin.height / 2 - target.top - target.height / 2;
-   animation = dialog.animate(
-    [
-     { transform: 'translate(' + x * 0.16 + 'px,' + y * 0.16 + 'px) scale(.96)', opacity: 0.45 },
-     { transform: 'none', opacity: 1 },
-    ],
-    { duration: 175, easing: 'ease-out' },
-   );
-  }
  }
  $('event-detail-close').onclick = () => $('event-detail-dialog').close();
  $('event-detail-dialog').onclose = () => {
   if ($('event-detail-dialog').open) return;
-  animation?.cancel();
-  animation = null;
   if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   trigger = null;
  };

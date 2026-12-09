@@ -156,7 +156,8 @@ try{
  assert.equal(await page.evaluate(()=>window.scrollY),180);
  await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]');
  await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]');
- assert.equal(await page.evaluate(()=>window.placeScroller===document.querySelector('#places-body .places-scroll')&&window.scrollY===180),true);
+ await page.waitForFunction(()=>window.scrollY===180,null,{timeout:4000});
+ assert.equal(await page.evaluate(()=>window.placeScroller===document.querySelector('#places-body .places-scroll')),true);
  await page.evaluate(()=>{document.querySelector('#places-body').style.minHeight='';});
  releaseBoundaries();
  assert.ok(await cityRequest,'background boundary response');

@@ -12,10 +12,18 @@ export function createReportPreview({ $, clearTripExportMap }) {
   if (!png) throw Error('PNG 编码失败');
   return png;
  }
+ function safeFilename(name) {
+  const base = String(name || '')
+   .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-')
+   .replace(/\s+/g, ' ')
+   .trim()
+   .slice(0, 120);
+  return base || 'atlas-export';
+ }
  function downloadImage(png, filename, dialog) {
   const url = URL.createObjectURL(png);
   const link = document.createElement('a');
-  link.download = filename + '.png';
+  link.download = safeFilename(filename) + '.png';
   link.href = url;
   // A native modal makes the surrounding page inert.
   dialog.append(link);

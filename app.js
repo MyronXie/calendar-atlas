@@ -61,6 +61,7 @@ import { createReportPreview } from './ui/report-preview.js';
 import {
  store,
  STORAGE_KEYS,
+ runMigrations,
  reviewMapOptions,
  placeLayerOptions,
  shanghaiLayerOptions,
@@ -102,15 +103,7 @@ const mobileSource = document.documentElement?.dataset?.mobileSource;
 if (globalThis.matchMedia?.('(pointer: coarse)').matches || globalThis.navigator?.maxTouchPoints > 0) {
  document
   .querySelector('meta[name="viewport"]')
-  ?.setAttribute('content', 'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no');
- const blockPagePinch = (event) => {
-  if (event.touches && event.touches.length < 2) return;
-  if (event.type === 'touchmove' && event.target.closest?.('#map,#trip-map')) return;
-  if (event.cancelable) event.preventDefault();
- };
- for (const type of ['touchmove', 'gesturestart', 'gesturechange']) {
-  document.addEventListener(type, blockPagePinch, { passive: false });
- }
+  ?.setAttribute('content', 'width=device-width,initial-scale=1');
 }
 const mobileImport = mobileSource === 'import';
 if (/iPhone|iPod/.test(globalThis.navigator?.userAgent || ''))
@@ -134,6 +127,7 @@ try {
 } catch {}
 const managementPageSize = 20;
 const $ = (id) => document.getElementById(id);
+runMigrations();
 runtime.currentTheme = resolveTheme(store.get(STORAGE_KEYS.theme));
 const nightQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
 runtime.nightPref = (() => {
@@ -813,11 +807,11 @@ function scheduleEventJump() {
 }
 globalThis.addEventListener?.('scroll', scheduleEventJump, { passive: true });
 globalThis.addEventListener?.('resize', scheduleEventJump);
+function scrollBehavior() {
+ return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+}
 $('events-back-top').onclick = () => {
- window.scrollTo({
-  top: 0,
-  behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
- });
+ window.scrollTo({ top: 0, behavior: scrollBehavior() });
  scheduleEventJump();
 };
 function eventClock(date) {
@@ -1095,7 +1089,7 @@ function viewInsightDay(day) {
  }
  setSectionCollapsed('eventlist', false);
  refresh();
- setTimeout(() => $('events')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 80);
+ setTimeout(() => $('events')?.scrollIntoView?.({ block: 'start', behavior: scrollBehavior() }), 80);
 }
 function countryFlag(name) {
  const code = Object.keys(countryNames).find((key) => countryNames[key] === name);
@@ -1131,7 +1125,7 @@ $('collapse-places').onclick = () => {
   placeInsights.render({ preserveScroll: true });
 };
 $('places-back-top').onclick = () => {
- $('places-body').querySelector('.places-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
+ $('places-body').querySelector('.places-scroll')?.scrollTo({ top: 0, behavior: scrollBehavior() });
 };
 const sources = createSources({
  getCsvVersion: () => csvVersion,
@@ -1751,8 +1745,7 @@ function revealFilterChips(chips) {
   target = chip.getBoundingClientRect();
  const left = Math.min(0, target.left - bounds.left - 4),
   right = Math.max(0, target.right - bounds.right + 4);
- const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
- if (left || right) row.scrollBy?.({ left: left || right, behavior: reduced ? 'instant' : 'smooth' });
+ if (left || right) row.scrollBy?.({ left: left || right, behavior: scrollBehavior() });
  for (const target of chips) flashFilterTarget(target);
 }
 $('more').onclick = () => {
@@ -3039,6 +3032,7 @@ function setupSplitter() {
    '--split-left',
    'min(' + left + 'px, calc(100% - var(--split-min) - var(--split-handle)))',
   );
+  handle.setAttribute('aria-valuenow', String(Math.round((left / rect.width) * 100)));
  };
  handle.addEventListener('pointerdown', (event) => {
   if (!splitActive || pointerId !== null || event.button !== 0) return;
@@ -3209,7 +3203,20 @@ function syncDrawerOverlay() {
  const active = Boolean(overlayDrawers?.matches && (rankDrawerOpen || settingsOpen));
  const overlay = $('drawer-scrim'),
   main = document.querySelector('main');
+ const wasHidden = overlay.hidden;
  overlay.hidden = !active;
+ if (
+  active &&
+  wasHidden &&
+  overlay.animate &&
+  !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+ ) {
+  const styles = getComputedStyle(overlay);
+  overlay.animate([{ opacity: 0 }, { opacity: 1 }], {
+   duration: parseFloat(styles.getPropertyValue('--motion-drawer')) || 180,
+   easing: styles.getPropertyValue('--ease-out').trim() || 'ease-out',
+  });
+ }
  if (main) main.inert = active;
  for (const [id, open] of [
   ['drawer', rankDrawerOpen],
@@ -3220,7 +3227,7 @@ function syncDrawerOverlay() {
    panel.setAttribute('role', 'dialog');
    panel.setAttribute('aria-modal', 'true');
   } else {
-   panel.removeAttribute?.('role');
+   panel.setAttribute('role', 'complementary');
    panel.removeAttribute?.('aria-modal');
   }
  }
@@ -4534,6 +4541,10 @@ createCommandPalette({
  openAnnualReview,
  openTrips,
  openSettings: () => $('toggle-settings').click(),
+ openRank: () => {
+  if (!rankDrawerOpen) drawer(true);
+ },
+ openPlaces: () => openPlacesInsights(),
  toggleNight: () => setNightPreference(runtime.nightMode ? 'day' : 'night'),
  applyTheme: (key) => applyTheme(key),
  setTimeRange,

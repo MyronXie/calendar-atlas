@@ -137,14 +137,14 @@ export function createEventRows({
      '</button>'
    : '';
   return (
-   '<h3 class="event-day' +
+   '<h2 class="event-day' +
    (selected ? ' is-filtered' : '') +
    '"><button type="button" class="event-day-select" data-event-day="' +
    day +
    '" aria-pressed="' +
    selected +
    '" aria-label="' +
-   label +
+   time +
    '筛选">' +
    (selected ? entityIcon('filter') : '') +
    '<time datetime="' +
@@ -153,7 +153,7 @@ export function createEventRows({
    time +
    '</time></button>' +
    clear +
-   '</h3>'
+   '</h2>'
   );
  }
  return { eventTitleText, filterChip, highlightNote, eventEntities, dateField, eventDayHeading };

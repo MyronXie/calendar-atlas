@@ -27,7 +27,7 @@ function cityMapData(){
 let cityProvinces;
 const originAllowed=s=>['http://127.0.0.1:'+port,'http://localhost:'+port].includes(s);
 const writeAllowed=req=>req.method==='POST'&&originAllowed(req.headers.origin)&&req.headers['x-atlas-write']==='1';
-const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: "+tileOrigins.join(' ')+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'");
+const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: "+tileOrigins.join(' ')+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'");
 if(!['127.0.0.1:'+port,'localhost:'+port].includes(req.headers.host)||(req.headers.origin&&!originAllowed(req.headers.origin))){res.writeHead(403).end();return;}
 const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(data));};
 try{const url=new URL(req.url,'http://localhost');

@@ -52,6 +52,10 @@ body {
  --motion-panel: 175ms;
  --motion-drawer: 180ms;
  --motion-arrival: 240ms;
+ --motion-flip: 150ms;
+ --motion-count: 480ms;
+ --ease-out: ease-out;
+ --ease-in-out: ease-in-out;
  --touch-target: 44px;
  --dialog-width-base: 520px;
  --dialog-width-sm: 380px;
@@ -464,7 +468,8 @@ body {
  --drawer-width: 390px;
  --drawer-padding: 16px;
 }
-aside {
+#drawer,
+#settings-drawer {
  position: fixed;
  inset: 0 auto 0 0;
  width: var(--drawer-width);
@@ -478,7 +483,8 @@ aside {
   transform var(--motion-drawer),
   visibility var(--motion-drawer);
 }
-aside {
+#drawer,
+#settings-drawer {
  touch-action: pan-y;
 }
 .drawer-close {
@@ -727,7 +733,8 @@ body.drawer-closed #drawer {
  transform: translateX(-100%);
  visibility: hidden;
 }
-aside[aria-hidden='true'] {
+#drawer[aria-hidden='true'],
+#settings-drawer[aria-hidden='true'] {
  pointer-events: none;
 }
 main {
@@ -1124,6 +1131,7 @@ body.settings-open #settings-drawer {
  align-items: center;
  gap: 8px;
  padding: 6px 8px;
+ transition: background-color var(--motion-feedback) var(--ease-out);
 }
 .rank-row:hover,
 .rank-row.selected {
@@ -1594,6 +1602,8 @@ body.settings-open #settings-drawer {
 .event {
  margin: 0;
  border-top: 1px solid var(--line);
+ content-visibility: auto;
+ contain-intrinsic-size: auto 46px;
 }
 .event-row {
  --event-time-width: 52px;
@@ -2718,7 +2728,8 @@ dialog p {
   --drawer-width: min(84vw, 360px);
   --drawer-padding: 12px;
  }
- aside {
+ #drawer,
+ #settings-drawer {
   box-shadow: 0 0 20px #253a2922;
  }
  main,
@@ -2767,9 +2778,12 @@ dialog p {
  }
 }
 @media (prefers-reduced-motion: reduce) {
- aside,
+ #drawer,
  main,
  #settings-drawer {
+  transition: none;
+ }
+ .places-detail-counts::before {
   transition: none;
  }
 }
@@ -3647,7 +3661,7 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
 .places-detail-counts::before {
  content: '›';
  color: var(--accent);
- transition: transform 0.15s ease;
+ transition: transform var(--motion-flip) var(--ease-out);
 }
 .places-detail-events[open] .places-detail-counts::before {
  transform: rotate(90deg);
