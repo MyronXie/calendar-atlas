@@ -5,6 +5,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   reportPreviewImage = $('report-preview-image');
  const reportPreviewSave = $('report-preview-save'),
   reportPreviewStatus = $('report-preview-status');
+ const layout = $('report-preview-layout');
  let reportPreviewRequest = 0,
   preparedReport;
  async function encodePng(image) {
@@ -31,10 +32,14 @@ export function createReportPreview({ $, clearTripExportMap }) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
  }
- function openReportPreview(title, trip = false) {
+ function openReportPreview(title, trip, renderPreview) {
   $('report-preview-title').textContent = title;
   $('trip-share-options').hidden = !trip;
+  reportPreviewSave.disabled = true;
+  layout.value = 'full';
+  layout.onchange = renderPreview;
   reportPreviewDialog.showModal();
+  return renderPreview();
  }
  async function prepareReportPreview(render, errorMessage) {
   const request = ++reportPreviewRequest;
@@ -52,7 +57,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
    if (typeof requestAnimationFrame === 'function')
     await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
    if (!current()) return;
-   const result = await render(current);
+   const result = await render(current, layout.value);
    if (!current()) return;
    result.canvas.setAttribute('role', 'img');
    result.canvas.setAttribute('aria-label', result.label);
@@ -76,6 +81,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   if (reportPreviewDialog.open) return;
   ++reportPreviewRequest;
   preparedReport = null;
+  layout.onchange = null;
   clearTripExportMap();
   reportPreviewImage.replaceChildren();
   reportPreviewImage.hidden = true;

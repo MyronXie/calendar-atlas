@@ -249,7 +249,7 @@ el('search').oninput();
 assert.match(el('events').innerHTML,/无事件/);
 await waitForPanels();
 assert.match(el('eventtitle').innerHTML,/count-hit">0<\/span> \/ <span class="count-total">2<\/span>/);
-assert.match(el('day-frequency-bars').innerHTML,/data-hint-hit="0" data-hint-dates="1" aria-label="[^"]+，筛选命中 0 条，全部 1 条"/);
+assert.match(el('day-frequency-bars').innerHTML,/data-hint-hit="0" data-hint-dates="1" aria-label="[^"]+，筛选命中 0 条，日期范围 1 条，全部 1 条"/);
 
 assert.equal(el('event-filter-indicator').dataset.hint,'synthetic-no-match');
 el('unselect').onclick();

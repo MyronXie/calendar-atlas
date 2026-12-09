@@ -50,6 +50,7 @@ export function createTrips(deps) {
  const tripHiddenPlaces = new Map();
  let tripExportView;
  let tripLinesEnabled = true;
+ let tripView;
 
  function tripProviderKey() {
   const stored = store.get(STORAGE_KEYS.tripProvider);
@@ -290,13 +291,14 @@ export function createTrips(deps) {
    setTripProvider(tripProviderKey());
   }
  }
- function renderTrip(event) {
+ function renderTrip(event, previousView) {
   const title = $('trip-title'),
    summary = $('trip-summary'),
    tabs = $('trip-day-tabs');
   const nav = $('trip-day-nav');
   $('trip-share').hidden = !event;
   title.textContent = event?.title || '旅游行程';
+  $('trip-choice-title').textContent = event?.title || '行程';
   if (!event) {
    nav.hidden = true;
    summary.innerHTML = '';
@@ -307,6 +309,9 @@ export function createTrips(deps) {
   }
   const { start, end, days } = tripDetails(event);
   const key = eventKey(event);
+  const overview = start !== end;
+  const dayIndex = overview ? days.findIndex((day) => tripDayKey(day) === previousView?.day) : -1;
+  tripView = { key, day: dayIndex < 0 ? null : tripDayKey(days[dayIndex]) };
   if (!tripHiddenPlaces.has(key)) tripHiddenPlaces.set(key, new Map());
   const hiddenByDay = tripHiddenPlaces.get(key);
   summary.innerHTML =
@@ -321,16 +326,19 @@ export function createTrips(deps) {
       event.partners.map((name) => '<span>' + E(name) + '</span>').join(' ') +
       '</span>'
     : '');
-  const overview = start !== end;
   nav.hidden = !overview;
   tabs.innerHTML = overview
-   ? '<button type="button" data-trip-day="-1" class="active">总览</button>' +
+   ? '<button type="button" data-trip-day="-1"' +
+     (dayIndex < 0 ? ' class="active"' : '') +
+     '>总览</button>' +
      days
       .map(
        (day, i) =>
         '<button type="button" data-trip-day="' +
         i +
-        '" aria-label="' +
+        '"' +
+        (i === dayIndex ? ' class="active"' : '') +
+        ' aria-label="' +
         E(tripDayLabel(day)) +
         '">' +
         tripTabLabel(day) +
@@ -338,14 +346,16 @@ export function createTrips(deps) {
       )
       .join('')
    : '';
-  nav.scrollLeft = 0;
   setupSlidingTabs(tabs.querySelectorAll('[data-trip-day]'), (button) => {
    const index = Number(button.dataset.tripDay);
+   tripView.day = index === -1 ? null : tripDayKey(days[index]);
    renderTripDays(index === -1 ? days : [days[index]], index === -1, hiddenByDay);
    button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
    return $('trip-locations');
   });
-  renderTripDays(days, overview, hiddenByDay);
+  renderTripDays(dayIndex < 0 ? days : [days[dayIndex]], overview && dayIndex < 0, hiddenByDay);
+  nav.scrollLeft = previousView?.dateScroll ?? 0;
+  $('trip-locations').scrollTop = previousView?.listScroll ?? 0;
  }
  function clearTripExportMap() {
   tripExportView?.map.remove();
@@ -390,7 +400,7 @@ export function createTrips(deps) {
   const routes = !lineOption.disabled && lineOption.checked ? lines : [];
   const partners = $('trip-share-people').checked ? event.partners : [];
   await prepareReportPreview(
-   async (current) => {
+   async (current, layout) => {
     if (!showMap) clearTripExportMap();
     const view = showMap ? prepareTripExportMap(data) : null;
     const { drawTripShare, captureTripMap } = await import('../lib/trip-share.js');
@@ -402,24 +412,27 @@ export function createTrips(deps) {
     const dates = overview ? tripDateRange(start, end) : groups[0]?.day.label;
     const { dark: deep, muted, soft, accent } = getPalette();
     const title = tripPlace(event);
-    const canvas = drawTripShare({
-     title,
-     dates,
-     partners,
-     groups,
-     points,
-     lines: routes,
-     overview,
-     showPlaces,
-     showMap,
-     palette: { deep, muted, soft, accent },
-     mapImage,
-    });
+    const canvas = drawTripShare(
+     {
+      title,
+      dates,
+      partners,
+      groups,
+      points,
+      lines: routes,
+      overview,
+      showPlaces,
+      showMap,
+      palette: { deep, muted, soft, accent },
+      mapImage,
+     },
+     layout,
+    );
     const selected = overview ? start : groups[0]?.day.label || start;
     const filename = tripShareFilename(title, selected, overview ? end : selected);
     return {
      canvas,
-     filename,
+     filename: filename + (layout === 'card' ? '-分享卡' : ''),
      label: title + '行程分享图',
      notice: showMap && !mapImage ? '底图暂不可用，已保留点位。' : '',
     };
@@ -433,23 +446,26 @@ export function createTrips(deps) {
   );
  }
  let tripOpenRequest = 0;
- async function openTrips(selected) {
+ async function openTrips(selected, { resume = false } = {}) {
   const request = ++tripOpenRequest;
   ensureTimeline();
   tripEvents = getTimelineEvents().filter(isTrip);
+  const previousView = resume && !selected ? tripView : null;
   let index = selected
    ? tripEvents.findIndex((event) => event.uid === selected.uid && +event.start === +selected.start)
-   : 0;
-  if (index < 0) {
+   : tripEvents.findIndex((event) => eventKey(event) === previousView?.key);
+  if (selected && index < 0) {
    tripEvents = [selected, ...tripEvents];
    index = 0;
   }
+  index = Math.max(0, index);
   const choice = $('trip-choice');
   choice.hidden = !tripEvents.length;
   choice.innerHTML = tripEvents
    .map((event, i) => '<option value="' + i + '">' + E(tripSelectLabel(event)) + '</option>')
    .join('');
   choice.value = String(index);
+  $('trip-choice-title').textContent = tripEvents[index]?.title || '行程';
   const dialog = $('trip-dialog');
   rememberFootprintPosition();
   if (!dialog.open) dialog.showModal();
@@ -465,15 +481,15 @@ export function createTrips(deps) {
    if (!dialog.open || request !== tripOpenRequest) return;
   }
   choice.disabled = false;
-  renderTrip(tripEvents[index]);
+  const event = tripEvents[index];
+  renderTrip(event, event && eventKey(event) === previousView?.key ? previousView : null);
  }
 
  // Wire dialog controls.
  $('trip-share').onclick = () => {
   $('trip-share-people').checked = false;
   $('trip-share-lines').checked = tripLinesEnabled;
-  openReportPreview('行程 PNG 预览', true);
-  updateTripShareControls();
+  openReportPreview('行程 PNG 预览', true, updateTripShareControls);
  };
  for (const id of ['trip-share-places', 'trip-share-map', 'trip-share-lines', 'trip-share-people'])
   $(id).onchange = updateTripShareControls;
@@ -482,6 +498,10 @@ export function createTrips(deps) {
  $('trip-close').onclick = () => $('trip-dialog').close();
  $('trip-dialog').onclose = () => {
   if ($('trip-dialog').open) return;
+  if (tripView) {
+   tripView.dateScroll = $('trip-day-nav').scrollLeft;
+   tripView.listScroll = $('trip-locations').scrollTop;
+  }
   restoreFootprintPosition();
   $('trips').setAttribute('aria-pressed', 'false');
   tripHiddenPlaces.clear();

@@ -127,6 +127,7 @@ try{
   for(const row of rows)if([320500,330400].includes(Number(row.adcode)))row.name='测试同名市';
  };
  await page.route('**/data/city-index.json',async route=>{
+  await boundaries;
   const response=await route.fetch();
   const index=await response.json();
   renameCities(index);
@@ -325,6 +326,15 @@ try{
   return {width:canvas.width,height:canvas.height,opaque};
  });
  assert.ok(exported.width>0&&exported.height>0&&exported.opaque>0,'annual export canvas should be non-empty');
+ const layout=page.locator('#report-preview-layout');
+ const previewReady=async (reportPage,width,height)=>reportPage.waitForFunction(([w,h])=>{
+  const preview=document.querySelector('#report-preview-image canvas');
+  return preview?.width===w&&preview.height===h&&!document.querySelector('#report-preview-save').disabled;
+ },[width,height]);
+ await layout.selectOption('card');
+ await previewReady(page,1080,1350);
+ await layout.selectOption('full');
+ await previewReady(page,exported.width,exported.height);
  await page.click('#report-preview-close');
  await page.click('#annual-close');
 
@@ -351,6 +361,80 @@ try{
  assert.ok(countryLabels.some(t=>t==='中国'),'country level should label China');
  assert.equal(await page.$$eval('.leaflet-control-scale',els=>els.length),1,'exactly one scale control expected');
  assert.equal(errors.length,0,'no console/page errors: '+errors.join(' | '));
+
+ // --- Mobile report headings and state across primary tabs ---
+ const reports=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+ const tripFixtures=[['20260104','20260107','测试甲之旅'],['20250104','20250107','测试乙之旅']]
+  .flatMap(([start,end,title])=>['BEGIN:VEVENT','UID:'+start,'DTSTART;VALUE=DATE:'+start,
+   'DTEND;VALUE=DATE:'+end,'SUMMARY:'+title,'LOCATION:Museum',
+   'DESCRIPTION:Day 1\\nPlace: Museum\\nDay 2\\nPlace: Park','END:VEVENT']).join('\r\n');
+ await reports.route('**/api/calendar',route=>route.fulfill({
+  contentType:'text/calendar',body:fixture.replace('END:VCALENDAR',tripFixtures+'\r\nEND:VCALENDAR'),
+ }));
+ await reports.goto('http://127.0.0.1:'+port+'/');
+ await reports.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false);
+ const reportTab=(view,target)=>reports.locator('[data-mobile-view="'+view+'"] [data-mobile-target="'+target+'"]');
+ await reportTab('home','trips').click();
+ const tripHeading=reports.locator('#trip-choice-title');
+ await tripHeading.waitFor();
+ assert.equal(await tripHeading.textContent(),'测试甲之旅');
+ await reports.locator('[data-trip-day="1"]').waitFor();
+ await reports.locator('#trip-choice').selectOption({index:1});
+ const chosenTrip=await reports.locator('#trip-title').textContent();
+ assert.equal(chosenTrip,'测试乙之旅');
+ assert.equal(await tripHeading.textContent(),chosenTrip);
+ assert.equal(await reports.locator('#trip-choice').evaluate(el=>getComputedStyle(el).opacity),'0');
+ await reports.locator('[data-trip-day="1"]').click();
+ await reports.locator('#trip-share').click();
+ await reports.locator('#report-preview-layout').selectOption('card');
+ await previewReady(reports,1080,1350);
+ const downloadPromise=reports.waitForEvent('download');
+ await reports.locator('#report-preview-save').click();
+ assert.match((await downloadPromise).suggestedFilename(),/-分享卡\.png$/);
+ await reports.locator('#report-preview-close').click();
+ await reportTab('trips','annual').click();
+ const review=reports.locator('#annual-review');
+ const heading=review.locator('.report-page-heading');
+ await review.locator('#annual-body canvas').first().waitFor();
+ assert.equal(await heading.locator('.mobile-report-title').textContent(),'回顾');
+ assert.ok(await heading.locator('#annual-year-select').isVisible());
+ assert.ok(await heading.locator('#annual-prev').isVisible());
+ assert.equal(await review.locator('.annual-legend, .annual-map-head .annual-map-credit').count(),0);
+ assert.ok(await review.locator('.annual-map-source a').isVisible());
+ assert.equal(await heading.locator('#annual-export use').getAttribute('href'),'#icon-activity-picture');
+ assert.equal(await reports.locator('#report-preview-save use').getAttribute('href'),'#icon-download');
+ await heading.locator('#annual-prev').click();
+ assert.equal(await heading.locator('#annual-year-select').inputValue(),'2025');
+ await heading.locator('#annual-next').click();
+ assert.equal(await heading.locator('#annual-year-select').inputValue(),'2026');
+ await heading.locator('#annual-prev').click();
+ const restingTop=(await heading.boundingBox()).y;
+ await review.evaluate(el=>{el.scrollTop=160;});
+ const reviewPosition=await review.evaluate(el=>el.scrollTop);
+ assert.ok(reviewPosition>0);
+ assert.ok(Math.abs((await heading.boundingBox()).y-restingTop)<2);
+ await heading.locator('#annual-next').click();
+ assert.equal(await review.evaluate(el=>el.scrollTop),reviewPosition);
+ await heading.locator('#annual-year-select').selectOption('2025');
+ assert.equal(await review.evaluate(el=>el.scrollTop),reviewPosition);
+ await reportTab('annual','trips').click();
+ await reports.locator('#trip-title').filter({hasText:chosenTrip}).waitFor();
+ assert.equal(await reports.locator('[data-trip-day="1"]').getAttribute('aria-pressed'),'true');
+ await reportTab('trips','annual').click();
+ await reports.waitForFunction(()=>document.querySelector('#annual-body')?.getAttribute('aria-busy')==='false');
+ assert.equal(await review.locator('#annual-year-select').inputValue(),'2025');
+ assert.ok(await review.evaluate(el=>el.scrollTop>0));
+ await reports.setViewportSize({width:320,height:700});
+ const yearBox=await heading.locator('#annual-year-select').boundingBox();
+ const actionBox=await heading.locator('#annual-export').boundingBox();
+ assert.ok(yearBox.x+yearBox.width<=actionBox.x && Math.abs(yearBox.y-actionBox.y)<10);
+ assert.ok(await reports.locator('.report-download-label').evaluate(el=>getComputedStyle(el).display==='none'));
+ await reportTab('annual','places').click();
+ assert.equal(await reportTab('home','places').getAttribute('aria-current'),'page');
+ await reports.setViewportSize({width:844,height:390});
+ await reportTab('home','home').click();
+ assert.equal(await reportTab('home','home').getAttribute('aria-current'),'page');
+ await reports.close();
 
  console.log('e2e map ok; country labels='+countryLabels.slice(0,8).join(','));
 }finally{

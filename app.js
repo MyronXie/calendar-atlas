@@ -1,10 +1,4 @@
-import {
- annualLegend,
- drawAnnualImage,
- drawAnnualMap,
- drawShanghaiMap,
- mapAttribution,
-} from './lib/annual-review.js';
+import { drawAnnualImage, drawAnnualMap, drawShanghaiMap, mapAttribution } from './lib/annual-review.js';
 import { basemaps, darkBasemap } from './lib/basemaps.js';
 import { barHeights, timelineCountLayout, frequencyBuckets, dateConditionGroups } from './lib/timeline.js';
 import {
@@ -2105,11 +2099,12 @@ const syncMapHeight = heightPreference('map-height', {
  },
 });
 globalThis.addEventListener?.('resize', syncMapHeight, { passive: true });
-function timelineHintRows(total, matched) {
+function timelineHintRows(total, matched, scoped) {
  return [
   ['hit', '筛选命中', matched],
+  ['dates', '日期范围', scoped],
   ['total', '全部', total],
- ].filter(([, , count]) => count !== null);
+ ].filter(([, , count]) => count !== null && count !== undefined);
 }
 function timelineHintAttributes(label, total, matched, scoped) {
  const description = timelineHintRows(total, matched, scoped)
@@ -3725,7 +3720,7 @@ const trips = createTrips({
  getTimelineEvents: () => timelineEvents,
  getChina: () => runtime.china,
 });
-const openTrips = (selected) => trips.openTrips(selected);
+const openTrips = trips.openTrips;
 const clearTripExportMap = () => trips.clearTripExportMap();
 
 setupDesktopTypography();
@@ -4132,9 +4127,14 @@ function editMetroExpense(filename) {
  return () => amount;
 }
 let annualMapResize;
+let annualView;
+let annualViewVisible = false;
 function renderAnnual(year, custom = $('annual-year-select').value === 'range', selectedMonth = null) {
  annualMapResize?.disconnect();
  const overlay = $('annual-review');
+ const scrollTop = overlay.scrollTop;
+ annualView = { year, custom, scrollTop };
+ annualViewVisible = true;
  overlay.dataset.year = year;
  const index = annualAvailableYears.indexOf(year);
  $('annual-prev').disabled = index >= annualAvailableYears.length - 1;
@@ -4200,19 +4200,7 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
  $('annual-body').innerHTML =
   '<div class="annual-map-head"><h3>全国足迹：<span>' +
   emphasizeNumbers(report.coverage) +
-  '</span></h3>' +
-  '<div class="annual-legend">' +
-  annualLegend
-   .map(
-    (label, i) =>
-     '<span><i style="background:' +
-     E([palette.soft, palette.mid, palette.accent][i]) +
-     '"></i>' +
-     label +
-     '</span>',
-   )
-   .join('') +
-  '</div></div><div class="annual-map-frame"><canvas id="annual-map" role="img" aria-label="' +
+  '</span></h3></div><div class="annual-map-frame"><canvas id="annual-map" role="img" aria-label="' +
   E('全国足迹，' + report.coverage) +
   '"></canvas>' +
   '<div class="annual-map-toggles">' +
@@ -4221,9 +4209,7 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
   '</div></div>' +
   '<div class="annual-map-head"><h3>上海足迹：<span>' +
   emphasizeNumbers(report.shanghaiCoverage) +
-  '</span></h3><span class="annual-map-credit">' +
-  shanghaiAttribution +
-  '</span></div>' +
+  '</span></h3></div>' +
   '<div class="annual-map-frame"><canvas id="annual-shanghai-map" role="img" aria-label="' +
   E('上海足迹，' + report.shanghaiCoverage) +
   '"></canvas>' +
@@ -4234,6 +4220,9 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
   '</div>' +
   toggle('annual-inner-ring', 'innerRing', '内环', 'annual-map-toggle-east') +
   '</div>' +
+  '<p class="annual-map-source">' +
+  shanghaiAttribution +
+  '</p>' +
   (report.shanghaiNote ? '<p class="annual-note">' + E(report.shanghaiNote) + '</p>' : '') +
   '<div class="annual-stats' +
   (custom ? ' annual-stats-range' : '') +
@@ -4253,6 +4242,7 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
   '<small id="annual-month-stats" hidden></small></div><div id="annual-month-places" class="annual-top-list"></div></div></section>';
  countUpAll($('annual-body'), '.annual-stat b');
  const selectedMonthValue = setupAnnualMonths(report, highlight, palette, selectedMonth);
+ annualView.selectedMonth = selectedMonthValue;
  const nationalMap = $('annual-map'),
   shanghaiMap = $('annual-shanghai-map'),
   tooltip = $('annual-shanghai-tooltip');
@@ -4363,32 +4353,46 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
  $('annual-export').onclick = () => {
   const stats = amount ? [...report.stats, ['地铁费用', amount()]] : report.stats;
   const paper = palettes[runtime.currentTheme];
-  openReportPreview(report.heading + ' · PNG 预览');
-  return prepareReportPreview(
-   () => {
-    const national =
-     !runtime.nightMode && nationalFont === 20 ? nationalMap : document.createElement('canvas');
-    const shanghai = runtime.nightMode || compact ? document.createElement('canvas') : shanghaiMap;
-    if (national !== nationalMap) paintNational(national, 20, paper);
-    if (shanghai !== shanghaiMap) paintShanghai(shanghai, false, paper);
-    const image = document.createElement('canvas');
-    drawAnnualImage(image, { ...report, stats, highlight }, national, shanghai, paper);
-    return { canvas: image, filename: report.filename, label: report.heading + '分享图' };
-   },
-   () => '未能生成预览。请关闭预览后重试。',
+  return openReportPreview('回顾 PNG 预览', false, () =>
+   prepareReportPreview(
+    async (current, layout) => {
+     const national =
+      !runtime.nightMode && nationalFont === 20 ? nationalMap : document.createElement('canvas');
+     if (national !== nationalMap) paintNational(national, 20, paper);
+     if (layout === 'card') {
+      const { drawAnnualCard } = await import('./lib/share-card.js');
+      if (!current()) return;
+      return {
+       canvas: drawAnnualCard(report, national, paper),
+       filename: report.filename + '-分享卡',
+       label: report.heading + '分享卡',
+      };
+     }
+     const shanghai = runtime.nightMode || compact ? document.createElement('canvas') : shanghaiMap;
+     if (shanghai !== shanghaiMap) paintShanghai(shanghai, false, paper);
+     const image = document.createElement('canvas');
+     drawAnnualImage(image, { ...report, stats, highlight }, national, shanghai, paper);
+     return { canvas: image, filename: report.filename, label: report.heading + '分享图' };
+    },
+    () => '未能生成预览。请关闭预览后重试。',
+   ),
   );
  };
+ // The body is replaced when the year changes. Restore after the new maps have a size.
+ overlay.scrollTop = scrollTop;
 }
 const reportPreview = createReportPreview({ $, clearTripExportMap });
 const { openReportPreview, prepareReportPreview } = reportPreview;
 
 let annualOpenRequest = 0;
-async function openAnnualReview() {
+async function openAnnualReview({ resume = false } = {}) {
  const overlay = $('annual-review');
  if (overlay.open) return;
  const request = ++annualOpenRequest;
  const { min, max } = annualYears();
- const year = annualAvailableYears[0] ?? max;
+ const previousView = resume ? annualView : null;
+ annualViewVisible = false;
+ const year = previousView?.year ?? annualAvailableYears[0] ?? max;
  $('annual-range-controls').hidden = true;
  $('annual-title').textContent = year + ' 年度回顾';
  if (!annualAvailableYears.length) annualAvailableYears = [year];
@@ -4406,6 +4410,7 @@ async function openAnnualReview() {
  $('annual-status').textContent = '正在加载地图边界…';
  rememberFootprintPosition();
  overlay.showModal();
+ overlay.scrollTop = 0;
  $('annual').setAttribute('aria-pressed', 'true');
  try {
   await Promise.all([loadChina(), loadCityBoundaries(), loadShanghaiLandmarks()]);
@@ -4417,9 +4422,13 @@ async function openAnnualReview() {
    for (const { day } of occurrenceDays(events, from, to, $('split-trip-days').checked))
     years.add(new Date(day).getUTCFullYear());
    annualAvailableYears = [...years].sort((a, b) => b - a);
-   if (!annualAvailableYears.length) annualAvailableYears = [year];
+   if (!annualAvailableYears.length) annualAvailableYears = [max];
    $('annual-year-select').disabled = false;
-   renderAnnual(annualAvailableYears[0], false);
+   const canResume = previousView && (previousView.custom || annualAvailableYears.includes(year));
+   if (canResume) {
+    renderAnnual(year, previousView.custom, previousView.month);
+    overlay.scrollTop = previousView.scrollTop ?? 0;
+   } else renderAnnual(annualAvailableYears[0], false);
   }
  } catch {
   if (overlay.open && request === annualOpenRequest) {
@@ -4432,13 +4441,23 @@ async function openAnnualReview() {
 }
 $('annual').onclick = openAnnualReview;
 $('annual-close').onclick = () => $('annual-review').close();
+$('annual-review').addEventListener('scroll', () => {
+ const overlay = $('annual-review');
+ if (overlay.open && annualViewVisible) annualView.scrollTop = overlay.scrollTop;
+});
 $('annual-review').onclose = () => {
  if ($('annual-review').open) return;
+ if (annualViewVisible) {
+  annualView.month = annualView.selectedMonth?.();
+  annualView.selectedMonth = null;
+ }
  restoreFootprintPosition();
  $('annual').setAttribute('aria-pressed', 'false');
  annualMapResize?.disconnect();
 };
-const mobileNavigation = globalThis.matchMedia?.('(max-width:650px)');
+const mobileNavigation = globalThis.matchMedia?.(
+ '(max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse)',
+);
 let placePageScroll = 0;
 function setMobilePane(pane) {
  if (!mobileNavigation?.matches) return;
@@ -4511,8 +4530,8 @@ for (const nav of document.querySelectorAll('[data-mobile-view]')) {
   if (target === current) return;
   if (current === 'trips') $('trip-dialog').close();
   if (current === 'annual') $('annual-review').close();
-  if (target === 'trips') void openTrips();
-  else void openAnnualReview();
+  if (target === 'trips') void openTrips(undefined, { resume: true });
+  else void openAnnualReview({ resume: true });
  };
 }
 $('annual-year-select').onchange = (event) => {

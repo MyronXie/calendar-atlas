@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {setupDom} from './setup.mjs';
 
 const ids=['trip-share','trip-share-people','trip-share-lines','trip-share-places','trip-share-map','trip-share-options',
- 'report-preview-dialog','trips','trip-choice','trip-close','trip-dialog','trip-title','trip-summary','trip-day-tabs',
+ 'report-preview-dialog','trips','trip-choice','trip-choice-title','trip-close','trip-dialog','trip-title','trip-summary','trip-day-tabs',
  'trip-day-nav','trip-locations','trip-status','trip-map','trip-point-hint','trip-export-map'];
 const html=ids.map(id=>'<div id="'+id+'"></div>').join('');
 setupDom(html);
