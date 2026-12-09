@@ -47,7 +47,7 @@ export function createFocusChart(deps) {
     );
     const shortLabel = focusUnit === 'year' ? '&#39;' + label.slice(-2) : label;
     return (
-     '<button type="button" class="yearbar frequency-bar' +
+     '<button type="button" class="year-bar frequency-bar' +
      (active ? ' selected' : '') +
      '" data-frequency-bucket="' +
      value +

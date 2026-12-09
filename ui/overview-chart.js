@@ -64,7 +64,7 @@ export function createOverviewChart(deps) {
     const dates = hasDates ? scoped : null;
     const counts = timelineHintAttributes(date, total, hit, dates);
     return (
-     '<div tabindex="0" role="img" class="yearbar ' +
+     '<div tabindex="0" role="img" class="year-bar ' +
      (selected ? 'selected ' : '') +
      (index > min && index % 12 === 0 ? 'year-start' : '') +
      '" data-period="' +

@@ -45,7 +45,7 @@ export function createRankDrawer({
    const action = hidden ? '恢复排行' : '不参与排名';
    const icon = field === 'activities' ? activityIcon(name) : null;
    return (
-    '<div class="rankrow' +
+    '<div class="rank-row' +
     (hidden ? ' rank-demoted' : index < 3 ? ' rank-leading' : '') +
     (selected ? ' selected' : '') +
     '">' +
@@ -111,7 +111,7 @@ export function createRankDrawer({
       ?.focus({ preventScroll: true });
    };
   }
-  countUpAll(ranking, '.rankrow b');
+  countUpAll(ranking, '.rank-row b');
  }
  return { render };
 }

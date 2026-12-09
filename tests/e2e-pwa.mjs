@@ -59,7 +59,7 @@ try{
  assert.match(await page.title(),/日历足迹/,'offline shell title');
  await page.waitForSelector('#events [data-event-detail]',{timeout:15000});
  await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
- await page.locator('#places-insights [data-insight-open]').first().click();
+ await page.locator('#places [data-insight-open]').first().click();
  await page.waitForSelector('#place-detail-dialog[open]',{timeout:10000});
  const records=page.locator('#place-detail-dialog details');
  if(await records.count() && !await records.evaluate(el=>el.open))await records.locator('summary').click();

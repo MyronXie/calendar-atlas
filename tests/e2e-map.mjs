@@ -143,12 +143,12 @@ try{
  });
  await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]');
  await page.waitForFunction(()=>document.body.dataset.mobilePane==='places');
- await page.waitForSelector('#places-insights .insight-item',{timeout:10000});
- assert.equal(await page.locator('.insight-levels button').count(),3,'place insights level tabs');
- assert.ok(await page.locator('.insight-item').count()>0,'place insights should list places');
+ await page.waitForSelector('#places .places-item',{timeout:10000});
+ assert.equal(await page.locator('.places-levels button').count(),3,'place insights level tabs');
+ assert.ok(await page.locator('.places-item').count()>0,'place insights should list places');
  await page.evaluate(()=>{
-  const body=document.querySelector('#places-insights-body');
-  const scroller=body.querySelector('.insight-scroll');
+  const body=document.querySelector('#places-body');
+  const scroller=body.querySelector('.places-scroll');
   window.placeScroller=scroller;
   body.style.minHeight='1200px';
   window.scrollTo({top:180,behavior:'instant'});
@@ -156,8 +156,8 @@ try{
  assert.equal(await page.evaluate(()=>window.scrollY),180);
  await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]');
  await page.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]');
- assert.equal(await page.evaluate(()=>window.placeScroller===document.querySelector('#places-insights-body .insight-scroll')&&window.scrollY===180),true);
- await page.evaluate(()=>{document.querySelector('#places-insights-body').style.minHeight='';});
+ assert.equal(await page.evaluate(()=>window.placeScroller===document.querySelector('#places-body .places-scroll')&&window.scrollY===180),true);
+ await page.evaluate(()=>{document.querySelector('#places-body').style.minHeight='';});
  releaseBoundaries();
  assert.ok(await cityRequest,'background boundary response');
  await page.click('[data-insight-level="region"]');
@@ -183,10 +183,10 @@ try{
  await page.click('[data-insight-region-filter="cn:330400"]');
  await page.waitForFunction(()=>document.querySelector('#filter-status')?.textContent==='共 1 条事件');
  assert.equal(await page.locator('#events [data-event-detail]').filter({hasText:'Changed'}).count(),0);
- await page.locator('#places-insights-filter').tap();
+ await page.locator('#places-filter').tap();
  assert.match(await page.locator('#floating-hint').textContent(),/测试同名市（浙江省）/);
  assert.ok(await page.locator('#floating-hint').isVisible());
- await page.locator('#places-insights-filter').tap();
+ await page.locator('#places-filter').tap();
  assert.ok(await page.locator('#floating-hint').isHidden());
  const dock=page.locator('#filter-summary');
  const expand=page.locator('#filter-dock-expand');
@@ -205,7 +205,7 @@ try{
  await page.evaluate(()=>document.querySelector('#unselect').click());
  await page.waitForFunction(count=>document.querySelector('#filter-status')?.textContent==='共 '+count+' 条事件',initialEvents);
  await page.click('[data-insight-level="place"]');
- assert.deepEqual(await page.locator('.insight-levels button').allTextContents(),['地点','地区','类型']);
+ assert.deepEqual(await page.locator('.places-levels button').allTextContents(),['地点','地区','类型']);
  assert.equal(await page.locator('#insight-sort').evaluate(select=>{
   const tab=select.previousElementSibling.getBoundingClientRect(), sort=select.getBoundingClientRect();
   return sort.left>=tab.right && Math.abs(sort.top-tab.top)<8;
@@ -217,7 +217,7 @@ try{
  await page.selectOption('#insight-sort','last-desc');
  const eventCountBeforePlaceStatus=await readEventCount();
  await page.click('[data-insight-level="type"]');
- assert.ok(await page.locator('.insight-type-divider').isVisible());
+ assert.ok(await page.locator('.places-type-divider').isVisible());
  await page.click('[data-insight-region-level="state"][data-insight-region-drill="closed"]');
  assert.match(await page.locator('[aria-label="类型路径"]').textContent(),/全部.*已停业/);
  assert.ok(await page.locator('[data-insight-open="Museum"]').isVisible());
@@ -228,7 +228,7 @@ try{
  assert.equal(await page.locator('[data-insight-level="type"]').getAttribute('aria-pressed'),'true');
  assert.match(await page.locator('[aria-label="类型路径"]').textContent(),/全部.*餐饮/);
  assert.ok(await page.locator('[data-insight-open="Park"]').isVisible());
- assert.ok(await page.locator('#places-insights-filter').isHidden());
+ assert.ok(await page.locator('#places-filter').isHidden());
  await page.click('[data-insight-level="region"]');
  await page.locator('[data-insight-region-level="country"][data-insight-region-drill]').filter({hasText:'日本'}).click();
  assert.ok(await page.locator('[data-insight-open="Test city"]').isVisible());
@@ -244,17 +244,17 @@ try{
  await page.click('[data-insight-region-drill="cn:310000"]');
  await page.click('[data-insight-region-level="district"][data-insight-region-drill="cn:310115"]');
  assert.ok(await page.locator('[data-insight-open="District stop"]').isVisible());
- assert.ok(await page.locator('#places-insights-filter').isHidden());
+ assert.ok(await page.locator('#places-filter').isHidden());
  await page.click('[data-insight-level="type"]');
- assert.equal(await page.locator('[aria-label="类型路径"]').count(),0);
+ assert.equal((await page.locator('[aria-label="类型路径"]').textContent()).replace(/\s+/g,' ').trim(),'全部');
  await page.click('[data-insight-level="place"]');
  assert.equal(await page.locator('#insight-state').count(),0);
- assert.match(await page.locator('#places-insights-title').textContent(),/^地点 · \d+$/);
- await page.click('#places-insights-search');
+ assert.match(await page.locator('#places-title').textContent(),/^地点 · \d+$/);
+ await page.click('#places-search');
  await page.locator('#insight-search').fill('synthetic alias');
  assert.ok(await page.locator('[data-insight-open="Park"]').isVisible());
  assert.equal(await page.locator('[data-insight-open="Museum"]').count(),0);
- assert.ok(await page.locator('#places-insights-filter').isHidden());
+ assert.ok(await page.locator('#places-filter').isHidden());
  await page.evaluate(()=>{
   const input=document.querySelector('#insight-search');
   window.insightInput=input;
@@ -263,7 +263,7 @@ try{
   input.dispatchEvent(new Event('input'));
  });
  assert.equal(await page.evaluate(()=>document.activeElement===window.insightInput&&window.insightInput.selectionStart===2),true);
- await page.click('#places-insights-search');
+ await page.click('#places-search');
  await page.locator('button[data-insight-open]').first().press('Enter');
  await page.waitForSelector('#place-detail-dialog[open]',{timeout:5000});
  assert.ok((await page.locator('#place-detail-title').textContent()).trim().length>0,'place detail should show title');
@@ -277,9 +277,9 @@ try{
  await page.click('#event-detail-close');
  await page.click('#place-detail-close');
  await page.waitForFunction(()=>!document.querySelector('#place-detail-dialog')?.open);
- await page.waitForSelector('#places-insights .insight-item',{timeout:5000});
+ await page.waitForSelector('#places .places-item',{timeout:5000});
  await page.locator('[data-insight-level="place"]').click();
- await page.locator('#places-insights [data-insight-open]').first().click();
+ await page.locator('#places [data-insight-open]').first().click();
  await page.waitForSelector('#place-detail-dialog[open]');
  await page.locator('#place-detail-dialog [data-insight-filter]').first().click();
  await page.waitForFunction(()=>document.body.dataset.mobilePane==='home');

@@ -49,7 +49,7 @@ export function createEventRows({
  function eventEntities(names, kind, index, visible, expanded = false, matchedNames = null) {
   const isPlace = kind === 'place';
   const wrapper =
-   'evententities ' + (isPlace ? 'eventplaces' : 'eventpeople') + (expanded ? ' is-expanded' : '');
+   'event-entities ' + (isPlace ? 'event-places' : 'event-people') + (expanded ? ' is-expanded' : '');
   const hidden = visible ? '' : ' hidden';
   if (!names.length) return '<div class="' + wrapper + '"' + hidden + '></div>';
   const activeCriteria = getAppliedCriteria();

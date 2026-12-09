@@ -147,7 +147,7 @@ export function createEventsView(deps) {
      );
      return (
       heading +
-      '<article class="event"><div class="eventrow"><div class="event-time" title="' +
+      '<article class="event"><div class="event-row"><div class="event-time" title="' +
       E(timeLabel) +
       '"><time datetime="' +
       (allDay ? day : start.toISOString()) +
@@ -157,9 +157,9 @@ export function createEventsView(deps) {
       endTime +
       spanLabel +
       '</div>' +
-      '<div class="event-details"><div class="eventname">' +
+      '<div class="event-details"><div class="event-name">' +
       activityMarker +
-      '<button type="button" class="eventtitle" data-event-detail="' +
+      '<button type="button" class="event-row-title" data-event-detail="' +
       i +
       '" aria-haspopup="dialog" aria-controls="event-detail-dialog">' +
       eventTitleText(event.title) +
@@ -184,6 +184,7 @@ export function createEventsView(deps) {
         action: '<button type="button" data-change-event-range>修改时间范围</button>',
        }));
   $('more').hidden = rows.length <= limit;
+  $('more').textContent = '加载更多事件（剩余 ' + Math.max(0, rows.length - limit) + '）';
   container.querySelectorAll('[data-place-toggle]').forEach(
    (button) =>
     (button.onclick = () => {
@@ -191,7 +192,7 @@ export function createEventsView(deps) {
       expanded = !expandedEventPlaces.has(key);
      if (expanded) expandedEventPlaces.add(key);
      else expandedEventPlaces.delete(key);
-     button.closest('.eventplaces').classList.toggle('is-expanded', expanded);
+     button.closest('.event-places').classList.toggle('is-expanded', expanded);
      button.title = expanded ? '收起地点' : '展开地点';
      button.setAttribute('aria-expanded', String(expanded));
      button.setAttribute('aria-label', expanded ? '收起地点' : '展开地点');

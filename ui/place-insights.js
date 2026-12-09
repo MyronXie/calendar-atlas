@@ -84,7 +84,7 @@ export function createPlaceInsights({
 
  function iconButton(attr, value, icon, label, regionLevel) {
   return (
-   '<button type="button" class="round-control insight-icon-btn" title="' +
+   '<button type="button" class="round-control places-icon-btn" title="' +
    label +
    '" aria-label="' +
    label +
@@ -102,7 +102,7 @@ export function createPlaceInsights({
 
  function glyph(name, type) {
   return (
-   '<span class="insight-glyph" title="' +
+   '<span class="places-glyph" title="' +
    E(placeTypes?.[type] || '地点') +
    '" aria-label="' +
    E(placeTypes?.[type] || '地点') +
@@ -114,7 +114,7 @@ export function createPlaceInsights({
 
  function lockIcon(row) {
   return isClosed(row.valid)
-   ? '<span class="insight-lock" title="已停业" aria-label="已停业">' + entityIcon('lock') + '</span>'
+   ? '<span class="places-lock" title="已停业" aria-label="已停业">' + entityIcon('lock') + '</span>'
    : '';
  }
 
@@ -277,14 +277,14 @@ export function createPlaceInsights({
   root.querySelectorAll('[data-insight-more-events]').forEach(
    (button) =>
     (button.onclick = () => {
-     const scroller = root.querySelector('.insight-scroll');
+     const scroller = root.querySelector('.places-scroll');
      const top = scroller?.scrollTop || 0;
      eventLimit += EVENTS_PER_PAGE;
      if (!$('place-detail-dialog')?.open || !modalDetailName) return;
      renderDetail(modalDetailName);
-     root.querySelector('.insight-detail-events').open = true;
+     root.querySelector('.places-detail-events').open = true;
      requestAnimationFrame(() => {
-      const next = root.querySelector('.insight-scroll') || $('place-detail-body');
+      const next = root.querySelector('.places-scroll') || $('place-detail-body');
       if (next) next.scrollTop = top;
      });
     }),
@@ -292,12 +292,12 @@ export function createPlaceInsights({
   root.querySelectorAll('[data-insight-more-places]').forEach(
    (button) =>
     (button.onclick = () => {
-     const scroller = root.querySelector('.insight-scroll');
+     const scroller = root.querySelector('.places-scroll');
      const top = scroller?.scrollTop || 0;
      placeLimit += PAGE;
      render();
      requestAnimationFrame(() => {
-      const next = $('places-insights-body').querySelector('.insight-scroll');
+      const next = $('places-body').querySelector('.places-scroll');
       if (next) next.scrollTop = top;
      });
     }),
@@ -305,8 +305,8 @@ export function createPlaceInsights({
  }
 
  function bindScroller(root) {
-  const scroller = root.querySelector('.insight-scroll');
-  const button = $('insight-back-top');
+  const scroller = root.querySelector('.places-scroll');
+  const button = $('places-back-top');
   if (!scroller || !button) return;
   button.hidden = true;
   scroller.onscroll = () => {
@@ -327,7 +327,7 @@ export function createPlaceInsights({
    ? shown
       .map(
        ({ event, day }, index) =>
-        '<button type="button" class="insight-event" data-insight-event="' +
+        '<button type="button" class="places-event" data-insight-event="' +
         index +
         '"><time>' +
         E(formatFullDate(occurrenceDate(day))) +
@@ -351,7 +351,7 @@ export function createPlaceInsights({
    (canEdit() ? iconButton('edit', name, 'edit', '编辑') : '');
   bindActions($('place-detail-actions'));
   target.innerHTML =
-   '<div class="insight-scroll">' +
+   '<div class="places-scroll">' +
    '<dl class="event-detail-data place-detail-data">' +
    '<dt>类型</dt><dd>' +
    E(typeText) +
@@ -360,14 +360,14 @@ export function createPlaceInsights({
    E(placeLine) +
    '</dd>' +
    '</dl>' +
-   '<details class="insight-detail-events" open>' +
-   '<summary class="insight-detail-counts">' +
+   '<details class="places-detail-events" open>' +
+   '<summary class="places-detail-counts">' +
    counts +
    '</summary>' +
-   '<div class="insight-events">' +
+   '<div class="places-events">' +
    eventsHtml +
    (events.length > eventLimit
-    ? '<button type="button" class="insight-more" data-insight-more-events>加载更多事件（剩余 ' +
+    ? '<button type="button" class="places-more" data-insight-more-events>加载更多事件（剩余 ' +
       (events.length - eventLimit) +
       '）</button>'
     : '') +
@@ -390,28 +390,28 @@ export function createPlaceInsights({
          ? STATE_LABELS[row.name]
          : row.name;
      let title =
-      '<span class="insight-region-title">' +
+      '<span class="places-region-title">' +
       (key === 'country' ? countryFlag?.(row.name) + ' ' : '') +
       '<b>' +
       E(rowLabel) +
       '</b>';
      if (parent && parent !== row.name)
-      title += ' <span class="insight-region-parent">(' + E(parent) + ')</span>';
+      title += ' <span class="places-region-parent">(' + E(parent) + ')</span>';
      title += '</span>';
      const detail = row.places + ' 个地点 · ' + row.count + ' 次';
      return (
-      '<div class="insight-item"><button type="button" class="insight-main" data-insight-region-drill="' +
+      '<div class="places-item"><button type="button" class="places-main" data-insight-region-drill="' +
       E(row.id) +
       '" data-insight-region-level="' +
       key +
-      '"><span class="insight-text">' +
+      '"><span class="places-text">' +
       title +
       '<small>' +
       detail +
       '</small></span></button>' +
       (key === 'state' || !row.id
        ? ''
-       : '<div class="insight-actions">' +
+       : '<div class="places-actions">' +
          (key === 'type' ? '' : iconButton('region-locate', row.id, 'target', '定位', key)) +
          iconButton('region-filter', row.id, 'filter', '筛选', key) +
          '</div>') +
@@ -423,8 +423,8 @@ export function createPlaceInsights({
  }
 
  function render({ resultsOnly = false, preserveScroll = false } = {}) {
-  const body = $('places-insights-body');
-  const top = preserveScroll ? (body.querySelector('.insight-scroll')?.scrollTop ?? 0) : 0;
+  const body = $('places-body');
+  const top = preserveScroll ? (body.querySelector('.places-scroll')?.scrollTop ?? 0) : 0;
   const rows = collect();
   needsRender = false;
 
@@ -447,7 +447,7 @@ export function createPlaceInsights({
        .filter((row) => !query || row.searchTerms.some(match))
     : [];
   const totalPlaces = getTotalPlaces?.() || rows.length;
-  $('places-insights-title').innerHTML =
+  $('places-title').innerHTML =
    '地点 · ' +
    (hasActiveFilters()
     ? '<span class="count-hit">' +
@@ -474,9 +474,9 @@ export function createPlaceInsights({
     .slice(0, placeLimit)
     .map(
      (row) =>
-      '<div class="insight-item"><button type="button" class="insight-main" data-insight-open="' +
+      '<div class="places-item"><button type="button" class="places-main" data-insight-open="' +
       E(row.name) +
-      '"><span class="insight-text"><b>' +
+      '"><span class="places-text"><b>' +
       glyph(row.name, row.type) +
       E(row.name) +
       lockIcon(row) +
@@ -487,7 +487,7 @@ export function createPlaceInsights({
     .join('');
    if (visible.length > placeLimit)
     content +=
-     '<button type="button" class="insight-more" data-insight-more-places>加载更多地点（剩余 ' +
+     '<button type="button" class="places-more" data-insight-more-places>加载更多地点（剩余 ' +
      (visible.length - placeLimit) +
      '）</button>';
   } else {
@@ -500,13 +500,13 @@ export function createPlaceInsights({
      return { id, name: id, places: places.length, count: places.reduce((sum, row) => sum + row.count, 0) };
     });
     content =
-     (groups.length ? content + '<hr class="insight-type-divider">' : '') +
+     (groups.length ? content + '<hr class="places-type-divider">' : '') +
      renderRegionRows(statuses, 'state');
    }
   }
   const breadcrumb =
    selectedTab === 'region'
-    ? '<div class="insight-breadcrumb" aria-label="地区路径">' +
+    ? '<div class="places-breadcrumb" aria-label="地区路径">' +
       '<button type="button" data-region-crumb="-1" aria-label="' +
       (allCities ? '切换到国家' : '切换到所有城市') +
       '">' +
@@ -523,13 +523,16 @@ export function createPlaceInsights({
        )
        .join('') +
       '</div>'
-    : selectedTab === 'type' && typeLabel
-      ? '<div class="insight-breadcrumb" aria-label="类型路径">' +
-        '<button type="button" data-type-crumb="-1">全部</button><span aria-hidden="true"> › </span><span aria-current="page" class="insight-crumb-current">' +
-        E(typeLabel) +
-        '</span></div>'
+    : selectedTab === 'type'
+      ? '<div class="places-breadcrumb" aria-label="类型路径">' +
+        (typeLabel
+         ? '<button type="button" data-type-crumb="-1">全部</button><span aria-hidden="true"> › </span><span aria-current="page" class="places-crumb-current">' +
+           E(typeLabel) +
+           '</span>'
+         : '<button type="button" data-type-crumb="-1" aria-current="page">全部</button>') +
+        '</div>'
       : '';
-  const list = body.querySelector('.insight-list');
+  const list = body.querySelector('.places-list');
   if (resultsOnly && list) {
    list.innerHTML = content || emptyState({ icon: 'place', text: '没有匹配地点' });
    list.parentElement.scrollTop = top;
@@ -537,9 +540,9 @@ export function createPlaceInsights({
    onFiltersChanged?.();
    return;
   }
-  $('places-insights-search').setAttribute('aria-pressed', String(searchOpen));
+  $('places-search').setAttribute('aria-pressed', String(searchOpen));
   body.innerHTML =
-   '<div class="insight-head"><div class="insight-topline"><div class="insight-levels" role="group" aria-label="地点层级">' +
+   '<div class="places-toolbar"><div class="places-topline"><div class="places-levels" role="group" aria-label="地点层级">' +
    tabs +
    '</div>' +
    sortControl() +
@@ -551,7 +554,7 @@ export function createPlaceInsights({
     : '') +
    '</div>' +
    breadcrumb +
-   '<div class="insight-scroll"><div class="insight-list">' +
+   '<div class="places-scroll"><div class="places-list">' +
    (content || emptyState({ icon: 'place', text: '没有匹配地点' })) +
    '</div></div>';
   const search = $('insight-search');
@@ -611,7 +614,7 @@ export function createPlaceInsights({
   });
   bindResults(body, renderedGroups);
   bindScroller(body);
-  if (top) body.querySelector('.insight-scroll').scrollTop = top;
+  if (top) body.querySelector('.places-scroll').scrollTop = top;
   onFiltersChanged?.();
  }
 

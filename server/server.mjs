@@ -64,5 +64,9 @@ if(text===null)return json(404,{error:'本地日历不存在'});
 res.setHeader('Content-Type','text/calendar; charset=utf-8');
 const stat=await fs.stat(calendar).catch(()=>null);
 if(stat)res.setHeader('Last-Modified',stat.mtime.toUTCString());
-return res.end(text);}else{const name=decodeURIComponent(url.pathname);if(!runtimeStaticFiles.has(name.slice(1))&&!/^\/(?:lib|ui)\/[a-z0-9-]+\.js$/.test(name)){res.writeHead(404).end();return;}file=path.join(root,name);res.setHeader('Content-Type',types[path.extname(file)]||'text/plain');}res.end(await fs.readFile(file));}catch(e){json(e.status||(e.code==='ENOENT'?404:400),{error:e.code==='ENOENT'?'本地文件不存在':e.message||'本地操作失败'});}});
+return res.end(text);}else{const name=decodeURIComponent(url.pathname);if(!runtimeStaticFiles.has(name.slice(1))&&!/^\/(?:lib|ui)\/[a-z0-9-]+\.js$/.test(name)){res.writeHead(404).end();return;}file=path.join(root,name);res.setHeader('Content-Type',types[path.extname(file)]||'text/plain');}
+const body=await fs.readFile(file),stat=await fs.stat(file),etag='"'+stat.size.toString(16)+'-'+Math.floor(stat.mtimeMs).toString(16)+'"';
+res.setHeader('Cache-Control','no-cache');res.setHeader('ETag',etag);
+if(req.headers['if-none-match']===etag){res.writeHead(304).end();return;}
+res.end(body);}catch(e){json(e.status||(e.code==='ENOENT'?404:400),{error:e.code==='ENOENT'?'本地文件不存在':e.message||'本地操作失败'});}});
 server.listen(port,'127.0.0.1',()=>console.log('Calendar Atlas: http://127.0.0.1:'+port));

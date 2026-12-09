@@ -212,6 +212,7 @@ export function createRangePicker({
   $('timeline-range-cancel').focus?.({ preventScroll: true });
  };
  $('timeline-range-cancel').onclick = () => rangeDialog.close();
+ $('timeline-range-close').onclick = () => rangeDialog.close();
  for (const field of rangeFields)
   field.oninput = () => {
    resetRangeDraft();

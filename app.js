@@ -474,11 +474,11 @@ function refresh({ timeline = true, deferPanels = false } = {}) {
  setTitleCount('eventtitle', '事件 · ', hitStats?.[0][1], totals[0][1]);
  setTitleCount('timeline-day-count', ' · ', hitStats?.[1][1], totals[1][1], ' 天');
  scheduleSectionTools();
- if ($('places-insights')) {
+ if ($('places')) {
   placeInsights.invalidate();
-  const pane = $('places-insights').closest?.('.places-pane');
+  const pane = $('places').closest?.('.places-pane');
   const visible = !pane || getComputedStyle(pane).display !== 'none';
-  if (placesInsightsOpened && visible && !$('places-insights').classList.contains('is-collapsed')) {
+  if (placesInsightsOpened && visible && !$('places').classList.contains('is-collapsed')) {
    placeInsights.render({ preserveScroll: true });
   }
  }
@@ -752,7 +752,7 @@ function scheduleEventLayout() {
  if (eventLayoutFrame || typeof requestAnimationFrame !== 'function') return;
  eventLayoutFrame = requestAnimationFrame(() => {
   eventLayoutFrame = 0;
-  for (const group of $('events').querySelectorAll('.eventplaces:not([hidden])')) {
+  for (const group of $('events').querySelectorAll('.event-places:not([hidden])')) {
    const list = group.querySelector('.event-entity-list'),
     button = group.querySelector('.event-places-more');
    if (!list || !button) continue;
@@ -945,8 +945,10 @@ const placeInsights = createPlaceInsights({
  placeGlyph: (name) => placeMarkerGlyph(name),
  countryFlag,
  coordinateLabel,
- fuzzyMatch: (text, query) =>
-  isReady() ? matchText(text, query) : String(text).toLowerCase().includes(query),
+ fuzzyMatch: (text, query) => {
+  ensureInsightFuzzy();
+  return isReady() ? matchText(text, query) : String(text).toLowerCase().includes(query);
+ },
  openEvent: ({ event, day }, trigger) =>
   showEventDetails(event, trigger, { onViewDay: () => viewInsightDay(day) }),
  locatePlace: (name) => {
@@ -971,16 +973,30 @@ const placeInsights = createPlaceInsights({
 });
 let placesInsightsOpened = false;
 let placeBoundariesRequest;
+let fuzzyLoading = false;
+// Load the pinyin/fuse dictionaries only when the place-search query is actually
+// used, then re-render once they are ready. Keeps opening the 地点 tab cheap.
+function ensureInsightFuzzy() {
+ if (isReady() || fuzzyLoading) return;
+ fuzzyLoading = true;
+ ensureFuzzy()
+  .then(() => {
+   const body = $('places-body');
+   if (body && !body.hidden) placeInsights.render({ resultsOnly: true, preserveScroll: true });
+  })
+  .catch(() => {})
+  .finally(() => {
+   fuzzyLoading = false;
+  });
+}
 function openPlacesInsights() {
  if (placesInsightsOpened && document.body.dataset.mobilePane === 'places' && mobileNavigation?.matches)
   return;
  rememberFootprintPosition();
  setMobilePane('places');
  placesInsightsOpened = true;
- if (!$('places-insights-body').hidden && placeInsights.needsRender())
-  placeInsights.render({ preserveScroll: true });
+ if (!$('places-body').hidden && placeInsights.needsRender()) placeInsights.render({ preserveScroll: true });
  if (mobileNavigation?.matches) window.scrollTo({ top: placePageScroll, behavior: 'instant' });
- ensureFuzzy().catch(() => {});
  if (placeBoundariesRequest || (runtime.china && runtime.cityBoundaries && runtime.world)) return;
  const loaders = [
   !runtime.china && (() => loadChina()),
@@ -993,7 +1009,7 @@ function openPlacesInsights() {
    await loadBoundaries();
    placeInsights.invalidate();
    if (mobileNavigation?.matches && document.body.dataset.mobilePane !== 'places') return;
-   if (!$('places-insights-body').hidden) placeInsights.render({ resultsOnly: true, preserveScroll: true });
+   if (!$('places-body').hidden) placeInsights.render({ resultsOnly: true, preserveScroll: true });
   }),
  ).finally(() => {
   placeBoundariesRequest = null;
@@ -1099,23 +1115,23 @@ async function loadWorld(showProgress = true) {
   });
  return worldRequest;
 }
-$('places-insights-search').onclick = () => placeInsights.toggleSearch();
+$('places-search').onclick = () => placeInsights.toggleSearch();
 $('place-detail-close').onclick = () => $('place-detail-dialog').close();
 $('place-detail-dialog').onclose = () => placeInsights.clearDetail();
 $('collapse-places').onclick = () => {
- const body = $('places-insights-body');
+ const body = $('places-body');
  const button = $('collapse-places');
- const card = $('places-insights');
+ const card = $('places');
  const closed = !body.hidden;
  body.hidden = closed;
  card.classList.toggle('is-collapsed', closed);
  button.setAttribute('aria-expanded', String(!closed));
- $('places-insights-search').hidden = closed;
+ $('places-search').hidden = closed;
  if (!closed && placesInsightsOpened && placeInsights.needsRender())
   placeInsights.render({ preserveScroll: true });
 };
-$('insight-back-top').onclick = () => {
- $('places-insights-body').querySelector('.insight-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
+$('places-back-top').onclick = () => {
+ $('places-body').querySelector('.places-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
 };
 const sources = createSources({
  getCsvVersion: () => csvVersion,
@@ -1158,6 +1174,7 @@ $('editform').onsubmit = async (e) => {
  }
 };
 $('cancel').onclick = () => $('editor').close();
+$('editor-close').onclick = () => $('editor').close();
 function buildPoints() {
  const level = mapLevel(),
   byKey = new Map();
@@ -1728,7 +1745,7 @@ function flashFilterTarget(target) {
 }
 function revealFilterChips(chips) {
  if (!chips.length) return;
- const row = $('filter-summary'),
+ const row = $('filter-dock-items') || $('filter-summary'),
   chip = chips.at(-1);
  const bounds = row.getBoundingClientRect(),
   target = chip.getBoundingClientRect();
@@ -1861,9 +1878,9 @@ function updatePlaceFilterDock() {
   const entry = labels.get(label);
   (entry.criteria ??= new Set()).add(c.id);
  }
- const filterButton = $('places-insights-filter');
+ const filterButton = $('places-filter');
  if (filterButton) {
-  updateFilterHint('places-insights-filter', [...labels.keys()]);
+  updateFilterHint('places-filter', [...labels.keys()]);
   filterButton.setAttribute(
    'aria-label',
    labels.size ? '地点筛选：' + [...labels.keys()].join('、') : '查看地点筛选',
@@ -2393,7 +2410,7 @@ function updateFilterHint(id, values) {
 for (const indicator of [
  $('timeline-range-indicator'),
  $('event-filter-indicator'),
- $('places-insights-filter'),
+ $('places-filter'),
  ...document.querySelectorAll('[data-help-id]'),
 ]) {
  let touchGesture,
@@ -2496,7 +2513,7 @@ function enableTimelineHold(chart) {
    handled = null;
    if (event.pointerType !== 'touch' || !event.isPrimary || !matchMedia('(orientation: portrait)').matches)
     return;
-   const bar = event.target.closest('.yearbar');
+   const bar = event.target.closest('.year-bar');
    if (!bar) return;
    gesture = {
     id: event.pointerId,
@@ -2584,7 +2601,7 @@ function enableOverviewCountTap(chart, selector, scrub = false) {
   else showTimelineHint(item, true);
  });
 }
-enableOverviewCountTap(overviewBars, '.yearbar', 'horizontal');
+enableOverviewCountTap(overviewBars, '.year-bar', 'horizontal');
 enableOverviewCountTap(dayGrid, '.timeline-day-cell', 'vertical');
 for (const chart of [overviewBars, frequencyBars, dayGrid]) {
  chart.addEventListener('pointermove', (event) => {
@@ -3064,7 +3081,7 @@ function drawer(open, restoreFocus = true) {
  }
  updateDrawerLayout();
  if (restoreFocus) {
-  const button = (open && $('drawer').querySelector('.drawertabs .active')) || $('toggle-drawer');
+  const button = (open && $('drawer').querySelector('.drawer-tabs .active')) || $('toggle-drawer');
   button.focus?.({ preventScroll: true });
  }
 }
@@ -4137,7 +4154,7 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
   .map((v, i) => {
    const label = String(v);
    return (
-    '<button type="button" class="annual-mbar" data-annual-month="' +
+    '<button type="button" class="annual-month-bar" data-annual-month="' +
     i +
     '" aria-pressed="false" aria-controls="annual-month-detail" aria-label="' +
     (i + 1) +
@@ -4463,7 +4480,7 @@ for (const nav of document.querySelectorAll('[data-mobile-view]')) {
     (view === 'home'
      ? ''
      : ' aria-controls="' +
-       (view === 'trips' ? 'trip-dialog' : view === 'places' ? 'places-insights' : 'annual-review') +
+       (view === 'trips' ? 'trip-dialog' : view === 'places' ? 'places' : 'annual-review') +
        '"') +
     '>' +
     entityIcon(icon) +

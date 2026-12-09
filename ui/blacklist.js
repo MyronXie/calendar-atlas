@@ -167,6 +167,7 @@ export function createBlacklist({
   }
  };
  $('cancel-blacklist').onclick = () => $('blacklist-editor').close();
+ $('blacklist-editor-close').onclick = () => $('blacklist-editor').close();
  $('add-blacklist').onclick = () => editBlacklist();
  $('blacklist-type').onchange = $('blacklist-search').oninput = () => {
   blacklistLimit = pageSize;

@@ -28,7 +28,7 @@ jobs:
       - name: Lint and test
         run: npm run check
       - name: Build mobile web app
-        run: node tools/build-mobile.mjs --data-less
+        run: node tools/build-mobile.mjs --data-less --minify
       - name: Check publication contents
         run: |
           rm mobile/serve.mjs
