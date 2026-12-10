@@ -1,5 +1,5 @@
 param(
-  [ValidateSet('Menu','Start','Stop','Status')][string]$Action='Menu'
+  [ValidateSet('Menu','Start','Stop','Restart')][string]$Action='Menu'
 )
 
 $ErrorActionPreference='Stop'
@@ -77,21 +77,23 @@ function Show-PreviewAddresses {
 }
 
 function Start-Desktop($atlasNode) {
-  if(-not (Get-AtlasProcess)){
-    if(Get-AtlasListener){throw 'Port 8787 is occupied. Close that service before starting this copy of Calendar Atlas.'}
-    $portBefore=$env:PORT
-    try{
-      $env:PORT=[string]$atlasPort
-      $atlasChild=Start-Process -FilePath $atlasNode -ArgumentList ('"'+$atlasServer+'"') -WorkingDirectory $atlasRoot -WindowStyle Hidden -PassThru
-    }finally{$env:PORT=$portBefore}
-    $atlasDeadline=[DateTime]::UtcNow.AddSeconds(12)
-    while(-not(Get-AtlasProcess)){
-      $atlasChild.Refresh()
-      if($atlasChild.HasExited -or [DateTime]::UtcNow -gt $atlasDeadline){
-        throw 'Calendar Atlas did not start. Run npm start in this project to see the server output.'
-      }
-      Start-Sleep -Milliseconds 200
+  if(Get-AtlasProcess){
+    Write-Host "Calendar Atlas is already running: $atlasUrl"
+    return
+  }
+  if(Get-AtlasListener){throw 'Port 8787 is occupied. Close that service before starting this copy of Calendar Atlas.'}
+  $portBefore=$env:PORT
+  try{
+    $env:PORT=[string]$atlasPort
+    $atlasChild=Start-Process -FilePath $atlasNode -ArgumentList ('"'+$atlasServer+'"') -WorkingDirectory $atlasRoot -WindowStyle Hidden -PassThru
+  }finally{$env:PORT=$portBefore}
+  $atlasDeadline=[DateTime]::UtcNow.AddSeconds(12)
+  while(-not(Get-AtlasProcess)){
+    $atlasChild.Refresh()
+    if($atlasChild.HasExited -or [DateTime]::UtcNow -gt $atlasDeadline){
+      throw 'Calendar Atlas did not start. Run npm start in this project to see the server output.'
     }
+    Start-Sleep -Milliseconds 200
   }
   Start-Process $atlasUrl
   Write-Host "Calendar Atlas is ready: $atlasUrl"
@@ -99,8 +101,7 @@ function Start-Desktop($atlasNode) {
 
 function Start-Preview($atlasNode) {
   if(Get-PreviewProcess){
-    Write-Host 'LAN preview was already running.'
-    Show-PreviewAddresses
+    Write-Host "LAN preview is already running on port $atlasPreviewPort."
     return
   }
   if(Get-PreviewListener){throw "Port $atlasPreviewPort is occupied. Close that service before starting the LAN preview."}
@@ -134,10 +135,20 @@ function Invoke-Start {
   Start-Preview $atlasNode
 }
 
+function Stop-AtlasProcess($service){
+  $process=Get-Process -Id $service.ProcessId -ErrorAction SilentlyContinue
+  if(-not $process){return}
+  $null=$process.Handle
+  Stop-Process -InputObject $process
+  if(-not $process.WaitForExit(10000)){
+    throw "Process $($service.ProcessId) did not stop within 10 seconds."
+  }
+}
+
 function Invoke-Stop {
   $desktop=Get-AtlasProcess
   if($desktop){
-    Stop-Process -Id $desktop.ProcessId
+    Stop-AtlasProcess $desktop
     Write-Host 'Calendar Atlas stopped.'
   }elseif(Get-AtlasListener){
     Write-Host 'Port 8787 is occupied by another process; not stopping it.'
@@ -146,7 +157,7 @@ function Invoke-Stop {
   }
   $preview=Get-PreviewProcess
   if($preview){
-    Stop-Process -Id $preview.ProcessId
+    Stop-AtlasProcess $preview
     Write-Host 'LAN preview stopped.'
   }elseif(Get-PreviewListener){
     Write-Host "Port $atlasPreviewPort is occupied by another process; not stopping it."
@@ -155,29 +166,16 @@ function Invoke-Stop {
   }
 }
 
-function Invoke-Status {
-  if(Get-AtlasProcess){
-    Write-Host "Calendar Atlas is running: $atlasUrl"
-  }elseif(Get-AtlasListener){
-    Write-Host 'Port 8787 is occupied by another process.'
-  }else{
-    Write-Host 'Calendar Atlas is stopped.'
-  }
-  if(Get-PreviewProcess){
-    Write-Host "LAN preview is running on port $atlasPreviewPort."
-    Show-PreviewAddresses
-  }elseif(Get-PreviewListener){
-    Write-Host "Port $atlasPreviewPort is occupied by another process."
-  }else{
-    Write-Host 'LAN preview is stopped.'
-  }
+function Invoke-Restart {
+  Invoke-Stop
+  Invoke-Start
 }
 
 function Invoke-AtlasAction([string]$action) {
   switch($action){
     'Start' {Invoke-Start}
     'Stop' {Invoke-Stop}
-    'Status' {Invoke-Status}
+    'Restart' {Invoke-Restart}
     default {throw "Unknown action: $action"}
   }
 }
@@ -186,7 +184,7 @@ if($Action -eq 'Menu'){
   while($true){
     Write-Host ''
     Write-Host 'Calendar Atlas'
-    Write-Host '[1] Open or start (desktop + LAN preview)   [2] Stop both   [3] Status   [0] Exit'
+    Write-Host '[1] Start both (desktop + LAN preview)   [2] Stop both   [3] Restart both   [0] Exit'
     $choice=Read-Host 'Choose an action'
     switch($choice){
       '1' {
@@ -198,7 +196,7 @@ if($Action -eq 'Menu'){
         catch{Write-Host $_.Exception.Message -ForegroundColor Red}
       }
       '3' {
-        try{Invoke-AtlasAction 'Status'}
+        try{Invoke-AtlasAction 'Restart'}
         catch{Write-Host $_.Exception.Message -ForegroundColor Red}
       }
       '0' {return}

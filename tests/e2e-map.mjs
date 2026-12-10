@@ -26,9 +26,9 @@ const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-e2e-'));
 await fs.copyFile(fileURLToPath(new URL('./fixtures/config.json',import.meta.url)),path.join(tmp,'config.json'));
 const places=path.join(tmp,'place.csv');
 await fs.writeFile(places,[
- 'location,adcode,lat,lon,datum,type,valid,aliases',
+ 'location,adcode,lat,lon,datum,type,valid,aliases,business_area',
  'Museum,320508,31.3,120.6,wgs84,art,no',
- 'Park,330402,30.75,120.75,wgs84,food,,Synthetic alias',
+ 'Park,330402,30.75,120.75,wgs84,food,,Synthetic alias,测试商圈',
  'Test city,,35.68,139.69,wgs84,other,',
  'District stop,310115,31.22,121.54,wgs84,other,',
 ].join('\n'));
@@ -60,14 +60,23 @@ try{
  const errors=[];
  page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
  page.on('pageerror',e=>errors.push(String(e)));
+ let releasePlaces;
+ const placesGate=new Promise(resolve=>{releasePlaces=resolve;});
+ await page.route('**/api/places',async route=>{
+  await placesGate;
+  await route.continue();
+ });
  await page.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
  await page.waitForSelector('#eventtitle',{timeout:15000});
- await page.waitForFunction(()=>/事件\s*·\s*\d+/.test(document.querySelector('#eventtitle')?.textContent||''),null,{timeout:15000});
+ await page.waitForFunction(()=>/^\d+ 件$/.test(document.querySelector('#event-count')?.textContent||''),null,{timeout:15000});
  await page.waitForFunction(()=>{
   const live=document.querySelector('#filter-status')?.textContent;
-  const count=document.querySelector('#eventtitle')?.textContent.match(/\d+$/)?.[0];
+  const count=document.querySelector('#event-count')?.textContent.match(/^\d+/)?.[0];
   return live==='共 '+count+' 条事件';
  });
+ const placesLoaded=page.waitForResponse('**/api/places');
+ releasePlaces();
+ await placesLoaded;
 
  // --- Accessibility scan on the initial screen ---
  const axeResult=await page.evaluate(async()=>await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa']}}));
@@ -77,17 +86,20 @@ try{
 
  // --- Titles use the same totals and hits as the timeline cards ---
  const readEventCount=async()=>{
-  const text=await page.textContent('#eventtitle');
-  const match=/事件\s*·\s*(\d+)/.exec(text||'');
+  const text=await page.textContent('#event-count');
+  const match=/^(\d+)/.exec(text||'');
   return match?Number(match[1]):NaN;
  };
  const initialEvents=await readEventCount();
- assert.equal(await page.locator('#eventtitle').textContent(),'事件 · '+initialEvents);
+ assert.equal(await page.locator('#event-count').textContent(),initialEvents+' 件');
  assert.equal(await page.locator('#timeline-stats').count(),0);
  if(await page.locator('#timeline-body').isHidden())await page.click('#collapse-timeline');
  const mode=page.locator('#timeline-mode-toggle');
- assert.equal(await page.locator('#collapse-timeline').evaluate(el=>el.getBoundingClientRect().top < document.querySelector('#overview-tools').getBoundingClientRect().top),true);
- assert.equal(await mode.evaluate(el=>el.getBoundingClientRect().top < document.querySelector('#overview-tools').getBoundingClientRect().top),true);
+ assert.equal(await mode.evaluate(el=>{
+  const units=document.querySelector('#overview-tools').getBoundingClientRect();
+  const action=el.getBoundingClientRect();
+  return Math.abs(units.y-action.y)<8 && units.right<=action.left;
+ }),true);
  await page.click('#collapse-timeline');
  assert.ok(await mode.isHidden());
  await page.click('#collapse-timeline');
@@ -98,13 +110,13 @@ try{
  await page.click('#timeline-range');
  await page.click('#timeline-all');
  await page.locator('#timeline-range-form button[type="submit"]').click();
- assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'· 2 天');
+ assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'2 天');
  const personFilter=page.locator('#events [data-filter-person]').first();
  assert.ok(await personFilter.count(),'fixture must contain a visible person filter');
  {
   await personFilter.click();
   await page.waitForFunction(()=>{
-   const count=document.querySelector('#eventtitle .count-hit')?.textContent;
+   const count=document.querySelector('#event-count .count-hit')?.textContent;
    return Number(count)===document.querySelectorAll('#events .event').length;
   });
   const filteredEvents=await readEventCount();
@@ -113,8 +125,8 @@ try{
   assert.equal(filteredEvents,renderedRows,'numeric counter must settle to the filtered row count');
   const live=await page.textContent('#filter-status');
   assert.equal(live,'共 '+filteredEvents+' 条事件','live region should announce result count');
-  assert.equal(await page.locator('#eventtitle').textContent(),'事件 · 1 / 2');
-  assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'· 1 / 2 天');
+  assert.equal(await page.locator('#event-count').textContent(),'1 / 2 件');
+  assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'1 / 2 天');
  }
 
  await page.evaluate(()=>document.querySelector('#unselect').click());
@@ -161,11 +173,23 @@ try{
  assert.equal(await page.evaluate(()=>window.placeScroller===document.querySelector('#places-body .places-scroll')),true);
  await page.evaluate(()=>{document.querySelector('#places-body').style.minHeight='';});
  releaseBoundaries();
- assert.ok(await cityRequest,'background boundary response');
- await page.click('[data-insight-level="region"]');
- assert.equal(await page.locator('[data-region-crumb="-1"]').textContent(),'国家');
- await page.click('[data-region-crumb="-1"]');
- assert.equal(await page.locator('[data-region-crumb="-1"]').textContent(),'所有城市');
+ const category = page.locator('[data-insight-level="category"]');
+ const categoryRoot = page.getByRole('combobox',{name:'分类方式'});
+ const chooseCategory = async key => {
+  if (await category.getAttribute('aria-pressed') !== 'true') await category.click();
+  if (await categoryRoot.inputValue() === key) {
+   await page.locator('.places-category-root').click();
+   return;
+  }
+  await categoryRoot.focus();
+  await categoryRoot.selectOption(key);
+  assert.equal(await categoryRoot.evaluate(select=>select===document.activeElement),false);
+ };
+ await category.click();
+ assert.equal(await categoryRoot.inputValue(),'country');
+ assert.deepEqual(await categoryRoot.locator('option').allTextContents(),['国家','所有城市','地点类型','营业状态','商圈']);
+ await chooseCategory('city');
+ assert.equal(await categoryRoot.inputValue(),'city');
  const cityButton=code=>page.locator('[data-insight-region-drill="cn:'+code+'"]');
  await cityButton('320500').waitFor({timeout:10000});
  await cityButton('330400').waitFor({timeout:10000});
@@ -176,20 +200,22 @@ try{
  assert.equal(await page.locator('[data-insight-open="Park"]').count(),0);
  await page.locator('[data-region-crumb="0"]').click();
  assert.ok(await page.locator('[data-insight-open="Museum"]').isVisible());
- await page.click('[data-region-crumb="-1"]');
- await page.click('[data-region-crumb="-1"]');
+ await page.locator('.places-category-root').click();
+ assert.equal(await categoryRoot.inputValue(),'city');
+ assert.ok(await cityButton('330400').isVisible());
  await page.click('[data-insight-region-locate="cn:330400"]');
+ assert.ok(await cityRequest,'city boundary response for map location');
  await page.locator('.region-highlight-label').filter({hasText:'测试同名市'}).waitFor();
  assert.equal(await page.locator('.region-highlight-label').count(),1,'one city boundary is highlighted');
- assert.equal(await page.locator('#map-title').textContent(),'地图');
+ assert.equal(await page.locator('#map-title').textContent(),'地图·全国');
  await page.click('[data-insight-region-filter="cn:330400"]');
  await page.waitForFunction(()=>document.querySelector('#filter-status')?.textContent==='共 1 条事件');
  assert.equal(await page.locator('#events [data-event-detail]').filter({hasText:'Changed'}).count(),0);
  await page.locator('#places-filter').tap();
- assert.match(await page.locator('#floating-hint').textContent(),/测试同名市（浙江省）/);
- assert.ok(await page.locator('#floating-hint').isVisible());
+ assert.match(await page.locator('#place-filter-chips').textContent(),/测试同名市（浙江省）/);
+ assert.ok(await page.locator('#filter-summary.is-expanded #place-filter-chips.filter-recent').isVisible());
  await page.locator('#places-filter').tap();
- assert.ok(await page.locator('#floating-hint').isHidden());
+ assert.equal(await page.locator('#filter-summary.is-expanded').count(),0);
  const dock=page.locator('#filter-summary');
  const expand=page.locator('#filter-dock-expand');
  await dock.evaluate(el=>{el.style.maxWidth='115px';});
@@ -207,37 +233,51 @@ try{
  await page.evaluate(()=>document.querySelector('#unselect').click());
  await page.waitForFunction(count=>document.querySelector('#filter-status')?.textContent==='共 '+count+' 条事件',initialEvents);
  await page.click('[data-insight-level="place"]');
- assert.deepEqual(await page.locator('.places-levels button').allTextContents(),['地点','地区','类型']);
- assert.equal(await page.locator('#insight-sort').evaluate(select=>{
-  const tab=select.previousElementSibling.getBoundingClientRect(), sort=select.getBoundingClientRect();
-  return sort.left>=tab.right && Math.abs(sort.top-tab.top)<8;
- }),true);
+ assert.deepEqual(await page.locator('.places-levels button').allTextContents(),['总览','聚焦','分类']);
+ assert.equal(await page.locator('.places-head .places-levels').count(),1);
+ assert.ok(await page.locator('.places-head .places-levels button .entity-icon').first().isVisible());
+ const readPlaceHeading = () => page.locator('.places-head').evaluate(header=>{
+  const title=header.querySelector('#collapse-places');
+  return {height:header.getBoundingClientRect().height,
+   inset:title.getBoundingClientRect().top-header.getBoundingClientRect().top};
+ });
+ const expandedHeading=await readPlaceHeading();
+ await page.locator('#collapse-places').click();
+ assert.ok(await page.locator('.places-levels').isHidden());
+ assert.deepEqual(await readPlaceHeading(),expandedHeading);
+ await page.locator('#collapse-places').click();
+ assert.ok(await page.locator('.places-levels').isVisible());
  await page.selectOption('#insight-sort','count-asc');
  assert.notEqual(await page.locator('[data-insight-open]').first().getAttribute('data-insight-open'),'Museum');
  await page.selectOption('#insight-sort','count-desc');
  assert.equal(await page.locator('[data-insight-open]').first().getAttribute('data-insight-open'),'Museum');
  await page.selectOption('#insight-sort','last-desc');
  const eventCountBeforePlaceStatus=await readEventCount();
- await page.click('[data-insight-level="type"]');
- assert.ok(await page.locator('.places-type-divider').isVisible());
+ await chooseCategory('businessArea');
+ await page.locator('[data-insight-region-level="businessArea"][data-insight-region-drill="测试商圈"]').click();
+ assert.match(await page.locator('[aria-label="分类路径"]').textContent(),/商圈.*测试商圈/);
+ assert.ok(await page.locator('[data-insight-open="Park"]').isVisible());
+ assert.equal(await readEventCount(),eventCountBeforePlaceStatus);
+ await chooseCategory('state');
+ assert.equal(await page.locator('[data-insight-region-level="type"]').count(),0);
  await page.click('[data-insight-region-level="state"][data-insight-region-drill="closed"]');
- assert.match(await page.locator('[aria-label="类型路径"]').textContent(),/全部.*已停业/);
+ assert.match(await page.locator('[aria-label="分类路径"]').textContent(),/营业状态.*已停业/);
  assert.ok(await page.locator('[data-insight-open="Museum"]').isVisible());
  assert.equal(await page.locator('[data-insight-open="Park"]').count(),0);
  assert.equal(await readEventCount(),eventCountBeforePlaceStatus,'place status only filters the place list');
- await page.click('[data-type-crumb="-1"]');
+ await chooseCategory('type');
  await page.click('[data-insight-region-level="type"][data-insight-region-drill="food"]');
- assert.equal(await page.locator('[data-insight-level="type"]').getAttribute('aria-pressed'),'true');
- assert.match(await page.locator('[aria-label="类型路径"]').textContent(),/全部.*餐饮/);
+ assert.equal(await category.getAttribute('aria-pressed'),'true');
+ assert.match(await page.locator('[aria-label="分类路径"]').textContent(),/地点类型.*餐饮/);
  assert.ok(await page.locator('[data-insight-open="Park"]').isVisible());
  assert.ok(await page.locator('#places-filter').isHidden());
- await page.click('[data-insight-level="region"]');
+ await chooseCategory('country');
  await page.locator('[data-insight-region-level="country"][data-insight-region-drill]').filter({hasText:'日本'}).click();
  assert.ok(await page.locator('[data-insight-open="Test city"]').isVisible());
  await page.locator('[data-region-crumb="0"]').click();
  assert.ok(await page.locator('[data-insight-open="Test city"]').isVisible());
  await page.click('[data-insight-level="place"]');
- await page.click('[data-insight-level="region"]');
+ await chooseCategory('country');
  await page.locator('[data-insight-region-level="country"][data-insight-region-drill]').filter({hasText:'中国'}).click();
  await page.click('[data-insight-region-drill="cn:320000"]');
  assert.equal(await page.locator('[data-region-crumb="1"]').textContent(),'江苏省');
@@ -247,15 +287,36 @@ try{
  await page.click('[data-insight-region-level="district"][data-insight-region-drill="cn:310115"]');
  assert.ok(await page.locator('[data-insight-open="District stop"]').isVisible());
  assert.ok(await page.locator('#places-filter').isHidden());
- await page.click('[data-insight-level="type"]');
- assert.equal((await page.locator('[aria-label="类型路径"]').textContent()).replace(/\s+/g,' ').trim(),'全部');
+ await chooseCategory('type');
+ assert.equal(await categoryRoot.inputValue(),'type');
+ assert.equal(await page.locator('.places-crumb-current').count(),0);
  await page.click('[data-insight-level="place"]');
  assert.equal(await page.locator('#insight-state').count(),0);
- assert.match(await page.locator('#places-title').textContent(),/^地点 · \d+$/);
- await page.click('#places-search');
+ assert.match(await page.locator('#places-count').textContent(),/^\d+ 个$/);
+ const positionBeforeFocus = await page.locator('#collapse-places').boundingBox();
+ const controlsBeforeFocus = await page.locator('#places-levels').boundingBox();
+ await page.locator('[data-insight-level="focus"]').click();
+ const positionAfterFocus = await page.locator('#collapse-places').boundingBox();
+ const controlsAfterFocus = await page.locator('#places-levels').boundingBox();
+ for (const axis of ['x','y']) {
+  assert.ok(Math.abs(positionBeforeFocus[axis]-positionAfterFocus[axis])<1);
+  assert.ok(Math.abs(controlsBeforeFocus[axis]-controlsAfterFocus[axis])<1);
+ }
+ assert.equal(await page.locator('[data-insight-open]').count(),0);
+ const eventsBeforeSearch=await readEventCount();
+ await page.locator('#insight-search').evaluate(input=>{
+  if (parseFloat(getComputedStyle(input).fontSize)<16) throw Error('Mobile search font is below 16px');
+  input.value='测试商圈';
+  input.dispatchEvent(new InputEvent('input',{isComposing:true}));
+  input.dispatchEvent(new CompositionEvent('compositionend',{data:'测试商圈'}));
+ });
+ assert.ok(await page.locator('[data-insight-open="Park"]').isVisible());
  await page.locator('#insight-search').fill('synthetic alias');
  assert.ok(await page.locator('[data-insight-open="Park"]').isVisible());
  assert.equal(await page.locator('[data-insight-open="Museum"]').count(),0);
+ assert.ok(await page.locator('[data-insight-open="Park"] .place-search-hit').isVisible());
+ assert.ok(await page.locator('[data-insight-filter="Park"]').isVisible());
+ assert.equal(await readEventCount(),eventsBeforeSearch);
  assert.ok(await page.locator('#places-filter').isHidden());
  await page.evaluate(()=>{
   const input=document.querySelector('#insight-search');
@@ -265,15 +326,24 @@ try{
   input.dispatchEvent(new Event('input'));
  });
  assert.equal(await page.evaluate(()=>document.activeElement===window.insightInput&&window.insightInput.selectionStart===2),true);
- await page.click('#places-search');
+ await page.locator('[data-insight-level="place"]').click();
  await page.locator('button[data-insight-open]').first().press('Enter');
  await page.waitForSelector('#place-detail-dialog[open]',{timeout:5000});
  assert.ok((await page.locator('#place-detail-title').textContent()).trim().length>0,'place detail should show title');
+ const buttonSizes = (dialog) => page.locator(dialog+' .detail-dialog-actions button:visible').evaluateAll(
+  buttons=>buttons.map(button=>[button.offsetWidth,button.offsetHeight]));
+ const placeButtonSizes=await buttonSizes('#place-detail-dialog');
  const record=page.locator('#place-detail-dialog [data-insight-event]').first();
- const recordTitle=await record.locator('span').textContent();
+ const recordTitle=await record.textContent();
+ await page.locator('#place-detail-dialog .places-event time').first().click();
+ assert.ok(await page.locator('#event-detail-dialog').isHidden());
  const originalRange=await page.locator('#timeline-range-label').textContent();
  await record.click();
  assert.equal(await page.locator('#event-detail-title').textContent(),recordTitle);
+ for (const size of [...placeButtonSizes,...await buttonSizes('#event-detail-dialog')]) {
+  assert.deepEqual(size,[44,44]);
+ }
+ assert.equal(await page.locator('#event-detail-dialog .detail-dialog-actions > button').first().getAttribute('id'),'event-detail-view-day');
  assert.equal(await page.locator('#timeline-range-label').textContent(),originalRange);
  assert.equal(await page.locator('#place-detail-dialog').evaluate(dialog=>dialog.open),true);
  await page.click('#event-detail-close');
@@ -313,7 +383,27 @@ try{
  await page.waitForFunction(()=>{const el=document.querySelector('.command-palette');return !el||el.hidden;},null,{timeout:5000});
 
  // --- Annual export image ---
+ let releaseLandmarks;
+ const landmarksGate=new Promise(resolve=>{releaseLandmarks=resolve;});
+ await page.route('**/data/shanghai-landmarks.json',async route=>{
+  await landmarksGate;
+  await route.fulfill({contentType:'application/json',body:'invalid JSON'});
+ });
  await page.evaluate(()=>document.getElementById('annual').click());
+ await page.locator('#annual-body .annual-stats').waitFor();
+ await page.locator('#annual-months button').first().waitFor();
+ await page.locator('#annual-months button').first().click();
+ assert.deepEqual(await page.locator('#annual-month-stats use').evaluateAll(icons=>icons.map(icon=>icon.getAttribute('href'))),
+  ['#icon-calendar-day','#icon-event','#icon-place']);
+ assert.equal(await page.locator('#annual-month-title').evaluate(title=>title.parentElement.contains(document.querySelector('#annual-month-stats'))),true);
+ assert.equal(await page.locator('#annual-review').evaluate(dialog=>getComputedStyle(dialog).touchAction),'pan-y');
+ assert.equal(await page.locator('#annual-body canvas').count(),0);
+ releaseLandmarks();
+ await page.locator('#annual-map-retry').waitFor();
+ const selectedYear = await page.locator('#annual-year-select').inputValue();
+ await page.unroute('**/data/shanghai-landmarks.json');
+ await page.locator('#annual-map-retry').click();
+ assert.equal(await page.locator('#annual-year-select').inputValue(),selectedYear);
  await page.waitForSelector('#annual-body canvas',{timeout:20000});
  await page.waitForFunction(()=>{const button=document.querySelector('#annual-export');return button&&!button.disabled;},null,{timeout:20000});
  await page.click('#annual-export');
@@ -344,11 +434,13 @@ try{
  if(await page.locator('#map-body').isHidden())await page.click('#collapse-map');
  await page.waitForFunction(()=>document.querySelector('#map-body')&&!document.querySelector('#map-body').hidden);
  await page.selectOption('#level','shanghai');
+ assert.equal(await page.locator('#map-title').textContent(),'地图·上海');
  await page.waitForFunction(()=>document.querySelectorAll('.region-label,.shanghai-feature-label').length>0);
  const shLabels=await page.$$eval('.region-label,.shanghai-feature-label',els=>els.map(el=>el.textContent.trim()));
  console.log('shanghai labels: '+shLabels.length+' -> '+shLabels.slice(0,12).join(' | '));
 
  await page.selectOption('#level','country');
+ assert.equal(await page.locator('#map-title').textContent(),'地图·国家 / 地区');
  await page.waitForFunction((previous)=>{
   const labels=[...document.querySelectorAll('.region-label')].map(el=>el.textContent.trim());
   return labels.includes('中国')&&!labels.some(label=>previous.includes(label));
@@ -436,6 +528,112 @@ try{
  assert.equal(await reportTab('home','home').getAttribute('aria-current'),'page');
  await reports.close();
 
+ // Keep the same server and fixture across a fresh navigation and reload.
+ const timing = await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+ const origin = 'http://127.0.0.1:' + port + '/';
+ for (const phase of ['cold', 'warm']) {
+  const started = performance.now();
+  const record = {};
+  if (phase === 'cold') await timing.goto(origin,{waitUntil:'commit'});
+  else await timing.reload({waitUntil:'commit'});
+  await timing.locator('#events [data-event-detail]').first().waitFor();
+  record.events = Math.round(performance.now()-started);
+  const placeStart = performance.now();
+  await timing.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
+  await timing.locator('#places [data-insight-open]').first().waitFor();
+  record.places = Math.round(performance.now()-placeStart);
+  const annualStart = performance.now();
+  await timing.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="annual"]').click();
+  await timing.locator('#annual-body .annual-stats').waitFor();
+  record.summary = Math.round(performance.now()-annualStart);
+  await timing.locator('#annual-body canvas').first().waitFor();
+  record.maps = Math.round(performance.now()-annualStart);
+  console.log('atlas timing '+phase+' (ms): '+JSON.stringify(record));
+  const place = timing.locator('[data-annual-place]').first();
+  await place.click();
+  await timing.locator('#place-detail-dialog [data-insight-event]').first().waitFor();
+  await timing.locator('#place-detail-close').click();
+  assert.equal(await place.evaluate(button=>document.activeElement===button),true);
+ }
+ await timing.locator('#annual-close').click();
+ await timing.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]').click();
+ const eventButton = timing.locator('#events [data-event-detail]').first();
+ await eventButton.click();
+ assert.ok(await timing.locator('#event-detail-view-day').isVisible());
+ const eventPlace = timing.locator('#event-detail-data [data-event-place]').first();
+ const eventPlaceName = await eventPlace.textContent();
+ await eventPlace.click();
+ assert.equal(await timing.locator('#place-detail-title').textContent(), eventPlaceName);
+ await timing.locator('#place-detail-close').click();
+ assert.equal(await eventPlace.evaluate(button=>document.activeElement===button),true);
+ await timing.locator('#event-detail-close').click();
+ const socialEvent = timing.locator('#events [data-event-detail]').filter({hasText:/^Test$/});
+ await socialEvent.click();
+ const partner = timing.locator('#event-detail-data a[title^="筛选同伴"]').first();
+ const partnerName = await partner.textContent();
+ await partner.press('Enter');
+ assert.ok(await timing.locator('#event-detail-dialog').isHidden());
+ assert.match(await timing.locator('#activefilters').textContent(),new RegExp(partnerName));
+ await socialEvent.click();
+ await timing.locator('#event-detail-data a[title^="筛选商圈"]').click();
+ assert.match(await timing.locator('#place-filter-chips').textContent(),/测试商圈/);
+ await timing.close();
+
+ // Verify which elements move when each pane is scrolled on mobile and in split view.
+ for (const viewport of [{width:390,height:844},{width:1500,height:950}]) {
+  const layout = await browser.newPage({viewport});
+  await layout.goto(origin);
+  await layout.locator('#events [data-event-detail]').first().waitFor();
+  const split = viewport.width > 1000;
+  const verifyScroll = (pane, sectionBody, toggle, scroller, heading) =>
+   layout.evaluate(({pane,sectionBody,toggle,scroller,heading,split}) => {
+    const root = document.querySelector(pane);
+    const section = document.querySelector(sectionBody);
+    if (!section.hidden) document.querySelector(toggle).click();
+    const list = document.querySelector(scroller);
+    const header = document.querySelector(heading);
+    const spacer = document.createElement('div');
+    spacer.style.height = '1200px';
+    list.append(spacer);
+    if (split) root.scrollTop = 300;
+    else window.scrollTo(0,300);
+    const sticky = getComputedStyle(header).position==='sticky' &&
+     Math.abs(header.getBoundingClientRect().top -
+      (split ? root.getBoundingClientRect().top + parseFloat(getComputedStyle(root).paddingTop) : parseFloat(getComputedStyle(header).top))) < 2;
+    if (!sticky) throw Error(JSON.stringify({pane,split,position:getComputedStyle(header).position,
+     stickyTop:getComputedStyle(header).top,top:header.getBoundingClientRect().top,
+     rootTop:root.getBoundingClientRect().top,rootScroll:root.scrollTop,windowScroll:window.scrollY,
+     rootOverflow:getComputedStyle(root).overflowY,width:document.querySelector('main').clientWidth}));
+    if (split) root.scrollTop = 0;
+    else window.scrollTo(0,0);
+    document.querySelector(toggle).click();
+    const fixedHeader = section.previousElementSibling;
+    const before = fixedHeader.getBoundingClientRect().top;
+    list.scrollTop = 220;
+    const independent = list.scrollTop > 0 && Math.abs(fixedHeader.getBoundingClientRect().top-before)<2;
+    spacer.remove();
+    list.scrollTop = 0;
+    return {sticky,independent};
+   },{pane,sectionBody,toggle,scroller,heading,split});
+  assert.deepEqual(await verifyScroll('.home-overview','#timeline-body','#collapse-timeline','#eventlist-body','#event-sticky'),
+   {sticky:true,independent:true});
+  if (!split) await layout.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
+  await layout.locator('#places [data-insight-open]').first().waitFor();
+  assert.deepEqual(await verifyScroll('.places-pane','#map-body','#collapse-map','.places-scroll','.places-head'),
+   {sticky:true,independent:true});
+  const gaps = await layout.evaluate(split=>{
+   const gap = (upper, lower) => {
+    const first = document.querySelector(upper).getBoundingClientRect();
+    const second = document.querySelector(lower).getBoundingClientRect();
+    return second.top-first.bottom;
+   };
+   return {places:gap('.places-pane > .map-card','#places'),
+    events:split ? gap('.timeline-main','.home-overview > .events') : null};
+  },split);
+  assert.ok(gaps.places > 0);
+  if (split) assert.ok(Math.abs(gaps.places-gaps.events)<1,JSON.stringify(gaps));
+  await layout.close();
+ }
  console.log('e2e map ok; country labels='+countryLabels.slice(0,8).join(','));
 }finally{
  await browser?.close();

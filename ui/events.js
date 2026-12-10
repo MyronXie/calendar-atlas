@@ -27,6 +27,7 @@ export function createEventsView(deps) {
   filterHighlights,
   updateFilterHint,
   criterionDisplay,
+  criterionGroup,
   scheduleEventLayout,
   scheduleEventJump,
   applyCriterion,
@@ -208,9 +209,6 @@ export function createEventsView(deps) {
   container
    .querySelectorAll('[data-event-day]')
    .forEach((button) => (button.onclick = () => toggleDay(button.dataset.eventDay)));
-  container
-   .querySelectorAll('[data-clear-event-day]')
-   .forEach((button) => (button.onclick = () => toggleDay(button.dataset.clearEventDay)));
   for (const [kind, field] of [
    ['place', 'places'],
    ['person', 'partners'],
@@ -226,9 +224,13 @@ export function createEventsView(deps) {
         : () => setEntityFilter(field, el.dataset[key])),
     );
   }
-  container
-   .querySelectorAll('[data-event-detail]')
-   .forEach((el) => (el.onclick = () => showEventDetails(rows[+el.dataset.eventDetail].event, el)));
+  container.querySelectorAll('[data-event-detail]').forEach(
+   (el) =>
+    (el.onclick = () => {
+     const { event, day } = rows[Number(el.dataset.eventDetail)];
+     showEventDetails(event, el, { day });
+    }),
+  );
   container.querySelectorAll('[data-filter-activity]').forEach(
    (button) =>
     (button.onclick = () => {
@@ -254,11 +256,8 @@ export function createEventsView(deps) {
   const container = $('activefilters');
   const activeCriteria = getActiveCriteria(),
    draftCriterion = getDraftCriterion();
-  const PLACE_FILTER_KINDS = ['place', 'placeGroup', 'placeType', 'businessArea'];
-  const showsChip = (c) => c.kind !== 'time' && c.kind !== 'eventDay' && !PLACE_FILTER_KINDS.includes(c.kind);
-  const eventCriteria = getAppliedCriteria().filter(
-   (c) => c.kind !== 'time' && !PLACE_FILTER_KINDS.includes(c.kind),
-  );
+  const showsChip = (c) => criterionGroup(c.kind) === 'event';
+  const eventCriteria = getAppliedCriteria().filter(showsChip);
   updateFilterHint(
    'event-filter-indicator',
    eventCriteria.map((c) => criterionDisplay(c).value),
@@ -275,18 +274,16 @@ export function createEventsView(deps) {
     ? chip(draftCriterion, 'data-remove-draft')
     : '');
   const added = [];
-  for (const button of container.querySelectorAll('[data-remove-filter]')) {
+  const buttons = [...container.querySelectorAll('[data-remove-filter]')];
+  for (const [position, button] of buttons.entries()) {
    const index = +button.dataset.removeFilter;
    if (addedIds.has(activeCriteria[index].id)) added.push(button);
    button.onclick = () => {
     activeCriteria.splice(index, 1);
     refresh();
     fitPoints();
-    (
-     container.querySelector('[data-remove-filter="' + index + '"]') ||
-     container.querySelector('button') ||
-     $('unselect')
-    ).focus?.({ preventScroll: true });
+    const remaining = container.querySelectorAll('[data-remove-filter]');
+    (remaining[position] || remaining[position - 1] || $('showsearch')).focus?.({ preventScroll: true });
    };
   }
   container.querySelector('[data-remove-draft]')?.addEventListener('click', () => {

@@ -36,12 +36,15 @@ try{
  }
  execFileSync(process.execPath,[path.join(fixtureRoot,'tools/build-mobile.mjs'),'--data-less'],{cwd:fixtureRoot,stdio:'inherit'});
  browser=await chromium.launch({channel:'msedge',headless:true});
- const context=await browser.newContext({viewport:{width:390,height:844}});
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3});
  const page=await context.newPage();
  const errors=[];
  page.on('pageerror',error=>errors.push(String(error)));
  await page.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
  await page.waitForSelector('#events',{timeout:15000});
+ const readScale=()=>page.evaluate(()=>({scale:window.visualViewport.scale,width:window.visualViewport.width}));
+ assert.deepEqual(await readScale(),{scale:1,width:390});
+ assert.match(await page.locator('meta[name="viewport"]').getAttribute('content'),/initial-scale=1,minimum-scale=1,maximum-scale=1/);
  await page.evaluate(()=>navigator.serviceWorker.ready);
  await page.reload({waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),null,{timeout:15000});
@@ -57,6 +60,7 @@ try{
  await page.waitForSelector('#events',{timeout:15000});
  assert.equal(await page.evaluate(async()=>(await fetch('data/city-index.json')).ok),true);
  assert.match(await page.title(),/日历足迹/,'offline shell title');
+ assert.deepEqual(await readScale(),{scale:1,width:390});
  await page.waitForSelector('#events [data-event-detail]',{timeout:15000});
  await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
  await page.locator('#places [data-insight-open]').first().click();
@@ -64,9 +68,15 @@ try{
  const records=page.locator('#place-detail-dialog details');
  if(await records.count() && !await records.evaluate(el=>el.open))await records.locator('summary').click();
  const record=page.locator('#place-detail-dialog [data-insight-event]').first();
- const title=await record.locator('span').last().textContent();
+ const title=await record.textContent();
+ const visitDay=(await record.locator('xpath=preceding-sibling::time').textContent()).replaceAll('/','-');
  await record.click();
  assert.equal(await page.locator('#event-detail-title').textContent(),title);
+ const locateDay=page.locator('#event-detail-view-day');
+ assert.equal(await locateDay.locator('use').getAttribute('href'),'#icon-target');
+ await locateDay.press('Enter');
+ await page.locator('[data-event-day="'+visitDay+'"][aria-pressed="true"]').waitFor();
+ assert.ok(await page.locator('#place-detail-dialog').isHidden());
  assert.equal(errors.length,0,'no page errors offline: '+errors.join(' | '));
  console.log('pwa offline ok');
 }finally{

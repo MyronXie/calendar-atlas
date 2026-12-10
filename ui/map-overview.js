@@ -115,20 +115,15 @@ export function createMapOverview(deps) {
      weight: 1,
     });
    if (!layer) continue;
-   bindMapVisit(
-    layer,
-    shortRegionName(p.name) + ' · ' + p.count + ' 次',
-    () => {
-     setMapFilter(p);
-     const bounds = layer.getBounds?.();
-     if (bounds?.isValid())
-      map.fitBounds(bounds, {
-       padding: [45, 45],
-       maxZoom: level === 'city' ? 10 : level === 'province' ? 7 : 5,
-      });
-    },
-    () => p,
-   );
+   bindMapVisit(layer, shortRegionName(p.name) + ' · ' + p.count + ' 次', () => {
+    setMapFilter(p);
+    const bounds = layer.getBounds?.();
+    if (bounds?.isValid())
+     map.fitBounds(bounds, {
+      padding: [45, 45],
+      maxZoom: level === 'city' ? 10 : level === 'province' ? 7 : 5,
+     });
+   });
    layer.addTo(map);
    overviewLayers.push(layer);
    used.push(layer);

@@ -61,6 +61,8 @@ if (MINIFY) {
 
 // index.html: manifest + (data-less) data-provider + read-only shim
 let html = await stampAppVersion(await rd('index.html'), root);
+html = html.replace(/<meta name="viewport" content="[^"]*">/,
+  '<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no">');
 const defaultCanvas=palettes.green.canvas;
 html = html.replace('</title>', '</title><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="'+defaultCanvas+'">');
 html = html.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-mobile-source="'+(DATA_LESS?'import':'files')+'">');

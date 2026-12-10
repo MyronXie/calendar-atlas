@@ -117,7 +117,6 @@ export function createEventRows({
  function eventDayHeading(day, selected) {
   const date = new Date(day + 'T00:00:00');
   const [year, month, number] = day.split('-');
-  const label = date.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
   const time =
    dateField(date, 'year', year) +
    '/' +
@@ -127,15 +126,6 @@ export function createEventRows({
    '（' +
    dateField(date, 'weekday', '日一二三四五六'[date.getDay()]) +
    '）';
-  const clear = selected
-   ? '<button type="button" class="event-day-clear" data-clear-event-day="' +
-     day +
-     '" aria-label="清除' +
-     label +
-     '筛选">' +
-     entityIcon('dialog-close') +
-     '</button>'
-   : '';
   return (
    '<h2 class="event-day' +
    (selected ? ' is-filtered' : '') +
@@ -143,17 +133,12 @@ export function createEventRows({
    day +
    '" aria-pressed="' +
    selected +
-   '" aria-label="' +
-   time +
-   '筛选">' +
-   (selected ? entityIcon('filter') : '') +
+   '">' +
    '<time datetime="' +
    day +
    '">' +
    time +
-   '</time></button>' +
-   clear +
-   '</h2>'
+   '</time></button></h2>'
   );
  }
  return { eventTitleText, filterChip, highlightNote, eventEntities, dateField, eventDayHeading };

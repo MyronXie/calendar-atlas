@@ -17,6 +17,7 @@ import {
  searchableEventNote,
  searchCriterion,
  criterionDisplay,
+ criterionGroup,
  eventParts,
  eventCriteria,
  rankSections,
@@ -94,11 +95,6 @@ import { createSections } from './ui/sections.js';
 import { runtime } from './ui/runtime.js';
 const sourceTimeIds = { calendar: 'cal-version', places: 'place-version', blacklist: 'blacklist-version' };
 const mobileSource = document.documentElement?.dataset?.mobileSource;
-if (globalThis.matchMedia?.('(pointer: coarse)').matches || globalThis.navigator?.maxTouchPoints > 0) {
- document
-  .querySelector('meta[name="viewport"]')
-  ?.setAttribute('content', 'width=device-width,initial-scale=1');
-}
 const mobileImport = mobileSource === 'import';
 if (/iPhone|iPod/.test(globalThis.navigator?.userAgent || ''))
  document.documentElement?.classList.add('iphone-system-font');
@@ -369,6 +365,7 @@ function rangeEvents(from, to) {
    rules,
    errors: result.errors,
    capped: result.capped,
+   unfilteredEvents: result.events,
    events: applyRules(result.events, rules, exclude).events,
   };
  }
@@ -459,8 +456,8 @@ function refresh({ timeline = true, deferPanels = false } = {}) {
  const newEventChips = renderFilterChips(addedIds);
  revealFilterChips([...newDateChips, ...newEventChips]);
  const { totals, matches: hitStats } = rangeStatSummaries();
- setTitleCount('eventtitle', '事件 · ', hitStats?.[0][1], totals[0][1]);
- setTitleCount('timeline-day-count', ' · ', hitStats?.[1][1], totals[1][1], ' 天');
+ setTitleCount('event-count', '', hitStats?.[0][1], totals[0][1], ' 件');
+ setTitleCount('timeline-day-count', '', hitStats?.[1][1], totals[1][1], ' 天');
  scheduleSectionTools();
  if ($('places')) {
   placeInsights.invalidate();
@@ -580,8 +577,8 @@ function renderDateConditions(criteria, addedIds) {
    fitPoints();
    (
     chips.querySelector('[data-remove-date="' + index + '"]') ||
-    chips.querySelector('[data-remove-date]') ||
-    $('unselect')
+    chips.querySelector('[data-remove-date="' + (index - 1) + '"]') ||
+    (!$('timeline-range-indicator').hidden ? $('timeline-range-indicator') : $('timeline-range'))
    ).focus?.({ preventScroll: true });
   };
  }
@@ -796,16 +793,18 @@ function scheduleEventJump() {
  eventJumpFrame = requestAnimationFrame(() => {
   eventJumpFrame = 0;
   const button = $('events-back-top');
-  if (button) button.hidden = window.scrollY < 160;
+  if (button) button.hidden = Math.max(window.scrollY, $('eventlist-body').scrollTop) < 160;
  });
 }
 globalThis.addEventListener?.('scroll', scheduleEventJump, { passive: true });
 globalThis.addEventListener?.('resize', scheduleEventJump);
+$('eventlist-body').addEventListener('scroll', scheduleEventJump, { passive: true });
 function scrollBehavior() {
  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
 }
 $('events-back-top').onclick = () => {
- window.scrollTo({ top: 0, behavior: scrollBehavior() });
+ if ($('eventlist-body').scrollTop) $('eventlist-body').scrollTo({ top: 0, behavior: scrollBehavior() });
+ else window.scrollTo({ top: 0, behavior: scrollBehavior() });
  scheduleEventJump();
 };
 function eventClock(date) {
@@ -838,6 +837,13 @@ const eventDetail = createEventDetail({
  refresh,
  fitPoints,
  rankValues,
+ onViewDay: viewInsightDay,
+ openPlace: (name, trigger) => placeInsights.showPlace(name, { trigger }),
+ filterValue: (field, name) => {
+  if ($('place-detail-dialog').open) leavePlaceDetailForFootprints();
+  setEntityFilter(field, name);
+  $('collapse-eventlist').focus({ preventScroll: true });
+ },
 });
 const showEventDetails = (event, trigger, options) => eventDetail.show(event, trigger, options);
 
@@ -869,6 +875,7 @@ const eventsView = createEventsView({
  filterHighlights,
  updateFilterHint,
  criterionDisplay,
+ criterionGroup,
  scheduleEventLayout,
  scheduleEventJump,
  applyCriterion,
@@ -915,15 +922,39 @@ const placeEditor = createPlaceEditor({
 });
 const fillAddressRegions = placeEditor.fillAddressRegions;
 const edit = (...args) => placeEditor.edit(...args);
+function leavePlaceDetailForFootprints() {
+ for (const id of ['place-detail-dialog', 'event-detail-dialog', 'annual-review']) {
+  const dialog = $(id);
+  if (dialog.open) dialog.close();
+ }
+ setMobilePane('home');
+ restoreFootprintPosition();
+}
+let placeSourcePending = true;
 const placeInsights = createPlaceInsights({
  $,
  E,
  entityIcon,
  emptyState,
- getPlaces: () => rangePlaceCounts(),
+ getPlaces: rangePlaceCounts,
+ getSearchPlaces: allPlaceHistory,
  getTotalPlaces: () => totalRangePlaceCount(),
  hasActiveFilters: () => Boolean(runtime.filteredView?.matched),
  getHistory: placeHistory,
+ isLoading: () => placeSourcePending,
+ hasExcludedMatch: (matches) => {
+  const names = new Set(rangeCache?.unfilteredEvents.flatMap(({ places }) => places));
+  for (const name of names) {
+   const raw = baseCoords.get(normalizePlace(name)) || {};
+   if (
+    [name, raw.address, raw.aliases, raw.labels].filter(Boolean).some(matches) &&
+    isPlaceExcluded({ ...raw, location: name }, rules)
+   )
+    return true;
+  }
+  return false;
+ },
+ animateResults: slideView,
  getBaseCoords: () => baseCoords,
  normalizePlace,
  pos,
@@ -937,17 +968,14 @@ const placeInsights = createPlaceInsights({
   ensureInsightFuzzy();
   return isReady() ? matchText(text, query) : String(text).toLowerCase().includes(query);
  },
- openEvent: ({ event, day }, trigger) =>
-  showEventDetails(event, trigger, { onViewDay: () => viewInsightDay(day) }),
+ openEvent: ({ event, day }, trigger) => showEventDetails(event, trigger, { day, fromPlace: true }),
  locatePlace: (name) => {
-  $('place-detail-dialog')?.close();
+  leavePlaceDetailForFootprints();
   locatePlace(name);
  },
  locateRegion: locateMapRegion,
  filterPlace: (name) => {
-  $('place-detail-dialog')?.close();
-  setMobilePane('home');
-  restoreFootprintPosition();
+  leavePlaceDetailForFootprints();
   setEntityFilter('places', name);
  },
  onFiltersChanged: () => updatePlaceFilterDock(),
@@ -956,7 +984,8 @@ const placeInsights = createPlaceInsights({
   edit(name);
  },
  filterRegion: filterPlaceRegion,
- filterType: (type) => filterPlaceType(type),
+ filterType: filterPlaceType,
+ filterBusinessArea: (name) => applyCriterion(criterion('businessArea', name)),
  canEdit: () => !mobileSource,
 });
 let placesInsightsOpened = false;
@@ -986,22 +1015,35 @@ function openPlacesInsights() {
  if (!$('places-body').hidden && placeInsights.needsRender()) placeInsights.render({ preserveScroll: true });
  if (mobileNavigation?.matches) window.scrollTo({ top: placePageScroll, behavior: 'instant' });
  if (placeBoundariesRequest || (runtime.china && runtime.cityBoundaries && runtime.world)) return;
- const loaders = [
-  !runtime.china && (() => loadChina()),
-  !cityIndex.length && loadCityIndex,
-  !runtime.cityBoundaries && (() => loadCityBoundaries(false)),
-  !runtime.world && (() => loadWorld(false)),
- ].filter(Boolean);
- placeBoundariesRequest = Promise.allSettled(
-  loaders.map(async (loadBoundaries) => {
-   await loadBoundaries();
-   placeInsights.invalidate();
-   if (mobileNavigation?.matches && document.body.dataset.mobilePane !== 'places') return;
-   if (!$('places-body').hidden) placeInsights.render({ resultsOnly: true, preserveScroll: true });
-  }),
- ).finally(() => {
-  placeBoundariesRequest = null;
- });
+ const updatePlaces = () => {
+  placeInsights.invalidate();
+  if (mobileNavigation?.matches && document.body.dataset.mobilePane !== 'places') return;
+  if (!$('places-body').hidden) placeInsights.render({ resultsOnly: true, preserveScroll: true });
+ };
+ placeBoundariesRequest = Promise.allSettled([loadChina(), loadCityIndex()])
+  .then(async () => {
+   updatePlaces();
+   const points = [...rangePlaceCounts().keys()].map(pos);
+   const citiesNeeded = points.some(
+    (point) =>
+     point?.province &&
+     (!point.city || (municipality(point.province) && !point.district && point.precision === 'exact')),
+   );
+   const worldNeeded = points.some((point) => !point || !point.country);
+   const loaders = [
+    !runtime.cityBoundaries && (citiesNeeded || !cityIndex.length) && (() => loadCityBoundaries(false)),
+    !runtime.world && worldNeeded && (() => loadWorld(false)),
+   ].filter(Boolean);
+   await Promise.allSettled(
+    loaders.map(async (load) => {
+     await load();
+     updatePlaces();
+    }),
+   );
+  })
+  .finally(() => {
+   placeBoundariesRequest = null;
+  });
 }
 function placeSummaries(rows, includeRecords = false) {
  const map = new Map();
@@ -1039,7 +1081,15 @@ function filterPlaceType(type) {
  applyCriterion(criterion('placeGroup', '类型：' + (placeTypes[type] || type), { values: names }));
 }
 let historyCache;
-function placeHistory(name) {
+function placeHistory(name, period) {
+ if (!period) return allPlaceHistory().get(name);
+ const { start, end } = period;
+ const split = $('split-trip-days').checked;
+ return placeSummaries([...occurrenceDays(reviewEvents(start, end, split), start, end, split)], true).get(
+  name,
+ );
+}
+function allPlaceHistory() {
  ensureTimeline();
  const split = $('split-trip-days').checked,
   merge = $('merge-same-day').checked;
@@ -1066,12 +1116,10 @@ function placeHistory(name) {
    ),
   };
  }
- return historyCache.places.get(name);
+ return historyCache.places;
 }
 function viewInsightDay(day) {
- $('place-detail-dialog').close();
- setMobilePane('home');
- restoreFootprintPosition();
+ leavePlaceDetailForFootprints();
  const utc = new Date(day);
  if (Number.isFinite(+utc)) {
   const value = utc.toISOString().slice(0, 10);
@@ -1083,6 +1131,8 @@ function viewInsightDay(day) {
  }
  setSectionCollapsed('eventlist', false);
  refresh();
+ $('eventlist-body').scrollTop = 0;
+ $('collapse-eventlist').focus?.({ preventScroll: true });
  setTimeout(() => $('events')?.scrollIntoView?.({ block: 'start', behavior: scrollBehavior() }), 80);
 }
 function countryFlag(name) {
@@ -1103,7 +1153,6 @@ async function loadWorld(showProgress = true) {
   });
  return worldRequest;
 }
-$('places-search').onclick = () => placeInsights.toggleSearch();
 $('place-detail-close').onclick = () => $('place-detail-dialog').close();
 $('place-detail-dialog').onclose = () => placeInsights.clearDetail();
 $('collapse-places').onclick = () => {
@@ -1113,8 +1162,8 @@ $('collapse-places').onclick = () => {
  const closed = !body.hidden;
  body.hidden = closed;
  card.classList.toggle('is-collapsed', closed);
+ $('places-header-controls').hidden = closed;
  button.setAttribute('aria-expanded', String(!closed));
- $('places-search').hidden = closed;
  if (!closed && placesInsightsOpened && placeInsights.needsRender())
   placeInsights.render({ preserveScroll: true });
 };
@@ -1438,7 +1487,7 @@ function bindMapVisit(layer, text, action, visit) {
    if (touchPreview?.layer !== layer && !held) {
     clearTouchPreview();
     touchPreview = { layer };
-    show(event, text + '\n再点查看地点');
+    show(event, text + (visit ? '\n再点查看详情' : '\n再点筛选此区域'));
     return;
    }
    if (visit) {
@@ -1691,9 +1740,10 @@ $('reset').onclick = () => {
  if (mapLevel() === 'shanghai') fitOverview();
  else renderMapResults(true);
 };
-$('level').onchange = () => {
+$('level').onchange = (event) => {
+ if (event) $('level').blur();
  if (pickMode) finishPlacePick();
- return loadMainMap();
+ return $('map-body').hidden ? setSectionCollapsed('map', false) : loadMainMap();
 };
 $('exclude').onchange = refresh;
 function previewSearch(event) {
@@ -1858,7 +1908,7 @@ function updatePlaceFilterDock() {
  if (!container) return;
  const labels = new Map();
  for (const c of runtime.activeCriteria) {
-  if (!['place', 'placeGroup', 'placeType', 'businessArea'].includes(c.kind)) continue;
+  if (criterionGroup(c.kind) !== 'place') continue;
   const label = criterionDisplay(c).value;
   if (!label) continue;
   if (!labels.has(label)) labels.set(label, {});
@@ -1881,10 +1931,18 @@ function updatePlaceFilterDock() {
  container.querySelectorAll('[data-place-filter-remove]').forEach((button) => {
   button.onclick = () => {
    const label = button.dataset.placeFilterRemove;
+   const index = [...labels.keys()].indexOf(label);
    const { criteria } = labels.get(label);
    if (criteria) runtime.activeCriteria = runtime.activeCriteria.filter((c) => !criteria.has(c.id));
    refresh();
    fitPoints();
+   const remaining = container.querySelectorAll('[data-place-filter-remove]');
+   (
+    remaining[index] ||
+    remaining[index - 1] ||
+    document.querySelector('[data-insight-level][aria-pressed=true]') ||
+    $('collapse-places')
+   ).focus({ preventScroll: true });
   };
  });
  const hasEvent = Boolean($('activefilters')?.innerHTML);
@@ -1903,8 +1961,10 @@ function updateFilterDockOverflow() {
   expand.hidden = summary.hidden || (!expanded && items.scrollWidth <= items.clientWidth + 2);
  });
 }
+let highlightedFilterGroup;
 function setFilterDockExpanded(expanded) {
  $('filter-summary').classList.toggle('is-expanded', expanded);
+ if (!expanded) highlightedFilterGroup = null;
  const button = $('filter-dock-expand');
  button.textContent = expanded ? '↓' : '↑';
  button.setAttribute('aria-expanded', String(expanded));
@@ -1923,7 +1983,6 @@ $('filter-dock-clear').onclick = () => {
  refresh();
  fitPoints();
 };
-
 function setupReference() {
  baseCoords = placeIndex(reference.places, normalizePlace);
  setPlaceResolver((name) => baseCoords.get(normalizePlace(name))?.location || name);
@@ -2069,7 +2128,7 @@ heightPreference('timeline-height', {
  fallback: () => 150,
  apply(value) {
   chartHeight = value;
-  document.body.style.setProperty('--timeline-chart-height', value + 'px');
+  document.body.style.setProperty('--preferred-timeline-chart-height', value + 'px');
  },
 });
 const chartHeightInput = $('timeline-height'),
@@ -2225,7 +2284,11 @@ function setTimeMode(mode) {
  $('focus-tools').hidden = !focus;
  toggleTimelineButton($('timeline-mode-toggle'), focus);
  $('timeline-mode-label').textContent = focus ? '筛选' : '总览';
- $('timeline-mode-short').textContent = focus ? '筛' : '总';
+ $('timeline-mode-icon').setAttribute('href', focus ? '#icon-filter' : '#icon-rank');
+ $('timeline-mode-toggle').setAttribute(
+  'aria-label',
+  focus ? '日期筛选，切换到总览' : '时间总览，切换到筛选',
+ );
  refresh();
  scheduleSectionTools();
 }
@@ -2395,10 +2458,13 @@ function updateFilterHint(id, values) {
  indicator.dataset.hint = description;
  indicator.hidden = !description;
 }
+const filterDockGroups = {
+ 'timeline-range-indicator': 'timeline-date-conditions',
+ 'event-filter-indicator': 'activefilters',
+ 'places-filter': 'place-filter-chips',
+};
 for (const indicator of [
- $('timeline-range-indicator'),
- $('event-filter-indicator'),
- $('places-filter'),
+ ...Object.keys(filterDockGroups).map($),
  ...document.querySelectorAll('[data-help-id]'),
 ]) {
  let touchGesture,
@@ -2451,6 +2517,19 @@ for (const indicator of [
  indicator.onclick = () => {
   if (longPressed) {
    longPressed = false;
+   return;
+  }
+  const group = filterDockGroups[indicator.id];
+  if (group && mobileNavigation?.matches && !$('filter-summary').hidden) {
+   hideFloatingHint();
+   const expanded =
+    !$('filter-summary').classList.contains('is-expanded') || highlightedFilterGroup !== group;
+   if (highlightedFilterGroup) $(highlightedFilterGroup).classList.remove('filter-recent');
+   setFilterDockExpanded(expanded);
+   if (expanded) {
+    highlightedFilterGroup = group;
+    flashFilterTarget($(group));
+   }
    return;
   }
   if (hintOwner === indicator && hintLocked) hideFloatingHint();
@@ -3604,6 +3683,8 @@ function loadChina() {
  return chinaRequest;
 }
 async function loadMainMap() {
+ const selection = $('level').selectedOptions?.[0]?.textContent;
+ if (selection) $('map-view-title').textContent = selection;
  if ($('map-body').hidden) return;
  const level = mapLevel(),
   chinaWasReady = Boolean(runtime.china);
@@ -3672,7 +3753,7 @@ const renderAnnualYearSelect = (year, custom) => annualData.renderAnnualYearSele
 const reviewEvents = (from, to, includeOverlapping) => annualData.reviewEvents(from, to, includeOverlapping);
 const reviewPeriod = (from, to, custom) => annualData.reviewPeriod(from, to, custom);
 const annualVisits = (names) => annualData.annualVisits(names);
-const annualStats = (period) => annualData.annualStats(period);
+const annualStats = annualData.annualStats;
 
 function setupDesktopTypography() {
  if (mobileSource) return;
@@ -3996,11 +4077,10 @@ const mapShanghai = createMapShanghai({
  renderRegionLabels,
 });
 const drawShanghaiOverview = () => mapShanghai.drawShanghaiOverview();
-function setupAnnualMonths(report, highlight, palette, selected) {
+function setupAnnualMonths(report, highlight, palette, selected, period) {
  const grid = $('annual-months'),
-  title = $('annual-month-heading'),
   summary = $('annual-month-stats'),
-  list = $('annual-month-places');
+  list = $('annual-top-places');
  const buttons = [...grid.querySelectorAll('[data-annual-month]')];
  const periodTitle = (report.custom ? '统计范围' : '全年') + '常去地点 Top 5';
  let shown;
@@ -4009,29 +4089,61 @@ function setupAnnualMonths(report, highlight, palette, selected) {
   shown = month;
   for (const [index, button] of buttons.entries()) button.classList.toggle('active', index === month);
   const detail = report.monthDetails[month];
-  title.innerHTML = detail
-   ? month + 1 + ' 月足迹'
-   : (highlight
-      ? '<i class="annual-top-dot" style="background:' + palette.highlight + '" aria-hidden="true"></i>'
-      : '') + periodTitle;
   summary.hidden = !detail;
-  summary.textContent = detail
-   ? report.months[month] + ' 个事件 · ' + detail.days + ' 天 · ' + detail.places + ' 个地点'
+  summary.innerHTML = detail
+   ? '<span class="sr-only">' +
+     (month + 1) +
+     ' 月：</span>' +
+     [
+      ['calendar-day', '天数', detail.days],
+      ['event', '事件数', report.months[month]],
+      ['place', '地点数', detail.places],
+     ]
+      .map(
+       ([icon, label, count]) =>
+        '<span title="' +
+        label +
+        '">' +
+        entityIcon(icon) +
+        '<span class="sr-only">' +
+        label +
+        ' </span>' +
+        count +
+        '</span>',
+      )
+      .join('')
    : '';
-  list.innerHTML =
-   (detail?.top ?? report.top)
-    .map(
-     ([name, total]) =>
-      '<div class="annual-row"><span class="annual-name" title="' +
-      E(name) +
-      '">' +
-      E(name) +
-      '</span><b>' +
-      total +
-      '</b></div>',
-    )
-    .join('') || emptyState({ icon: 'place', text: '暂无地点记录' });
  };
+ $('annual-top-heading').innerHTML =
+  (highlight
+   ? '<i class="annual-top-dot" style="background:' + palette.highlight + '" aria-hidden="true"></i>'
+   : '') + periodTitle;
+ list.innerHTML =
+  report.top
+   .map(
+    ([name, total], index) =>
+     '<button type="button" class="annual-row" data-annual-place="' +
+     index +
+     '"><span class="annual-name" title="' +
+     E(name) +
+     '">' +
+     E(name) +
+     '</span><b>' +
+     total +
+     '</b></button>',
+   )
+   .join('') || emptyState({ icon: 'place', text: '暂无地点记录' });
+ for (const button of list.querySelectorAll('[data-annual-place]')) {
+  button.onclick = () =>
+   placeInsights.showPlace(report.top[Number(button.dataset.annualPlace)][0], {
+    trigger: button,
+    period,
+    returnFocus: () =>
+     [...$('annual-top-places').querySelectorAll('[data-annual-place]')].find(
+      (item) => item.dataset.annualPlace === button.dataset.annualPlace,
+     ) || $('annual-year-select'),
+   });
+ }
  const sync = () => {
   for (const [index, button] of buttons.entries())
    button.setAttribute('aria-pressed', String(index === selected));
@@ -4153,9 +4265,12 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
   $('annual-export').onclick = null;
   return;
  }
- const report = annualStats(period);
+ if (!$('annual-map-retry').hidden) $('annual-status').textContent = '地图加载失败';
+ const mapsReady = Boolean(runtime.china && runtime.cityBoundaries && shanghaiLandmarks);
+ annualView.mapsReady = mapsReady;
+ const report = annualStats(period, mapsReady);
  const topPlaces = new Set(report.top.map(([name]) => name));
- const highlight = report.shanghaiPoints.some((place) => topPlaces.has(place.name));
+ const highlight = report.shanghaiPoints?.some((place) => topPlaces.has(place.name));
  const peak = Math.max(1, ...report.months);
  const bars = report.months
   .map((v, i) => {
@@ -4163,7 +4278,7 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
    return (
     '<button type="button" class="annual-month-bar" data-annual-month="' +
     i +
-    '" aria-pressed="false" aria-controls="annual-month-detail" aria-label="' +
+    '" aria-pressed="false" aria-controls="annual-month-stats" aria-label="' +
     (i + 1) +
     '月，' +
     v +
@@ -4198,32 +4313,6 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
    .map((part, i) => (i % 2 ? '<strong>' + part + '</strong>' : E(part)))
    .join('');
  $('annual-body').innerHTML =
-  '<div class="annual-map-head"><h3>全国足迹：<span>' +
-  emphasizeNumbers(report.coverage) +
-  '</span></h3></div><div class="annual-map-frame"><canvas id="annual-map" role="img" aria-label="' +
-  E('全国足迹，' + report.coverage) +
-  '"></canvas>' +
-  '<div class="annual-map-toggles">' +
-  toggle('annual-include-south-china-sea', 'includeSouthChinaSea', '南海诸岛') +
-  toggle('annual-focus-visited', 'focusVisitedCities', '聚焦到访') +
-  '</div></div>' +
-  '<div class="annual-map-head"><h3>上海足迹：<span>' +
-  emphasizeNumbers(report.shanghaiCoverage) +
-  '</span></h3></div>' +
-  '<div class="annual-map-frame"><canvas id="annual-shanghai-map" role="img" aria-label="' +
-  E('上海足迹，' + report.shanghaiCoverage) +
-  '"></canvas>' +
-  '<div id="annual-shanghai-tooltip" class="map-point-hint" role="tooltip" hidden></div>' +
-  '<div class="annual-map-toggles annual-shanghai-toggles">' +
-  toggle('annual-include-chongming', 'includeChongming', '崇明区') +
-  toggle('annual-aggregate-shanghai', 'aggregateShanghai', '聚合地点') +
-  '</div>' +
-  toggle('annual-inner-ring', 'innerRing', '内环', 'annual-map-toggle-east') +
-  '</div>' +
-  '<p class="annual-map-source">' +
-  shanghaiAttribution +
-  '</p>' +
-  (report.shanghaiNote ? '<p class="annual-note">' + E(report.shanghaiNote) + '</p>' : '') +
   '<div class="annual-stats' +
   (custom ? ' annual-stats-range' : '') +
   '">' +
@@ -4232,17 +4321,50 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
    ? ''
    : '<div class="annual-stat annual-expense"><b><button id="annual-metro-edit" type="button">—</button>' +
      '<input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" hidden></b><span>地铁费用</span></div>') +
-  '</div><section class="annual-summary"><h3 id="annual-month-title">' +
+  '</div><div class="annual-summary-layout"><section class="annual-summary"><div class="annual-month-head"><h3 id="annual-month-title">' +
   report.monthTitle +
-  '</h3>' +
+  '</h3><small id="annual-month-stats" aria-live="polite" hidden></small></div>' +
   '<div id="annual-months" class="annual-months" role="group" aria-labelledby="annual-month-title">' +
   bars +
   '</div>' +
-  '<div id="annual-month-detail" class="annual-month-detail"><div class="annual-month-detail-head" aria-live="polite"><h4 id="annual-month-heading"></h4>' +
-  '<small id="annual-month-stats" hidden></small></div><div id="annual-month-places" class="annual-top-list"></div></div></section>';
+  '</section><section class="annual-ranking" aria-labelledby="annual-top-heading"><h3 id="annual-top-heading"></h3><div id="annual-top-places" class="annual-top-list"></div></section></div>' +
+  (mapsReady
+   ? '<div class="annual-map-head"><h3>全国足迹：<span>' +
+     emphasizeNumbers(report.coverage) +
+     '</span></h3></div><div class="annual-map-frame"><canvas id="annual-map" role="img" aria-label="' +
+     E('全国足迹，' + report.coverage) +
+     '"></canvas>' +
+     '<div class="annual-map-toggles">' +
+     toggle('annual-include-south-china-sea', 'includeSouthChinaSea', '南海诸岛') +
+     toggle('annual-focus-visited', 'focusVisitedCities', '聚焦到访') +
+     '</div></div>' +
+     '<div class="annual-map-head"><h3>上海足迹：<span>' +
+     emphasizeNumbers(report.shanghaiCoverage) +
+     '</span></h3></div>' +
+     '<div class="annual-map-frame"><canvas id="annual-shanghai-map" role="img" aria-label="' +
+     E('上海足迹，' + report.shanghaiCoverage) +
+     '"></canvas>' +
+     '<div id="annual-shanghai-tooltip" class="map-point-hint" role="tooltip" hidden></div>' +
+     '<div class="annual-map-toggles annual-shanghai-toggles">' +
+     toggle('annual-include-chongming', 'includeChongming', '崇明区') +
+     toggle('annual-aggregate-shanghai', 'aggregateShanghai', '聚合地点') +
+     '</div>' +
+     toggle('annual-inner-ring', 'innerRing', '内环', 'annual-map-toggle-east') +
+     '</div>' +
+     '<p class="annual-map-source">' +
+     shanghaiAttribution +
+     '</p>' +
+     (report.shanghaiNote ? '<p class="annual-note">' + E(report.shanghaiNote) + '</p>' : '')
+   : '');
  countUpAll($('annual-body'), '.annual-stat b');
- const selectedMonthValue = setupAnnualMonths(report, highlight, palette, selectedMonth);
+ const selectedMonthValue = setupAnnualMonths(report, highlight, palette, selectedMonth, period);
  annualView.selectedMonth = selectedMonthValue;
+ if (!mapsReady) {
+  $('annual-export').disabled = true;
+  if (!custom) editMetroExpense(period.filename);
+  overlay.scrollTop = scrollTop;
+  return;
+ }
  const nationalMap = $('annual-map'),
   shanghaiMap = $('annual-shanghai-map'),
   tooltip = $('annual-shanghai-tooltip');
@@ -4385,6 +4507,24 @@ const reportPreview = createReportPreview({ $, clearTripExportMap });
 const { openReportPreview, prepareReportPreview } = reportPreview;
 
 let annualOpenRequest = 0;
+async function loadAnnualMaps(request) {
+ const overlay = $('annual-review');
+ const retry = $('annual-map-retry');
+ const status = $('annual-status');
+ const current = () => overlay.open && request === annualOpenRequest;
+ retry.hidden = true;
+ status.textContent = '正在加载地图边界…';
+ const loads = await Promise.allSettled([loadChina(), loadCityBoundaries(false), loadShanghaiLandmarks()]);
+ if (!current()) return;
+ if (loads.some(({ status }) => status === 'rejected')) {
+  status.textContent = '地图加载失败';
+  retry.hidden = false;
+  return;
+ }
+ status.textContent = '';
+ if (!annualView?.mapsReady) renderAnnual(annualView.year, annualView.custom, annualView.selectedMonth?.());
+}
+$('annual-map-retry').onclick = () => void loadAnnualMaps(annualOpenRequest);
 async function openAnnualReview({ resume = false } = {}) {
  const overlay = $('annual-review');
  if (overlay.open) return;
@@ -4408,12 +4548,12 @@ async function openAnnualReview({ resume = false } = {}) {
   $(id).hidden = false;
  }
  $('annual-status').textContent = '正在加载地图边界…';
+ $('annual-map-retry').hidden = true;
  rememberFootprintPosition();
  overlay.showModal();
  overlay.scrollTop = 0;
  $('annual').setAttribute('aria-pressed', 'true');
  try {
-  await Promise.all([loadChina(), loadCityBoundaries(), loadShanghaiLandmarks()]);
   if (overlay.open && request === annualOpenRequest) {
    const from = new Date(min, 0, 1),
     to = new Date(max, 11, 31, 23, 59, 59, 999);
@@ -4430,16 +4570,14 @@ async function openAnnualReview({ resume = false } = {}) {
     overlay.scrollTop = previousView.scrollTop ?? 0;
    } else renderAnnual(annualAvailableYears[0], false);
   }
- } catch {
-  if (overlay.open && request === annualOpenRequest) {
-   body.textContent = '';
-   $('annual-status').textContent = '地图边界加载失败，请关闭后重试';
-  }
  } finally {
   if (request === annualOpenRequest) body.setAttribute('aria-busy', 'false');
  }
+ if (!annualView?.mapsReady) await loadAnnualMaps(request);
 }
 $('annual').onclick = openAnnualReview;
+for (const type of ['gesturestart', 'gesturechange'])
+ $('annual-review').addEventListener(type, (event) => event.preventDefault(), { passive: false });
 $('annual-close').onclick = () => $('annual-review').close();
 $('annual-review').addEventListener('scroll', () => {
  const overlay = $('annual-review');
@@ -4602,7 +4740,14 @@ setupShortcuts();
 
 async function startAtlas() {
  renderEventSkeleton();
- const [config, places, calendar] = await Promise.allSettled([readConfigFiles(), readCSV(), fetchCalendar()]);
+ let placesReady = false;
+ const placeRequest = Promise.allSettled([
+  readCSV().then(() => {
+   placesReady = true;
+  }),
+ ]);
+ const [config, calendar] = await Promise.allSettled([readConfigFiles(), fetchCalendar()]);
+ const placesReadyAtFirstRender = placesReady;
  renderBlacklist();
  let calendarError = calendar.status === 'rejected' ? calendar.reason : null;
  if (calendar.status === 'fulfilled') {
@@ -4613,6 +4758,10 @@ async function startAtlas() {
   }
  }
  reportSource('calendar', calendarError);
+ const [places] = await placeRequest;
+ placeSourcePending = false;
+ placeInsights.invalidate();
+ if (!calendarError && !placesReadyAtFirstRender) refresh({ deferPanels: true });
  reportSource('places', places.status === 'rejected' ? places.reason : null);
  reportSource('blacklist', config.status === 'rejected' ? config.reason : null);
  if (calendarError) {

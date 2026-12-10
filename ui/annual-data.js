@@ -144,7 +144,7 @@ export function createAnnualData({
   }
   return visits;
  }
- function annualStats(period) {
+ function annualStats(period, withMaps = true) {
   const { start, end, custom } = period;
   const splitTrips = $('split-trip-days').checked;
   const candidates = reviewEvents(start, end, splitTrips);
@@ -161,16 +161,8 @@ export function createAnnualData({
    return {
     days: new Set(monthRows.map((row) => row.day)).size,
     places: monthPlaces.size,
-    top: reviewTopPlaces(monthPlaces),
    };
   });
-  const visits = annualVisits(places.keys());
-  const cityBoundaries = getCityBoundaries();
-  const shanghaiPoints = shanghaiMapPlaces(
-   cityBoundaries,
-   visits.shanghaiPoints,
-   reviewMapOptions.includeChongming,
-  );
   const stats = activityStats(evs, rows, places);
   if (!custom) {
    ensureTimeline();
@@ -189,14 +181,26 @@ export function createAnnualData({
    stats[0] = ['事件', evs.length, '(' + (delta > 0 ? '+' : '') + delta + ')', '较上年事件数变化'];
    stats[2] = ['地点', places.size, '(' + newPlaces + ')', '新到访地点'];
   }
-  return {
+  const summary = {
    ...period,
    months,
    monthDetails,
-   visits,
-   shanghaiPoints,
    stats,
    monthTitle: start.getFullYear() !== end.getFullYear() ? '月度分布（按月份汇总）' : '月度分布',
+   top: reviewTopPlaces(places),
+  };
+  if (!withMaps) return summary;
+  const visits = annualVisits(places.keys());
+  const cityBoundaries = getCityBoundaries();
+  const shanghaiPoints = shanghaiMapPlaces(
+   cityBoundaries,
+   visits.shanghaiPoints,
+   reviewMapOptions.includeChongming,
+  );
+  return {
+   ...summary,
+   visits,
+   shanghaiPoints,
    shanghaiCoverage: shanghaiPoints.length + ' 个地点',
    shanghaiNote: visits.shanghaiUnlocated ? visits.shanghaiUnlocated + ' 个地点缺少精确坐标' : '',
    coverage:
@@ -205,7 +209,6 @@ export function createAnnualData({
     ' 个省份 · ' +
     visits.cities.size +
     ' 个城市',
-   top: reviewTopPlaces(places),
   };
  }
  function reviewTopPlaces(places) {
