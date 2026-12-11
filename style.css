@@ -439,6 +439,7 @@ kbd {
  gap: 8px;
 }
 @media (prefers-reduced-motion: reduce) {
+ #map.is-loading,
  .skeleton-block {
   animation: none;
  }
@@ -3666,6 +3667,11 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
  border-radius: inherit;
  background: var(--accent);
  animation: loading-bar-slide 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+ .loading-bar::after {
+  animation: none;
+ }
 }
 @keyframes loading-bar-slide {
  from {
