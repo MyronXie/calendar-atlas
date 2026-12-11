@@ -10,7 +10,6 @@ export const STORAGE_KEYS = {
  datum: 'atlas-datum-v2',
  countOptions: 'atlas-count-options',
  eventColumns: 'atlas-event-columns',
- eventSearch: 'atlas-event-search',
  rankHidden: 'atlas-rank-hidden-v1',
  reviewMapOptions: 'atlas-review-map-options',
  shanghaiLayers: 'atlas-shanghai-layers',

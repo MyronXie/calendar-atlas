@@ -202,7 +202,7 @@ export function createEventsView(deps) {
   );
   function toggleDay(day) {
    applyCriterion(criterion('eventDay', day));
-   (container.querySelector('[data-event-day="' + day + '"]') || $('unselect')).focus?.({
+   (container.querySelector('[data-event-day="' + day + '"]') || $('collapse-eventlist')).focus?.({
     preventScroll: true,
    });
   }
@@ -235,7 +235,7 @@ export function createEventsView(deps) {
    (button) =>
     (button.onclick = () => {
      setEntityFilter('activities', button.dataset.filterActivity);
-     $('search').focus?.({ preventScroll: true });
+     $('collapse-eventlist').focus?.({ preventScroll: true });
     }),
   );
   container.querySelector('[data-reset-event-filters]')?.addEventListener('click', () => {
@@ -243,7 +243,7 @@ export function createEventsView(deps) {
    $('search').value = '';
    refresh();
    fitPoints();
-   $('unselect').focus?.({ preventScroll: true });
+   $('showsearch').focus?.({ preventScroll: true });
   });
   container
    .querySelector('[data-change-event-range]')
@@ -289,7 +289,7 @@ export function createEventsView(deps) {
   container.querySelector('[data-remove-draft]')?.addEventListener('click', () => {
    $('search').value = '';
    refresh();
-   $('unselect').focus?.({ preventScroll: true });
+   $('showsearch').focus?.({ preventScroll: true });
   });
   return added;
  }

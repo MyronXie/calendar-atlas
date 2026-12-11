@@ -740,7 +740,6 @@ body.drawer-closed #drawer {
 }
 main {
  margin-left: var(--drawer-width);
- transition: margin var(--motion-drawer);
  container: home / inline-size;
 }
 #home-splitter {
@@ -909,6 +908,12 @@ body.settings-open #settings-drawer {
  z-index: 900;
  background: var(--surface, #fff);
  border-bottom: 1px solid var(--line);
+}
+.app-toolbar.reports-at-end {
+ grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.app-toolbar.reports-at-end .app-range {
+ max-width: 100%;
 }
 .toolbar-start,
 .toolbar-reports {
@@ -1549,7 +1554,7 @@ body.settings-open #settings-drawer {
   max-width: none;
  }
 }
-:is(.filter-chips, .filter-chips button, .event-day).filter-recent {
+:is(.filter-chips button, .event-day).filter-recent {
  box-shadow: inset 0 0 0 2px var(--accent);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1890,9 +1895,15 @@ dialog p {
  container: timeline / inline-size;
 }
 .timeline-head {
- justify-content: flex-end;
- flex-wrap: wrap;
+ --timeline-title-row: calc(var(--card-header-height, 56px) - 2 * var(--space-2));
+ display: grid;
+ grid-template-columns: minmax(0, 1fr) auto auto;
+ grid-template-rows: var(--timeline-title-row);
  row-gap: var(--space-2);
+}
+#timeline-header .timeline-mode {
+ grid-area: 1 / 3;
+ justify-self: end;
 }
 .timeline-title {
  --range-font: var(--heading-font);
@@ -2054,15 +2065,12 @@ dialog p {
  text-underline-offset: 3px;
 }
 .timeline-mode {
+ --tab-count: 3;
  flex: none;
- width: calc(var(--control-compact) + 1.5em);
- padding-inline: 0;
 }
-.timeline-mode[aria-pressed='true'] {
- background: var(--accent);
- border-color: var(--accent);
- color: var(--selected-ink, #fff);
- font-weight: 600;
+.timeline-mode button {
+ min-width: var(--control-compact);
+ padding-inline: var(--space-1);
 }
 .section-action,
 .timeline-action {
@@ -2072,7 +2080,7 @@ dialog p {
  gap: var(--space-1);
 }
 .period-tools button,
-.timeline-mode {
+.timeline-mode button {
  min-height: var(--control-compact);
  line-height: 1.2;
 }
@@ -2087,9 +2095,13 @@ dialog p {
  gap: var(--space-2);
  flex: none;
  max-width: 100%;
+ grid-area: 1 / 2;
+}
+#timeline-header #timeline-controls:has(#focus-tools[hidden]) {
+ display: none;
 }
 #timeline-header.tools-on-next-line #timeline-controls {
- flex-basis: 100%;
+ grid-area: 2 / 1 / 3 / 4;
 }
 #timeline-header.measuring-tools #timeline-controls {
  width: max-content;
@@ -2106,9 +2118,6 @@ dialog p {
  width: var(--control-height);
  padding: 0;
 }
-.timeline-mode .mode-icon {
- display: none;
-}
 #reset .control-icon {
  display: block;
 }
@@ -2121,15 +2130,6 @@ dialog p {
   padding: 0;
  }
 }
-#timeline-header[data-tool-size]:not([data-tool-size='icons']) .mode-long {
- display: none;
-}
-#timeline-header[data-tool-size]:not([data-tool-size='icons']) .mode-icon {
- display: inline;
-}
-#timeline-header[data-tool-size]:not([data-tool-size='icons']) .timeline-mode {
- width: var(--control-height);
-}
 #timeline-header[data-tool-size='compact'] {
  --unit-padding: var(--space-1);
 }
@@ -2140,32 +2140,10 @@ dialog p {
 }
 @media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
  #timeline-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  --timeline-title-row: calc(var(--card-header-height, 56px) - 2 * var(--space-1));
  }
- #timeline-header .timeline-title {
-  grid-area: 1 / 1;
- }
- #timeline-header #timeline-controls:not([hidden]) {
-  display: contents;
- }
- #timeline-header .timeline-mode {
-  width: var(--control-height);
-  grid-area: 1 / 2;
-  justify-self: end;
- }
- #timeline-header #timeline-controls .period-tools {
-  grid-column: 1 / -1;
-  justify-self: end;
- }
- #timeline-header:has(#overview-tools:not([hidden])) {
-  grid-template-columns: minmax(0, 1fr) auto auto;
- }
- #timeline-header #overview-tools:not([hidden]) {
-  grid-area: 1 / 2;
- }
- #timeline-header:has(#overview-tools:not([hidden])) .timeline-mode {
-  grid-area: 1 / 3;
+ #timeline-header #timeline-controls {
+  grid-area: 2 / 1 / 3 / 4;
  }
 }
 #timeline-body {
@@ -2623,10 +2601,12 @@ dialog p {
  white-space: nowrap;
 }
 .frequency-bar.selected .bar-label {
+ font-weight: 700;
  background: var(--accent);
  color: var(--selected-ink, #fff);
 }
 .frequency-bar.frequency-preview .bar-label {
+ font-weight: 700;
  background: var(--soft);
  color: var(--deep);
 }
@@ -3045,17 +3025,37 @@ dialog p {
 }
 button.annual-row {
  width: 100%;
+ min-height: var(--control-height);
+ padding: var(--space-1) var(--space-2);
  text-align: start;
- padding-inline: var(--space-2);
 }
-.detail-text-action {
+button.annual-row,
+button.detail-text-action {
+ border: 0;
+ border-radius: 0;
+ background: transparent;
+ touch-action: manipulation;
+ user-select: none;
+ -webkit-touch-callout: none;
+}
+button.detail-text-action {
+ display: inline;
+ max-width: 100%;
+ min-height: 0;
+ padding: 0;
  color: var(--accent);
+ font: inherit;
+ text-align: start;
  overflow-wrap: anywhere;
- text-decoration: none;
 }
-.detail-text-action:is(:hover, :focus-visible, :active) {
+button.detail-text-action:is(:hover, :focus-visible, :active),
+button.annual-row:is(:hover, :focus-visible, :active) .annual-name {
+ color: var(--accent);
  text-decoration: underline;
  text-underline-offset: 2px;
+}
+button:is(.detail-text-action, .annual-row):active {
+ color: var(--deep);
 }
 .place-search-hit {
  color: var(--match-ink);
@@ -3614,7 +3614,7 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
  overflow-wrap: anywhere;
 }
 .place-detail-body {
- padding: var(--space-2) var(--space-4);
+ padding: var(--space-2) 0 var(--space-2) var(--space-4);
 }
 .detail-dialog-actions {
  flex: none;
@@ -3722,6 +3722,12 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
  grid-template-columns: max-content minmax(0, 1fr);
  gap: var(--space-2) var(--space-3);
  margin: var(--space-4) 0;
+}
+.event-detail-dialog .event-detail-data {
+ padding-inline-start: var(--space-4);
+}
+.event-detail-data dt:has(+ dd .detail-metadata-row) {
+ align-self: center;
 }
 .event-detail-data dt {
  font-weight: 600;
@@ -4037,6 +4043,7 @@ body:has(.trip-dialog[open], .annual-card[open]) {
  border-bottom: 1px solid var(--line);
 }
 .trip-group summary {
+ font-size: calc(var(--app-font-size) + 1px);
  font-weight: 600;
  line-height: 1.5;
 }
@@ -4315,7 +4322,7 @@ body:has(.trip-dialog[open], .annual-card[open]) {
   .map-tools button,
   .date-fields input,
   .period-tools button,
-  .timeline-mode
+  .timeline-mode button
  ) {
   min-height: var(--control-height);
  }
@@ -4358,13 +4365,14 @@ body:has(.trip-dialog[open], .annual-card[open]) {
 }
 @media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
  body {
-  --mobile-nav-height: calc(74px + env(safe-area-inset-bottom, 0px));
+  --mobile-nav-height: calc(66px + env(safe-area-inset-bottom, 0px));
   padding-bottom: var(--mobile-nav-height);
  }
  .app-toolbar .toolbar-reports {
   display: none;
  }
- .app-toolbar {
+ .app-toolbar,
+ .app-toolbar.reports-at-end {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
  }
  .app-toolbar .toolbar-start {
@@ -4405,7 +4413,8 @@ body:has(.trip-dialog[open], .annual-card[open]) {
   touch-action: pan-y;
  }
  .mobile-nav button {
-  min-height: 44px;
+  min-height: var(--touch-target);
+  align-self: stretch;
   display: grid;
   justify-items: center;
   align-content: center;
@@ -4417,12 +4426,20 @@ body:has(.trip-dialog[open], .annual-card[open]) {
   touch-action: manipulation;
  }
  .mobile-nav [aria-current='page'] {
-  background: var(--soft);
+  background: transparent;
   color: var(--deep);
   font-weight: 650;
  }
+ .mobile-nav button .entity-icon {
+  box-sizing: content-box;
+  padding: 3px 10px;
+  border-radius: var(--control-radius);
+ }
  .mobile-nav [aria-current='page'] .entity-icon {
   color: var(--accent);
+ }
+ .mobile-nav button:not([aria-current]) .entity-icon {
+  color: var(--quiet-ink);
  }
  :is(.trip-dialog, .annual-card.atlas-dialog)[open] {
   width: 100%;
@@ -4531,7 +4548,7 @@ body:has(.trip-dialog[open], .annual-card[open]) {
  body #events-back-top {
   bottom: calc(var(--space-3) + var(--mobile-nav-height));
  }
- .drawer-close {
+ :is(#close-rank-drawer, #close-settings-drawer) {
   display: inline-grid;
   position: fixed;
   top: 12px;
@@ -4801,18 +4818,9 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
  display: none;
 }
 
-/* 触屏主操作统一到 44px，保证拇指可点；次要信息仍保持紧凑。 */
 @media (pointer: coarse) {
- #toggle-drawer,
- #toggle-settings,
  .mobile-nav button,
- .drawer-close,
- .dialog-action,
- .detail-dialog-actions .round-control,
- #events-back-top,
- .places-back-top,
- .quick button {
-  min-width: var(--touch-target);
+ .quick button.primary {
   min-height: var(--touch-target);
  }
 }
@@ -4948,16 +4956,6 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
  display: none;
 }
 @media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
- #timeline-header .timeline-mode {
-  width: var(--control-height);
- }
- #timeline-header .mode-long {
-  display: none;
- }
- #timeline-header .mode-icon {
-  display: block;
-  margin-inline: auto;
- }
  .places-levels button {
   width: var(--control-compact);
   padding-inline: 0;
@@ -5265,7 +5263,7 @@ button.places-main:hover b {
 .home-overview:has(#timeline-body:not([hidden])) > .timeline-main {
  --event-pane-chart-height: min(230px, max(86px, calc(var(--pane-height) * 0.37)));
 }
-.home-overview:has(#timeline-body:not([hidden])) #timeline-chart {
+.home-overview:has(#timeline-body:not([hidden])) #timeline-body {
  --timeline-chart-height: min(var(--event-pane-chart-height), var(--preferred-timeline-chart-height, 150px));
 }
 .places-pane:has(#map-body:not([hidden])) .canvas-wrap {
@@ -5351,5 +5349,250 @@ button.places-main:hover b {
  }
  .home-overview:has(#timeline-body[hidden]) #event-sticky {
   position: sticky;
+ }
+}
+
+/* Toolbar and row actions share the same feedback in both themes. */
+:is(
+ .app-toolbar button:not(.app-title),
+ .event-display-options button,
+ .detail-dialog-actions button,
+ .dialog-action,
+ .drawer-close,
+ .annual-nav,
+ .timeline-action,
+ .timeline-mode,
+ .section-action,
+ .source-button,
+ .places-icon-btn,
+ .rule-actions button,
+ .count-help,
+ .filter-indicator,
+ .filter-dock-clear,
+ .filter-dock-expand,
+ .mobile-nav button,
+ :where(#unselect),
+ :where(#range-month-prev),
+ :where(#range-month-next),
+ :where(#events-back-top),
+ .places-back-top,
+ :where(#add-blacklist)
+):not(.primary) {
+ border-color: transparent;
+ background: transparent;
+}
+:is(
+  .app-toolbar button,
+  .event-display-options button,
+  .dialog-action,
+  .drawer-close,
+  .annual-nav,
+  .timeline-action,
+  .timeline-mode,
+  .section-action,
+  .mobile-nav button
+ ):not(.primary)[aria-pressed='true'],
+.app-toolbar button[aria-expanded='true'] {
+ background: var(--soft);
+ color: var(--deep);
+}
+:is(
+ .detail-dialog-actions .round-control,
+ .dialog-action.round-control,
+ .drawer-close,
+ #events-back-top,
+ .places-back-top
+) {
+ width: var(--control-height);
+ height: var(--control-height);
+ min-width: var(--control-height);
+ min-height: var(--control-height);
+}
+:is(
+ .places-actions .places-icon-btn,
+ .places-item > .places-icon-btn,
+ .count-help.round-control,
+ #add-blacklist
+) {
+ width: var(--control-compact);
+ height: var(--control-compact);
+ min-height: var(--control-compact);
+}
+:is(.unit-toggle, .drawer-tabs, .settings-tabs, .trip-day-tabs, .places-levels) > button {
+ min-height: var(--control-compact);
+ padding-block: 0;
+ border-color: transparent;
+}
+:is(.drawer-tabs, .settings-tabs) {
+ border-radius: var(--control-radius);
+ box-shadow: inset 0 0 0 1px var(--line);
+}
+:is(#more, #blacklist-more, .places-more, #annual-map-retry, .quick button:not(.primary)) {
+ border-color: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+ :is(
+   .round-control,
+   .timeline-action,
+   .section-action,
+   .event-display-options button,
+   .rule-actions button,
+   .mobile-nav button,
+   .app-toolbar button:not(.app-title)
+  ):not(.primary):enabled:hover {
+  background: var(--soft);
+  color: var(--deep);
+ }
+}
+:is(
+  .round-control,
+  .timeline-action,
+  .section-action,
+  .event-display-options button,
+  .rule-actions button,
+  .mobile-nav button,
+  .app-toolbar button:not(.app-title)
+ ):not(.primary):enabled:active {
+ background: var(--mid);
+ color: var(--deep);
+}
+@media (prefers-reduced-motion: no-preference) {
+ :is(
+   .round-control,
+   .timeline-action,
+   .section-action,
+   .event-display-options button,
+   .rule-actions button,
+   .mobile-nav button,
+   .app-toolbar button:not(.app-title)
+  ):not(.primary):enabled:active {
+  scale: 1;
+ }
+ :is(
+   .round-control,
+   .timeline-action,
+   .section-action,
+   .event-display-options button,
+   .mobile-nav button,
+   .app-toolbar button:not(.app-title)
+  )
+  svg {
+  transition: scale var(--motion-feedback) ease-out;
+ }
+ :is(
+   .round-control,
+   .timeline-action,
+   .section-action,
+   .event-display-options button,
+   .mobile-nav button,
+   .app-toolbar button:not(.app-title)
+  ):not(.primary):enabled:active
+  svg {
+  scale: 0.96;
+ }
+}
+
+#showsearch[aria-pressed='true'] {
+ background: var(--accent);
+ color: var(--selected-ink, #fff);
+}
+#filter-dock-expand {
+ display: grid;
+ place-items: center;
+ background: var(--surface, #fff);
+ border-color: var(--line);
+}
+#filter-dock-expand[aria-expanded='false'] svg {
+ transform: rotate(180deg);
+}
+#filter-dock-clear {
+ background: color-mix(in srgb, var(--soft) 55%, transparent);
+}
+.detail-metadata-row {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: var(--space-2);
+}
+.detail-metadata-row .round-control {
+ align-self: center;
+}
+.close-place-label {
+ overflow: hidden;
+ text-overflow: ellipsis;
+ line-height: 18px;
+}
+.trip-day-tabs.is-dense {
+ --trip-tab-min: 72px;
+}
+@media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+ .mobile-nav button {
+  font-size: 13px;
+ }
+ .mobile-nav button .entity-icon {
+  width: 24px;
+  height: 24px;
+  padding-block: 2px;
+ }
+ :is(
+   .app-toolbar,
+   .event-display-options,
+   .detail-dialog-actions,
+   .detail-metadata-row,
+   .map-tools,
+   .annual-head,
+   .trip-dialog-head
+  )
+  button
+  svg {
+  width: 20px;
+  height: 20px;
+ }
+ :is(.places-levels button, .places-item .places-icon-btn, .source-button, .timeline-action) .entity-icon {
+  width: 18px;
+  height: 18px;
+ }
+ :is(
+  .section-chevron,
+  .count-help .entity-icon,
+  .map-title-picker > svg,
+  .places-category-picker > svg,
+  .places-sort-picker > svg
+ ) {
+  width: 16px;
+  height: 16px;
+ }
+ .trip-day-tabs.is-dense {
+  --trip-tab-min: 62px;
+ }
+}
+
+.timeline-mode .entity-icon {
+ display: none;
+}
+.event-column-preference {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ gap: var(--space-2);
+ margin-block: var(--space-2);
+}
+.event-column-preference div {
+ display: flex;
+ margin-inline-start: auto;
+ gap: var(--space-1);
+}
+.event-column-preference button[aria-pressed='true'],
+:is(#toggle-drawer, #toggle-settings)[aria-expanded='true'] {
+ background: var(--accent);
+ color: var(--selected-ink, #fff);
+}
+@media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+ .timeline-mode button span {
+  display: none;
+ }
+ .timeline-mode button .entity-icon {
+  display: block;
+  margin: auto;
  }
 }

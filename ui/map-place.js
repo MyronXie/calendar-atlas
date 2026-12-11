@@ -1,9 +1,25 @@
 // Place-layer rendering: heatmap (lazy leaflet.heat), marker clustering, visit markers.
+import { layoutMapLabels } from '../lib/annual-review.js';
+
+export function mapScaleDistance(map) {
+ if (!map.distance) return Infinity;
+ const { x: width, y: height } = map.getSize();
+ if (!Number.isFinite(width) || width < 100 || !height) return Infinity;
+ const middle = height / 2;
+ const meters = map.distance(
+  map.containerPointToLatLng([0, middle]),
+  map.containerPointToLatLng([100, middle]),
+ );
+ return Number.isFinite(meters) ? meters : Infinity;
+}
+
 export function createMapPlace(deps) {
  const {
   $,
   L,
   map,
+  E,
+  regionLabelPane,
   mapPointHint,
   markerNames,
   getPoints,
@@ -30,6 +46,69 @@ export function createMapPlace(deps) {
  let clusteredPlaces,
   markerLayer = null,
   heatLayer = null;
+
+ let nameLayer,
+  nameRecords = [],
+  nameGroup;
+
+ function renderPlaceLabels() {
+  nameLayer?.clearLayers();
+  // Leaflet rounds a 100 px span below 500 m to a displayed scale of 300 m or less.
+  if (!nameRecords.length || mapScaleDistance(map) >= 500) return;
+  const { x: width, y: height } = map.getSize();
+  const root = $('map');
+  const frame = root.getBoundingClientRect();
+  const obstacles = [
+   ...root.querySelectorAll(
+    '.visit-marker, .place-cluster, .shanghai-station-dot, .shanghai-feature-label.station-label span',
+   ),
+  ].map((item) => {
+   const r = item.getBoundingClientRect();
+   return {
+    left: r.left - frame.left - 2,
+    right: r.right - frame.left + 2,
+    top: r.top - frame.top - 2,
+    bottom: r.bottom - frame.top + 2,
+   };
+  });
+  const context = document.createElement('canvas').getContext('2d');
+  if (context) context.font = '600 12px system-ui';
+  const labels = [];
+  for (const { marker, name, count } of nameRecords) {
+   if (nameGroup?.getVisibleParent && nameGroup.getVisibleParent(marker) !== marker) continue;
+   const { x, y } = map.latLngToContainerPoint(marker.getLatLng());
+   if (x < 0 || y < 0 || x > width || y > height) continue;
+   const title = name.replace(/\([^()]*\)|（[^（）]*）/g, '').trim() || name;
+   const w = Math.min(152, Math.ceil(context?.measureText(title).width ?? title.length * 12) + 10);
+   const h = 18;
+   const candidates = [18, 24].flatMap((gap) => [
+    [x + w / 2 + gap, y],
+    [x - w / 2 - gap, y],
+   ]);
+   candidates.push([x, y - h / 2 - 18], [x, y + h / 2 + 18], [x, y - h / 2 - 25], [x, y + h / 2 + 25]);
+   labels.push({ name: title, count, x, y, w, h, candidates });
+  }
+  labels.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'));
+  if (!nameLayer) nameLayer = L.layerGroup().addTo(map);
+  for (const { name, x, y, w, h } of layoutMapLabels(labels, { x: 0, y: 0, width, height }, { obstacles })) {
+   L.marker(map.containerPointToLatLng([x, y]), {
+    pane: regionLabelPane,
+    interactive: false,
+    keyboard: false,
+    icon: L.divIcon({
+     className: 'region-label close-place-label',
+     html: E(name),
+     iconSize: [w, h],
+     iconAnchor: [w / 2, h / 2],
+    }),
+   }).addTo(nameLayer);
+  }
+ }
+ function showPlaceLabels(records, group) {
+  nameRecords = records;
+  nameGroup = group;
+  renderPlaceLabels();
+ }
 
  function drawHeat(circles) {
   if (typeof L.heatLayer === 'function') {
@@ -170,8 +249,13 @@ export function createMapPlace(deps) {
    drawHeat(circles);
   }
   if (!map.hasLayer(markerLayer)) markerLayer.addTo(map);
+  showPlaceLabels(
+   [...placeMarkers.values()].map(({ marker, point }) => ({ marker, name: point.name, count: point.count })),
+   markerLayer,
+  );
  }
  function clearMarkers() {
+  showPlaceLabels([]);
   if (markerLayer) {
    map.removeLayer(markerLayer);
    markerLayer = null;
@@ -181,5 +265,12 @@ export function createMapPlace(deps) {
    heatLayer = null;
   }
  }
- return { drawPlaceMarkers, clearMarkers, visitClusters, placeClusterOptions };
+ return {
+  drawPlaceMarkers,
+  clearMarkers,
+  visitClusters,
+  placeClusterOptions,
+  showPlaceLabels,
+  renderPlaceLabels,
+ };
 }

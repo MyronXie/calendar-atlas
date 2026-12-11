@@ -352,11 +352,11 @@ export function createPlaceInsights({
        ({ event, day }, index) =>
         '<div class="places-event"><time>' +
         E(formatFullDate(occurrenceDate(day))) +
-        '</time><a href="#event-detail-dialog" aria-haspopup="dialog" class="detail-text-action" data-insight-event="' +
+        '</time><button type="button" aria-haspopup="dialog" class="detail-text-action" data-insight-event="' +
         index +
         '">' +
         E(event.title) +
-        '</a></div>',
+        '</button></div>',
       )
       .join('')
    : '<div class="empty">没有相关事件</div>';
@@ -364,7 +364,7 @@ export function createPlaceInsights({
   const typeText = placeTypes?.[row.type] || '地点';
   const metadata = [
    ['类型', typeText],
-   ['地址', row.address],
+   ['地址', row.address || (geo?.precision === 'exact' ? '—' : '')],
    ['商圈', row.business_area],
    ['状态', isClosed(row.valid) ? '已停业' : ''],
    ['坐标', geo?.precision === 'exact' ? coords : ''],
@@ -375,16 +375,25 @@ export function createPlaceInsights({
   const counts = E('到访 ' + (history?.count || 0) + ' 次' + (rangeText ? ' · ' + rangeText : ''));
   $('place-detail-title').textContent = name;
   $('place-detail-actions').innerHTML =
-   (geo?.precision === 'exact' ? iconButton('locate', name, 'target', '定位') : '') +
-   iconButton('filter', name, 'filter', '筛选') +
-   (canEdit() ? iconButton('edit', name, 'edit', '编辑') : '');
+   iconButton('filter', name, 'filter', '筛选') + (canEdit() ? iconButton('edit', name, 'edit', '编辑') : '');
   bindActions($('place-detail-actions'));
   target.innerHTML =
    '<div class="places-scroll">' +
    '<dl class="event-detail-data place-detail-data">' +
    metadata
     .filter(([, value]) => value)
-    .map(([label, value]) => '<dt>' + E(label) + '</dt><dd>' + E(value) + '</dd>')
+    .map(([label, value]) => {
+     const text = E(value);
+     const content =
+      label === '地址' && geo?.precision === 'exact'
+       ? '<div class="detail-metadata-row"><span>' +
+         text +
+         '</span>' +
+         iconButton('locate', name, 'target', '定位') +
+         '</div>'
+       : text;
+     return '<dt>' + E(label) + '</dt><dd>' + content + '</dd>';
+    })
     .join('') +
    '</dl>' +
    '<details class="places-detail-events" open>' +
@@ -401,10 +410,7 @@ export function createPlaceInsights({
    '</div></details></div>';
   bindActions(target);
   for (const button of target.querySelectorAll('[data-insight-event]')) {
-   button.onclick = (event) => {
-    event.preventDefault();
-    openEvent(events[Number(button.dataset.insightEvent)], button);
-   };
+   button.onclick = () => openEvent(events[Number(button.dataset.insightEvent)], button);
   }
  }
 
@@ -706,18 +712,6 @@ export function createPlaceInsights({
   onFiltersChanged?.();
  }
 
- function clearFilters() {
-  level = 'place';
-  regionPath = [];
-  classification = undefined;
-  state = 'all';
-  typeFilter = 'all';
-  businessAreaFilter = '';
-  query = '';
-  placeLimit = PAGE;
-  render();
- }
-
  function bindResults(root, groups) {
   root
    .querySelectorAll('[data-insight-open]')
@@ -782,6 +776,5 @@ export function createPlaceInsights({
   invalidate,
   clearDetail,
   showPlace,
-  clearFilters,
  };
 }

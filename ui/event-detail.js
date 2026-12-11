@@ -9,11 +9,7 @@ export function createEventDetail({
  eventClock,
  isTrip,
  openTrips,
- eventCriteria,
- getCriteria,
- setCriteria,
- refresh,
- fitPoints,
+ filterEventTitle,
  rankValues,
  onViewDay,
  openPlace,
@@ -34,29 +30,16 @@ export function createEventDetail({
      ' ' +
      eventClock(event.start) +
      (event.end > event.start ? ' 至 ' + (endDay === day ? '' : endDay + ' ') + eventClock(event.end) : '');
+  const trip = isTrip(event);
   const rows = [
    ['时间', time],
-   ['活动类型', activity ? [activity.label] : '未识别', 'activities'],
+   ['类型', activity ? [activity.label] : '未识别', 'activities'],
    ['地点', event.places, fromPlace ? null : 'places'],
    ['商圈', [...new Set(rankValues(event, 'businessArea'))], 'areas'],
    ['同伴', event.partners, 'partners'],
    ['备注', note],
   ];
   $('event-detail-title').textContent = event.title;
-  $('event-detail-view-day').onclick = () => {
-   trigger = null;
-   dialog.close();
-   onViewDay(occurrenceDay ?? day);
-  };
-  const tripButton = $('event-detail-trip');
-  tripButton.hidden = !isTrip(event);
-  tripButton.onclick = tripButton.hidden
-   ? null
-   : () => {
-      trigger = null;
-      dialog.close();
-      void openTrips(event);
-     };
   const actions = [];
   const detail = $('event-detail-data');
   detail.innerHTML = rows
@@ -70,26 +53,50 @@ export function createEventDetail({
           .map((name) => {
            const index = actions.push({ field, name }) - 1;
            return (
-            '<a class="detail-text-action" data-detail-action="' +
+            '<button type="button" class="detail-text-action" data-detail-action="' +
             index +
             '"' +
             (field === 'places'
-             ? ' href="#place-detail-dialog" aria-haspopup="dialog" data-event-place'
-             : ' href="#filter-summary" title="' + E('筛选' + label + '：' + name) + '"') +
+             ? ' aria-haspopup="dialog" data-event-place'
+             : ' title="' + E('筛选' + label + '：' + name) + '"') +
             '>' +
             E(name) +
-            '</a>'
+            '</button>'
            );
           })
           .join('、');
-    return '<dt>' + E(label) + '</dt><dd>' + content + '</dd>';
+    const control =
+     label === '时间'
+      ? ['view-day', '查看当天', 'target']
+      : label === '类型' && trip
+        ? ['trip', '查看行程详细', 'trip']
+        : null;
+    const action = control
+     ? '<button type="button" class="round-control dialog-action" id="event-detail-' +
+       control[0] +
+       '" aria-label="' +
+       control[1] +
+       '" title="' +
+       control[1] +
+       '"><svg class="entity-icon" width="16" height="16" aria-hidden="true"><use href="#icon-' +
+       control[2] +
+       '"/></svg></button>'
+     : '';
+    return (
+     '<dt>' +
+     E(label) +
+     '</dt><dd>' +
+     (action
+      ? '<div class="detail-metadata-row"><span>' + content + '</span>' + action + '</div>'
+      : content) +
+     '</dd>'
+    );
    })
    .join('');
-  for (const link of detail.querySelectorAll('[data-detail-action]')) {
-   link.onclick = (click) => {
-    click.preventDefault();
-    const { field, name } = actions[Number(link.dataset.detailAction)];
-    if (field === 'places') openPlace(name, link);
+  for (const button of detail.querySelectorAll('[data-detail-action]')) {
+   button.onclick = () => {
+    const { field, name } = actions[Number(button.dataset.detailAction)];
+    if (field === 'places') openPlace(name, button);
     else {
      trigger = null;
      dialog.close();
@@ -97,13 +104,22 @@ export function createEventDetail({
     }
    };
   }
+  $('event-detail-view-day').onclick = () => {
+   trigger = null;
+   dialog.close();
+   onViewDay(occurrenceDay ?? day);
+  };
+  if (trip) {
+   $('event-detail-trip').onclick = () => {
+    trigger = null;
+    dialog.close();
+    void openTrips(event);
+   };
+  }
   $('event-detail-filter').onclick = () => {
    trigger = null;
    dialog.close();
-   setCriteria(eventCriteria(getCriteria(), event.title));
-   refresh();
-   fitPoints();
-   $('search').focus?.({ preventScroll: true });
+   filterEventTitle(event.title);
   };
   dialog.showModal();
  }

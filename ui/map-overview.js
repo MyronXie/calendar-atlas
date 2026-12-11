@@ -63,7 +63,6 @@ export function createMapOverview(deps) {
   const visitedProvinces = new Set(emphasizeProvinces ? points.map((point) => point.province) : []);
   const background = L.geoJSON(level === 'country' ? world : china, {
    style: (feature) => ({
-    stroke: !emphasizeProvinces,
     color: theme.mid,
     weight: 0.8,
     fillColor: visitedProvinces.has(feature.properties.name) ? theme.mid : theme.soft,
@@ -74,11 +73,8 @@ export function createMapOverview(deps) {
   const overviewLayers = getOverviewLayers();
   overviewLayers.push(background);
   if (showCityOutlines) {
-   const styleKey = JSON.stringify([getThemeKey(), ...[...visitedProvinces].sort()]);
-   const style = (feature) => {
-    const visited = visitedProvinces.has(feature.properties.province);
-    return { color: visited ? theme.soft : theme.mid, weight: visited ? 1.2 : 0.5, fill: false };
-   };
+   const styleKey = getThemeKey();
+   const style = { color: theme.mid, weight: 0.65, fill: false };
    if (!cityOutlineLayer) {
     cityOutlineLayer = L.geoJSON(cityBoundaries, {
      style,
@@ -100,11 +96,11 @@ export function createMapOverview(deps) {
    const f = features.get(p.regionKey);
    const intensity = Math.sqrt(p.count / peak);
    const fillColor = theme.accent;
-   const fillOpacity = emphasizeProvinces ? 0.6 + 0.35 * intensity : 0.25 + 0.65 * intensity;
+   const fillOpacity = 0.38 + 0.52 * intensity;
    let layer;
    if (f)
     layer = L.geoJSON(f, {
-     style: { color: emphasizeProvinces ? theme.soft : theme.accent, weight: 1.2, fillColor, fillOpacity },
+     style: { color: theme.accent, weight: 1.2, fillColor, fillOpacity },
     });
    else if (validCoord(p))
     layer = L.circleMarker([p.lat, p.lon], {
@@ -130,7 +126,7 @@ export function createMapOverview(deps) {
   }
   if (level === 'city' && (emphasizeProvinces || (getAllCityBorders() && cityBoundaries))) {
    const provinceLines = L.geoJSON(china, {
-    style: { color: theme.accent, weight: 1, opacity: 0.5, fill: false },
+    style: { color: theme.muted, weight: 1, opacity: 0.62, fill: false },
     interactive: false,
    }).addTo(map);
    overviewLayers.push(provinceLines);

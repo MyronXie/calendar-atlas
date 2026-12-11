@@ -33,6 +33,7 @@ export function createMapShanghai(deps) {
   bindMapVisit,
   setEntityFilter,
   renderRegionLabels,
+  showPlaceLabels,
  } = deps;
 
  function drawShanghaiOverview() {
@@ -42,7 +43,7 @@ export function createMapShanghai(deps) {
   if (!china || !cityBoundaries || !shanghaiLandmarks) return;
   setOverviewLevel('shanghai');
   $('map').classList.add('shanghai-overview');
-  map.setMinZoom(7);
+  map.setMinZoom(8);
   map.setMaxZoom(18);
   let shanghaiBase = getShanghaiBase();
   if (!shanghaiBase) {
@@ -96,7 +97,7 @@ export function createMapShanghai(deps) {
       opacity: striped ? 1 : 0.85,
       lineCap: striped ? 'butt' : 'round',
       dashArray,
-     }).bindTooltip(E(name), { sticky: true });
+     }).bindTooltip(E(name.replace(/号线$/, '')), { sticky: true });
     }),
    );
    const stations = createShanghaiStations(shanghaiLandmarks);
@@ -145,6 +146,7 @@ export function createMapShanghai(deps) {
    ? visitClusters({ ...placeClusterOptions, maxClusterRadius: 36, clusterPane: shanghaiClusterPane })
    : L.layerGroup();
   const markers = [];
+  const labels = [];
   for (const { name, lat, lon } of mapPlaces) {
    const count = places.get(name);
    const marker = L.marker([lat, lon], { icon: placeVisitIcon(placeMarkerGlyph(name)) });
@@ -156,12 +158,14 @@ export function createMapShanghai(deps) {
     () => ({ name, count, names: new Set([name]) }),
    );
    markers.push(marker);
+   labels.push({ marker, name, count });
   }
   if (shanghaiLayerOptions.aggregate) visits.addLayers(markers);
   else for (const marker of markers) visits.addLayer(marker);
   visits.addTo(map);
   overviewLayers.push(visits);
   renderRegionLabels();
+  showPlaceLabels(labels, visits);
  }
  return { drawShanghaiOverview };
 }

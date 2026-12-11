@@ -94,19 +94,39 @@ try{
  assert.equal(await page.locator('#event-count').textContent(),initialEvents+' 件');
  assert.equal(await page.locator('#timeline-stats').count(),0);
  if(await page.locator('#timeline-body').isHidden())await page.click('#collapse-timeline');
- const mode=page.locator('#timeline-mode-toggle');
- assert.equal(await mode.evaluate(el=>{
-  const units=document.querySelector('#overview-tools').getBoundingClientRect();
-  const action=el.getBoundingClientRect();
-  return Math.abs(units.y-action.y)<8 && units.right<=action.left;
- }),true);
+ const mode=page.locator('#timeline-mode');
+ assert.equal(await mode.evaluate(el=>el.getBoundingClientRect().right<=el.closest('.timeline-head').getBoundingClientRect().right),true);
+ assert.ok(await page.locator('#timeline-mode-heatmap svg').isVisible());
+ await page.locator('#timeline-mode-heatmap').click();
+ assert.ok(await page.locator('#timeline-day-chart').isVisible());
+ await page.locator('#timeline-mode-overview').click();
  await page.click('#collapse-timeline');
  assert.ok(await mode.isHidden());
  await page.click('#collapse-timeline');
- await mode.click();
+ const capTop=()=>mode.evaluate(el=>el.getBoundingClientRect().top-el.closest('header, .timeline-head').getBoundingClientRect().top);
+ const overviewModeInset=await capTop();
+ await page.locator('#timeline-mode-focus').click();
+ assert.equal(await capTop(),overviewModeInset);
+ assert.ok(await page.locator('#timeline-clear-dates').isHidden());
+ assert.ok(await page.locator('#unselect').isHidden());
+ assert.ok(await page.locator('#timeline-mode-focus svg').isVisible());
+ assert.ok(await page.locator('#map-height').evaluate(input=>Number(input.max)<400));
+ const chartSize = await page.evaluate(async()=>{
+  const input=document.querySelector('#timeline-height');
+  const plot=document.querySelector('#day-frequency-bars');
+  const original=input.value;
+  const set=value=>{input.value=value;input.dispatchEvent(new Event('input'));};
+  set('110');
+  const short=plot.clientHeight;
+  set('180');
+  const tall=plot.clientHeight;
+  set(original);
+  return [short,tall];
+ });
+ assert.equal(chartSize[1]-chartSize[0],70);
  assert.equal(await page.locator('#timeline-clear-dates').getAttribute('aria-label'),'清除');
  assert.equal(await page.locator('#timeline-clear-dates use').getAttribute('href'),'#icon-trash');
- await mode.click();
+ await page.locator('#timeline-mode-overview').click();
  await page.click('#timeline-range');
  await page.click('#timeline-all');
  await page.locator('#timeline-range-form button[type="submit"]').click();
@@ -127,6 +147,11 @@ try{
   assert.equal(live,'共 '+filteredEvents+' 条事件','live region should announce result count');
   assert.equal(await page.locator('#event-count').textContent(),'1 / 2 件');
   assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'1 / 2 天');
+  await page.locator('#showsearch').click();
+  assert.ok(await page.locator('#event-filters').isVisible());
+  await page.locator('#showsearch').click();
+  assert.ok(await page.locator('#event-filters').isHidden());
+  assert.equal(await page.locator('#event-count').textContent(),'1 / 2 件');
  }
 
  await page.evaluate(()=>document.querySelector('#unselect').click());
@@ -213,7 +238,8 @@ try{
  assert.equal(await page.locator('#events [data-event-detail]').filter({hasText:'Changed'}).count(),0);
  await page.locator('#places-filter').tap();
  assert.match(await page.locator('#place-filter-chips').textContent(),/测试同名市（浙江省）/);
- assert.ok(await page.locator('#filter-summary.is-expanded #place-filter-chips.filter-recent').isVisible());
+ assert.ok(await page.locator('#place-filter-chips button.filter-recent').isVisible());
+ assert.ok(await page.locator('#filter-dock-expand').isHidden());
  await page.locator('#places-filter').tap();
  assert.equal(await page.locator('#filter-summary.is-expanded').count(),0);
  const dock=page.locator('#filter-summary');
@@ -316,6 +342,8 @@ try{
  assert.equal(await page.locator('[data-insight-open="Museum"]').count(),0);
  assert.ok(await page.locator('[data-insight-open="Park"] .place-search-hit').isVisible());
  assert.ok(await page.locator('[data-insight-filter="Park"]').isVisible());
+ assert.deepEqual(await page.locator('[data-insight-filter="Park"]').evaluate(button=>
+  [button.offsetWidth,button.offsetHeight]),[32,32]);
  assert.equal(await readEventCount(),eventsBeforeSearch);
  assert.ok(await page.locator('#places-filter').isHidden());
  await page.evaluate(()=>{
@@ -341,9 +369,18 @@ try{
  await record.click();
  assert.equal(await page.locator('#event-detail-title').textContent(),recordTitle);
  for (const size of [...placeButtonSizes,...await buttonSizes('#event-detail-dialog')]) {
-  assert.deepEqual(size,[44,44]);
+  assert.deepEqual(size,[36,36]);
  }
- assert.equal(await page.locator('#event-detail-dialog .detail-dialog-actions > button').first().getAttribute('id'),'event-detail-view-day');
+ assert.equal(await page.locator('#event-detail-view-day').locator('xpath=ancestor::dd/preceding-sibling::dt[1]').textContent(),'时间');
+ const flatAction = page.locator('#event-detail-view-day');
+ assert.deepEqual(await flatAction.evaluate(button=>{
+  const style=getComputedStyle(button);
+  return [style.backgroundColor,style.borderTopColor];
+ }),['rgba(0, 0, 0, 0)','rgba(0, 0, 0, 0)']);
+ await page.emulateMedia({reducedMotion:'reduce'});
+ assert.equal(await flatAction.locator('svg').evaluate(icon=>getComputedStyle(icon).transitionDuration),'0s');
+ await page.emulateMedia({reducedMotion:'no-preference'});
+
  assert.equal(await page.locator('#timeline-range-label').textContent(),originalRange);
  assert.equal(await page.locator('#place-detail-dialog').evaluate(dialog=>dialog.open),true);
  await page.click('#event-detail-close');
@@ -438,6 +475,21 @@ try{
  await page.waitForFunction(()=>document.querySelectorAll('.region-label,.shanghai-feature-label').length>0);
  const shLabels=await page.$$eval('.region-label,.shanghai-feature-label',els=>els.map(el=>el.textContent.trim()));
  console.log('shanghai labels: '+shLabels.length+' -> '+shLabels.slice(0,12).join(' | '));
+ const shanghaiScale=page.locator('#map .leaflet-control-scale-line');
+ await page.locator('#map .leaflet-control-zoom-out').click();
+ await page.waitForFunction(()=>document.querySelector('#map .leaflet-control-scale-line')?.textContent==='50 km');
+ assert.equal(await page.locator('#map .leaflet-control-zoom-out').getAttribute('aria-disabled'),'true');
+ const shanghaiLayers=page.locator('.shanghai-layer-control');
+ await shanghaiLayers.locator('summary').click();
+ await shanghaiLayers.getByLabel('轨道交通').check();
+ if(await shanghaiLayers.evaluate(menu=>menu.open))await shanghaiLayers.locator('summary').click();
+ for(let i=0;i<6;i++){
+  const oldScale=await shanghaiScale.textContent();
+  await page.locator('#map .leaflet-control-zoom-in').click();
+  await page.waitForFunction(old=>document.querySelector('#map .leaflet-control-scale-line')?.textContent!==old,oldScale);
+ }
+ await page.locator('#map .shanghai-feature-label.station-label span').first().waitFor();
+ assert.match(await shanghaiScale.textContent(),/^(?:500|300|200|100) m$/);
 
  await page.selectOption('#level','country');
  assert.equal(await page.locator('#map-title').textContent(),'地图·国家 / 地区');
@@ -557,10 +609,15 @@ try{
  }
  await timing.locator('#annual-close').click();
  await timing.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]').click();
+ const rowPlace = timing.locator('#events [data-filter-place]').first();
+ await rowPlace.press('Enter');
+ await timing.locator('#place-detail-close').click();
+ assert.equal(await rowPlace.evaluate(button=>button===document.activeElement),true);
  const eventButton = timing.locator('#events [data-event-detail]').first();
  await eventButton.click();
  assert.ok(await timing.locator('#event-detail-view-day').isVisible());
  const eventPlace = timing.locator('#event-detail-data [data-event-place]').first();
+ assert.equal(await eventPlace.evaluate(el=>el.tagName),'BUTTON');
  const eventPlaceName = await eventPlace.textContent();
  await eventPlace.click();
  assert.equal(await timing.locator('#place-detail-title').textContent(), eventPlaceName);
@@ -569,14 +626,22 @@ try{
  await timing.locator('#event-detail-close').click();
  const socialEvent = timing.locator('#events [data-event-detail]').filter({hasText:/^Test$/});
  await socialEvent.click();
- const partner = timing.locator('#event-detail-data a[title^="筛选同伴"]').first();
+ const partner = timing.locator('#event-detail-data button[title^="筛选同伴"]').first();
  const partnerName = await partner.textContent();
  await partner.press('Enter');
  assert.ok(await timing.locator('#event-detail-dialog').isHidden());
  assert.match(await timing.locator('#activefilters').textContent(),new RegExp(partnerName));
  await socialEvent.click();
- await timing.locator('#event-detail-data a[title^="筛选商圈"]').click();
+ await timing.locator('#event-detail-data button[title^="筛选商圈"]').click();
  assert.match(await timing.locator('#place-filter-chips').textContent(),/测试商圈/);
+ await timing.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
+ await timing.locator('[data-insight-level="focus"]').click();
+ const localPlaceSearch=timing.locator('#insight-search');
+ await localPlaceSearch.fill('Park');
+ await timing.locator('#filter-dock-clear').click();
+ assert.equal(await localPlaceSearch.inputValue(),'Park');
+ assert.ok(await timing.locator('[data-insight-open="Park"]').isVisible());
+ assert.ok(await timing.locator('#filter-summary').isHidden());
  await timing.close();
 
  // Verify which elements move when each pane is scrolled on mobile and in split view.
@@ -632,6 +697,33 @@ try{
   },split);
   assert.ok(gaps.places > 0);
   if (split) assert.ok(Math.abs(gaps.places-gaps.events)<1,JSON.stringify(gaps));
+  if (!split) {
+   await layout.locator('[data-insight-open="Museum"]').click();
+   const locate = layout.locator('#place-detail-dialog [data-insight-locate="Museum"]');
+   assert.equal(await locate.locator('xpath=ancestor::dd/preceding-sibling::dt[1]').textContent(),'地址');
+   await locate.click();
+   const scale = layout.locator('#map .leaflet-control-scale-line');
+   await scale.waitFor();
+   await layout.locator('#map .leaflet-control-zoom-in').click();
+   await layout.locator('#map .close-place-label').filter({hasText:'Museum'}).waitFor();
+  }
+  if (split) {
+   const toolbar=layout.locator('.app-toolbar');
+   const label=layout.locator('#timeline-range-label');
+   const dateText=await label.textContent();
+   await label.evaluate(el=>{el.textContent='2020 年 1 月至 2026 年 12 月 · 合成时间范围 '.repeat(5);});
+   await layout.setViewportSize({width:1450,height:950});
+   await layout.waitForFunction(()=>document.querySelector('.app-toolbar').classList.contains('reports-at-end'));
+   const aligned=await toolbar.evaluate(root=>{
+    const reports=root.querySelector('.toolbar-reports').getBoundingClientRect();
+    const settings=root.querySelector('#toggle-settings').getBoundingClientRect();
+    return settings.left-reports.right<16;
+   });
+   assert.equal(aligned,true);
+   await label.evaluate((el,text)=>{el.textContent=text;},dateText);
+   await layout.setViewportSize(viewport);
+   await layout.waitForFunction(()=>!document.querySelector('.app-toolbar').classList.contains('reports-at-end'));
+  }
   await layout.close();
  }
  console.log('e2e map ok; country labels='+countryLabels.slice(0,8).join(','));

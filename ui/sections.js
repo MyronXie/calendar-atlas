@@ -17,7 +17,10 @@ export function createSections({
   const closed = Boolean(collapsedSections[key]);
   $(key + '-body').hidden = closed;
   $('collapse-' + key).setAttribute('aria-expanded', String(!closed));
-  if (key === 'timeline') $('timeline-controls').hidden = closed;
+  if (key === 'timeline') {
+   $('timeline-controls').hidden = closed;
+   $('timeline-mode').hidden = closed;
+  }
   if (key === 'eventlist') {
    $('event-display-options').hidden = closed;
    if (closed) $('event-filters').hidden = true;

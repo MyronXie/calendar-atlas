@@ -327,6 +327,7 @@ export function createTrips(deps) {
       '</span>'
     : '');
   nav.hidden = !overview;
+  tabs.classList.toggle('is-dense', days.length > 3);
   tabs.innerHTML = overview
    ? '<button type="button" data-trip-day="-1"' +
      (dayIndex < 0 ? ' class="active"' : '') +

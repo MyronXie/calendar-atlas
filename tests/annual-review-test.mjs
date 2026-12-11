@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {cityKey,drawAnnualImage,drawAnnualMap,drawShanghaiMap,mapAttribution,shanghaiDistricts,shanghaiMapPlaces,shanghaiMetroLayers} from '../lib/annual-review.js';
+import {cityKey,drawAnnualImage,drawAnnualMap,drawShanghaiMap,mapAttribution,layoutMapLabels,shanghaiDistricts,shanghaiMapPlaces,shanghaiMetroLayers} from '../lib/annual-review.js';
 import {containsPoint,gcjToWgs} from '../lib/geo.js';
 import {palettes} from '../lib/appearance.js';
+
+const markerObstacle = {left:66,right:94,top:34,bottom:66};
+const closeLabels = layoutMapLabels([
+ {name:'preferred',x:64,y:50,w:30,h:16,candidates:[[82,50],[37,50]]},
+ {name:'lower priority',x:64,y:50,w:30,h:16,candidates:[[37,50]]},
+],{x:0,y:0,width:150,height:100},{obstacles:[markerObstacle]});
+assert.deepEqual(closeLabels.map(label=>[label.name,label.x]),[['preferred',37]]);
 
 const {feature}=await import('../vendor/topojson-client.mjs');
 const loadMap = async name => {

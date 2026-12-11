@@ -80,7 +80,7 @@ import { createOverviewChart } from './ui/overview-chart.js';
 import { createDayHeatmap } from './ui/day-heatmap.js';
 import { createMapIcons } from './ui/map-icons.js';
 import { createLayerMenuFactory } from './ui/map-layer-menu.js';
-import { createMapPlace } from './ui/map-place.js';
+import { createMapPlace, mapScaleDistance } from './ui/map-place.js';
 import { createMapGeometry } from './ui/map-geometry.js';
 import { createMapLabels } from './ui/map-labels.js';
 import { createMapShanghai } from './ui/map-shanghai.js';
@@ -610,7 +610,13 @@ function toggleTimelineButton(button, active) {
  button.setAttribute('aria-pressed', String(active));
 }
 if (typeof ResizeObserver === 'function') {
- new ResizeObserver(fitFrequencyChart).observe($('day-frequency-bars'));
+ let previousHeight;
+ new ResizeObserver(([entry]) => {
+  const height = entry.contentRect.height;
+  if (height && height !== previousHeight && focusView()) renderFocusChart();
+  else fitFrequencyChart();
+  previousHeight = height;
+ }).observe(frequencyBars);
 }
 function placeType(name) {
  return baseCoords.get(normalizePlace(name))?.type?.trim() || 'other';
@@ -781,8 +787,29 @@ function scheduleEventLayout() {
 if (typeof ResizeObserver === 'function') new ResizeObserver(scheduleEventLayout).observe($('events'));
 function updateToolbarHeight() {
  const toolbar = document.querySelector('.app-toolbar');
- if (toolbar)
-  document.body.style.setProperty('--toolbar-height', toolbar.getBoundingClientRect().height + 'px');
+ if (!toolbar) return;
+ document.body.style.setProperty('--toolbar-height', toolbar.getBoundingClientRect().height + 'px');
+ const reports = toolbar.querySelector('.toolbar-reports');
+ const label = $('timeline-range-label');
+ const range = $('timeline-range');
+ const drawerButton = $('toggle-drawer');
+ if (!reports || !range || !label || !drawerButton) return;
+ const style = getComputedStyle(toolbar);
+ const gap = parseFloat(style.columnGap) || 0;
+ const width = toolbar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+ const reportsWidth = reports.getBoundingClientRect().width;
+ const icon = range.querySelector('svg');
+ const needed =
+  drawerButton.getBoundingClientRect().width +
+  gap +
+  label.scrollWidth +
+  (icon?.getBoundingClientRect().width || 0) +
+  (parseFloat(getComputedStyle(range).columnGap) || 0) +
+  (parseFloat(getComputedStyle(range).marginInlineStart) || 0);
+ toolbar.classList.toggle(
+  'reports-at-end',
+  reportsWidth > 0 && width > 0 && needed > (width - reportsWidth - 2 * gap) / 2 + 1,
+ );
 }
 const toolbar = document.querySelector('.app-toolbar');
 if (toolbar && typeof ResizeObserver === 'function') new ResizeObserver(updateToolbarHeight).observe(toolbar);
@@ -829,22 +856,22 @@ const eventDetail = createEventDetail({
  eventClock,
  isTrip,
  openTrips: (...args) => trips.openTrips(...args),
- eventCriteria,
- getCriteria: () => runtime.activeCriteria,
- setCriteria: (value) => {
-  runtime.activeCriteria = value;
- },
- refresh,
- fitPoints,
  rankValues,
  onViewDay: viewInsightDay,
  openPlace: (name, trigger) => placeInsights.showPlace(name, { trigger }),
- filterValue: (field, name) => {
-  if ($('place-detail-dialog').open) leavePlaceDetailForFootprints();
-  setEntityFilter(field, name);
-  $('collapse-eventlist').focus({ preventScroll: true });
- },
+ filterValue: (field, name) => filterFromEventDetail(() => setEntityFilter(field, name)),
+ filterEventTitle: (title) =>
+  filterFromEventDetail(() => {
+   runtime.activeCriteria = eventCriteria(runtime.activeCriteria, title);
+   refresh();
+   fitPoints();
+  }),
 });
+function filterFromEventDetail(apply) {
+ if ($('place-detail-dialog').open) leavePlaceDetailForFootprints();
+ apply();
+ $('collapse-eventlist').focus?.({ preventScroll: true });
+}
 const showEventDetails = (event, trigger, options) => eventDetail.show(event, trigger, options);
 
 const eventRowKey = (row) => eventKey(row.event) + '|' + row.day.toISOString();
@@ -880,7 +907,7 @@ const eventsView = createEventsView({
  scheduleEventJump,
  applyCriterion,
  setEntityFilter,
- showPlacePopup: (name) => placeInsights.showPlace(name),
+ showPlacePopup: (name, trigger) => placeInsights.showPlace(name, { trigger }),
  refresh,
  fitPoints,
  showEventDetails,
@@ -1633,6 +1660,8 @@ const mapPlace = createMapPlace({
  $,
  L,
  map,
+ E,
+ regionLabelPane,
  mapPointHint,
  markerNames,
  getPoints: () => runtime.points,
@@ -1809,7 +1838,8 @@ $('unselect').onclick = () => {
  runtime.activeCriteria = runtime.activeCriteria.filter((c) => c.kind === 'time');
  const search = $('search');
  search.value = '';
- if (document.activeElement === search) $('unselect').focus?.({ preventScroll: true });
+ if ([search, $('unselect')].includes(document.activeElement))
+  $('showsearch').focus?.({ preventScroll: true });
  refresh();
 };
 function slideView(panel, offset, previous) {
@@ -1879,21 +1909,17 @@ for (const [id, key] of [
  };
 }
 const showSearchButton = $('showsearch');
-try {
- searchOpen = store.get(STORAGE_KEYS.eventSearch) === '1';
-} catch {}
 function applySearchVisibility() {
  const collapsed = Boolean(collapsedSections.eventlist);
- const visible = !collapsed && (searchOpen || runtime.activeCriteria.length > 0);
+ const visible = !collapsed && searchOpen;
  $('event-filters').hidden = !visible;
+ $('unselect').hidden = !runtime.activeCriteria.some((c) => c.kind !== 'time') && !$('search').value.trim();
+ $('timeline-clear-dates').hidden = !runtime.activeCriteria.some((c) => c.kind === 'time');
  const button = $('showsearch');
  if (button) button.setAttribute('aria-pressed', String(searchOpen));
 }
 showSearchButton.onclick = () => {
  searchOpen = !searchOpen;
- try {
-  store.set(STORAGE_KEYS.eventSearch, searchOpen ? '1' : '0');
- } catch {}
  applySearchVisibility();
  if (searchOpen) $('search').focus?.({ preventScroll: true });
 };
@@ -1966,7 +1992,6 @@ function setFilterDockExpanded(expanded) {
  $('filter-summary').classList.toggle('is-expanded', expanded);
  if (!expanded) highlightedFilterGroup = null;
  const button = $('filter-dock-expand');
- button.textContent = expanded ? '↓' : '↑';
  button.setAttribute('aria-expanded', String(expanded));
  button.setAttribute('aria-label', expanded ? '收起筛选' : '展开筛选');
  button.title = expanded ? '收起筛选' : '展开筛选';
@@ -1977,11 +2002,15 @@ $('filter-dock-expand').onclick = () => {
 };
 globalThis.addEventListener?.('resize', updateFilterDockOverflow, { passive: true });
 $('filter-dock-clear').onclick = () => {
- placeInsights.clearFilters();
+ const restoreFocus = document.activeElement === $('filter-dock-clear');
  runtime.activeCriteria = [];
  $('search').value = '';
  refresh();
  fitPoints();
+ if (restoreFocus) {
+  const id = document.body.dataset.mobilePane === 'places' ? 'collapse-places' : 'collapse-eventlist';
+  $(id).focus?.({ preventScroll: true });
+ }
 };
 function setupReference() {
  baseCoords = placeIndex(reference.places, normalizePlace);
@@ -2058,16 +2087,26 @@ for (const id of countOptionIds)
   if (id === 'split-trip-days') runtime.timelineYearsDirty = true;
   refresh({ timeline: id !== 'merge-same-day' });
  };
-function heightPreference(id, { min, max, fallback, apply }) {
+function heightPreference(id, { min, max, fallback, apply, limit }) {
  const input = $(id),
   label = $(id + '-label'),
   handle = $(id + '-handle'),
   key = STORAGE_KEYS.heightPrefix + id;
- handle.setAttribute('aria-valuemin', String(min));
- handle.setAttribute('aria-valuemax', String(max));
+ let currentMin = min;
+ let currentMax = max;
+ const syncBounds = () => {
+  currentMax = limit ? Math.min(max, limit()) : max;
+  currentMin = Math.min(min, currentMax);
+  input.min = String(currentMin);
+  input.max = String(currentMax);
+  handle.setAttribute('aria-valuemin', input.min);
+  handle.setAttribute('aria-valuemax', input.max);
+ };
+ syncBounds();
  let stored = Number(store.get(key));
  if (!Number.isFinite(stored) || stored < min || stored > max) stored = 0;
  const update = (value, customized) => {
+  value = Math.max(currentMin, Math.min(currentMax, value));
   input.value = String(value);
   label.textContent = value + ' px';
   handle.setAttribute('aria-valuenow', String(value));
@@ -2081,7 +2120,8 @@ function heightPreference(id, { min, max, fallback, apply }) {
  };
  setupPanelHeightHandle(handle, input);
  return () => {
-  if (!stored) update(fallback(), false);
+  syncBounds();
+  update(stored || fallback(), Boolean(stored));
  };
 }
 function setupPanelHeightHandle(handle, input) {
@@ -2138,6 +2178,13 @@ chartHeightInput.oninput = () => {
  if (focusView()) renderFocusChart();
  else renderOverviewChart();
 };
+function mapHeightLimit() {
+ if (typeof globalThis.innerHeight !== 'number') return 350;
+ const top = document.querySelector('.app-toolbar')?.getBoundingClientRect().height || 50;
+ const nav =
+  document.querySelector('.mobile-nav[data-mobile-view="home"]')?.getBoundingClientRect().height || 0;
+ return Math.max(70, Math.floor(((globalThis.innerHeight - top - nav) * 0.43) / 10) * 10);
+}
 function defaultMapHeight() {
  if (typeof matchMedia !== 'function') return 360;
  const viewport = window.innerHeight;
@@ -2151,6 +2198,7 @@ function defaultMapHeight() {
 const syncMapHeight = heightPreference('map-height', {
  min: 170,
  max: 800,
+ limit: mapHeightLimit,
  fallback: defaultMapHeight,
  apply(value, customized) {
   document.body.style.setProperty('--map-height', customized ? value + 'px' : '');
@@ -2183,7 +2231,10 @@ function timelineHintAttributes(label, total, matched, scoped) {
 }
 function timelineBar({ total, inRange, scoped, matched, peak, label, shortLabel }) {
  // The filter chart reserves room for labels that can move above the tallest bar.
- const plot = chartHeight - (label ? 46 : 54);
+ const plot = Math.max(
+  1,
+  frequencyBars.clientHeight ? frequencyBars.clientHeight - 28 : chartHeight - (label ? 46 : 54),
+ );
  const range = barHeights(total, inRange, peak, plot),
   dates = barHeights(total, scoped ?? 0, peak, plot),
   hit = barHeights(total, matched ?? 0, peak, plot);
@@ -2274,33 +2325,22 @@ function setTimeRange(start, end) {
  runtime.selectedRange = [start, end];
  refresh();
 }
+const timeModes = ['overview', 'heatmap', 'focus'];
 function setTimeMode(mode) {
+ if (runtime.timeMode === mode) return;
  if (hintOwner?.dataset.timelineHint) hideFloatingHint();
  runtime.timeMode = mode;
+ runtime.overviewUnit = mode === 'heatmap' ? 'day' : 'month';
  const focus = focusView();
  $('timeline-chart').hidden = focus;
  $('timeline-focus').hidden = !focus;
- $('overview-tools').hidden = focus;
  $('focus-tools').hidden = !focus;
- toggleTimelineButton($('timeline-mode-toggle'), focus);
- $('timeline-mode-label').textContent = focus ? '筛选' : '总览';
- $('timeline-mode-icon').setAttribute('href', focus ? '#icon-filter' : '#icon-rank');
- $('timeline-mode-toggle').setAttribute(
-  'aria-label',
-  focus ? '日期筛选，切换到总览' : '时间总览，切换到筛选',
- );
+ for (const value of timeModes) toggleTimelineButton($('timeline-mode-' + value), mode === value);
+ $('timeline-mode').style.setProperty('--active-tab', String(timeModes.indexOf(mode)));
  refresh();
  scheduleSectionTools();
 }
-$('timeline-mode-toggle').onclick = () => setTimeMode(focusView() ? 'overview' : 'focus');
-setupSlidingTabs([$('timeline-overview-month'), $('timeline-overview-day')], (_, index) => {
- const unit = index === 1 ? 'day' : 'month';
- if (runtime.overviewUnit === unit) return;
- if (hintOwner?.dataset.timelineHint) hideFloatingHint();
- runtime.overviewUnit = unit;
- renderOverviewChart();
- return $(unit === 'day' ? 'timeline-day-chart' : 'timeline-overview-scroll');
-});
+for (const mode of timeModes) $('timeline-mode-' + mode).onclick = () => setTimeMode(mode);
 $('timeline-recent').onclick = () => {
  if (!source.length) return;
  fillRangeFields(recentTimeRange());
@@ -2338,6 +2378,7 @@ function scheduleSectionTools() {
 }
 const eventPanel = document.querySelector('.home-overview > .events');
 function fitSectionTools() {
+ updateToolbarHeight();
  if (eventPanel) {
   eventPanel.parentElement.classList.toggle(
    'compact-paired-actions',
@@ -2362,7 +2403,9 @@ function fitSectionTools() {
    header.classList.remove('tools-on-next-line');
    header.classList.add('measuring-tools');
    delete header.dataset.toolSize;
-   const fitsBesideTitle = tools.getBoundingClientRect().width <= remaining;
+   const modeWidth = $('timeline-mode').getBoundingClientRect().width;
+   const fitsBesideTitle =
+    tools.getBoundingClientRect().width <= remaining - modeWidth - parseFloat(style.columnGap);
    if (!fitsBesideTitle && tools.getBoundingClientRect().width > available) {
     header.dataset.toolSize = 'icons';
     if (tools.getBoundingClientRect().width > available) header.dataset.toolSize = 'compact';
@@ -2409,7 +2452,7 @@ function showFloatingHint(owner, label, locked = false) {
  positionHint(floatingHint, owner.getBoundingClientRect(), { gap: locked ? 18 : 8 });
  owner.setAttribute('aria-describedby', 'floating-hint');
 }
-function showTimelineHint(owner, locked = false, glide = false) {
+function showTimelineHint(owner, locked = false, glide = false, touch) {
  const previous = hintOwner;
  const { timelineHint, total, hintHit, hintDates } = owner.dataset;
  const followsColumn =
@@ -2442,12 +2485,17 @@ function showTimelineHint(owner, locked = false, glide = false) {
    )
    .join('');
  floatingHint.hidden = false;
- const anchor = owner.getBoundingClientRect();
+ const followsFinger = locked && touch && overviewBars.contains(owner);
+ const anchor = followsFinger ? pointerAnchor(touch.clientX, touch.clientY) : owner.getBoundingClientRect();
  const stackTop = owner.querySelector('.bar-stack')?.getBoundingClientRect().top ?? anchor.top;
  positionHint(floatingHint, anchor, {
-  sides: locked ? ['top', 'right', 'left', 'bottom'] : ['right', 'left', 'top', 'bottom'],
+  sides: followsFinger
+   ? ['right', 'left', 'top', 'bottom']
+   : locked
+     ? ['top', 'right', 'left', 'bottom']
+     : ['right', 'left', 'top', 'bottom'],
   gap: locked ? 18 : 8,
-  sideTop: stackTop - 8,
+  sideTop: followsFinger ? touch.clientY - 44 : stackTop - 8,
   glide: true,
  });
 }
@@ -2520,15 +2568,21 @@ for (const indicator of [
    return;
   }
   const group = filterDockGroups[indicator.id];
-  if (group && mobileNavigation?.matches && !$('filter-summary').hidden) {
+  if (group && !$('filter-summary').hidden) {
    hideFloatingHint();
-   const expanded =
-    !$('filter-summary').classList.contains('is-expanded') || highlightedFilterGroup !== group;
-   if (highlightedFilterGroup) $(highlightedFilterGroup).classList.remove('filter-recent');
-   setFilterDockExpanded(expanded);
-   if (expanded) {
+   const dock = $('filter-summary');
+   const items = $('filter-dock-items');
+   const wasExpanded = dock.classList.contains('is-expanded');
+   const overflow = items.scrollWidth > items.clientWidth + 2;
+   const expand = (wasExpanded || overflow) && (!wasExpanded || highlightedFilterGroup !== group);
+   if (highlightedFilterGroup)
+    for (const chip of $(highlightedFilterGroup).querySelectorAll('button'))
+     chip.classList.remove('filter-recent');
+   const sameGroup = highlightedFilterGroup === group;
+   setFilterDockExpanded(expand);
+   if (!wasExpanded || !sameGroup) {
     highlightedFilterGroup = group;
-    flashFilterTarget($(group));
+    revealFilterChips([...$(group).querySelectorAll('button')]);
    }
    return;
   }
@@ -2652,7 +2706,8 @@ function enableOverviewCountTap(chart, selector, scrub = false) {
    tap.scrubbing = true;
   }
   const item = document.elementFromPoint(event.clientX, event.clientY)?.closest(selector);
-  if (item && chart.contains(item) && item !== hintOwner) showTimelineHint(item, true);
+  if (item && chart.contains(item) && (item !== hintOwner || chart === overviewBars))
+   showTimelineHint(item, true, true, event);
  });
  chart.addEventListener('pointercancel', () => {
   if (tap?.scrubbing && hintOwner && chart.contains(hintOwner)) hideFloatingHint();
@@ -2665,7 +2720,7 @@ function enableOverviewCountTap(chart, selector, scrub = false) {
   tap = null;
   if (!stationary || scrubbing) return;
   if (hintOwner === item) hideFloatingHint();
-  else showTimelineHint(item, true);
+  else showTimelineHint(item, true, false, event);
  });
 }
 enableOverviewCountTap(overviewBars, '.year-bar', 'horizontal');
@@ -2927,7 +2982,7 @@ async function enterShanghaiMap() {
 function showShanghaiCenter() {
  map.options.zoomSnap = 1;
  map.setMaxZoom(18);
- map.setMinZoom(7);
+ map.setMinZoom(8);
  // With Leaflet's standard 100 px scale at Shanghai's latitude, zoom 9 shows 20 km.
  map.setView([31.23, 121.47], 9, { animate: false, reset: true });
 }
@@ -3049,6 +3104,7 @@ map.on('zoom', (event) => {
 });
 function finishRegionZoom() {
  if (mapLevel() !== 'place') renderRegionLabels();
+ mapPlace.renderPlaceLabels();
  $('map').classList.remove('vector-pinching');
 }
 map.on('moveend', finishRegionZoom);
@@ -3911,6 +3967,9 @@ const shanghaiAttribution =
  '</a>';
 const shanghaiLabelZoom = 14,
  shanghaiStationZoom = 14;
+function shortMetroLine(name) {
+ return name.replace(/号线$/, '');
+}
 function createShanghaiStations(data) {
  const routes = new Map(data.metro.map((line) => [line.ref, line]));
  return L.layerGroup(
@@ -3919,11 +3978,12 @@ function createShanghaiStations(data) {
     const { name: lineName, color } = routes.get(ref);
     return L.circleMarker([lat, lon], {
      radius: 3,
+     className: 'shanghai-station-dot',
      color,
      weight: 1,
      fillColor: '#fff',
      fillOpacity: 1,
-    }).bindTooltip(E(name) + ' · ' + E(lineName), { direction: 'top', offset: [0, -4] });
+    }).bindTooltip(E(name) + ' · ' + E(shortMetroLine(lineName)), { direction: 'top', offset: [0, -4] });
    }),
   ),
  );
@@ -3931,8 +3991,10 @@ function createShanghaiStations(data) {
 function syncShanghaiStations() {
  const stations = shanghaiBase?.stations;
  if (!stations) return;
- const zoom = map.getZoom();
- const visible = mapLevel() === 'shanghai' && shanghaiLayerOptions.metro && zoom >= shanghaiStationZoom;
+ const visible =
+  mapLevel() === 'shanghai' &&
+  shanghaiLayerOptions.metro &&
+  (map.getZoom() >= shanghaiStationZoom || mapScaleDistance(map) < 1000);
  if (visible && !map.hasLayer(stations)) {
   stations.addTo(map);
  }
@@ -3953,11 +4015,18 @@ function renderShanghaiFeatureLabels(placed, size) {
   y > h / 2 + 4 &&
   y < size.y - h / 2 - 4 &&
   !placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 4 && Math.abs(p.y - y) < ((p.h || 16) + h) / 2 + 2);
- function addLabel(name, point, angle, box, className) {
+ function addLabel(name, point, angle, box, className, color) {
   placed.push(box);
   const icon = L.divIcon({
    className: 'shanghai-feature-label ' + className,
-   html: '<span style="transform:translate(-50%,-50%) rotate(' + angle + 'deg)">' + E(name) + '</span>',
+   html:
+    '<span style="transform:translate(-50%,-50%) rotate(' +
+    angle +
+    'deg)' +
+    (color && /^#[0-9a-f]{3,8}$/i.test(color) ? ';color:' + color : '') +
+    '">' +
+    E(name) +
+    '</span>',
    iconSize: [0, 0],
    iconAnchor: [0, 0],
   });
@@ -3969,6 +4038,31 @@ function renderShanghaiFeatureLabels(placed, size) {
     keyboard: false,
    }).addTo(map),
   );
+ }
+ if (shanghaiLayerOptions.metro && mapScaleDistance(map) < 1000) {
+  const shown = new Map();
+  const stations = [...shanghaiLandmarks.stations].sort((a, b) => b.platforms.length - a.platforms.length);
+  for (const { name, platforms } of stations) {
+   for (const {
+    coordinates: [lon, lat],
+   } of platforms) {
+    const { x, y } = map.latLngToContainerPoint([lat, lon]);
+    if (shown.get(name)?.some((p) => Math.hypot(p.x - x, p.y - y) < 48)) continue;
+    const w = name.length * 12 + 6,
+     h = 14;
+    const options = [
+     { x: x + w / 2 + 8, y, w, h },
+     { x: x - w / 2 - 8, y, w, h },
+     { x, y: y - 12, w, h },
+     { x, y: y + 12, w, h },
+    ];
+    const box = options.find(available);
+    if (!box) continue;
+    addLabel(name, [box.x, box.y], 0, box, 'station-label');
+    if (!shown.has(name)) shown.set(name, []);
+    shown.get(name).push({ x, y });
+   }
+  }
  }
  if (shanghaiLayerOptions.landmarks) {
   for (const {
@@ -3984,11 +4078,11 @@ function renderShanghaiFeatureLabels(placed, size) {
   for (const { name, lines } of shanghaiLandmarks.rivers) addLineLabel(name, lines, 'river-label');
  if (zoom < shanghaiLabelZoom) return;
  if (shanghaiLayerOptions.metro) {
-  for (const { name, lines, sharedLines, branching } of shanghaiLandmarks.metro) {
+  for (const { name, color, lines, sharedLines, branching } of shanghaiLandmarks.metro) {
    if (branching) {
-    for (const line of lines) addLineLabel(name, [line], 'rail-label');
-   } else if (!addLineLabel(name, lines, 'rail-label')) {
-    addLineLabel(name, sharedLines, 'rail-label');
+    for (const line of lines) addLineLabel(shortMetroLine(name), [line], 'rail-label', color);
+   } else if (!addLineLabel(shortMetroLine(name), lines, 'rail-label', color)) {
+    addLineLabel(shortMetroLine(name), sharedLines, 'rail-label', color);
    }
   }
  }
@@ -4001,7 +4095,7 @@ function renderShanghaiFeatureLabels(placed, size) {
    addLineLabel(name, lines, 'road-label');
   }
  }
- function addLineLabel(name, lines, className) {
+ function addLineLabel(name, lines, className, color) {
   const w = name.length * 11 + 4,
    h = 13;
   let best,
@@ -4036,7 +4130,7 @@ function renderShanghaiFeatureLabels(placed, size) {
     distance = score;
    }
   }
-  if (best) addLabel(name, [best.x, best.y], best.angle, best.box, className);
+  if (best) addLabel(name, [best.x, best.y], best.angle, best.box, className, color);
   return Boolean(best);
  }
 }
@@ -4075,6 +4169,7 @@ const mapShanghai = createMapShanghai({
  bindMapVisit,
  setEntityFilter,
  renderRegionLabels,
+ showPlaceLabels: mapPlace.showPlaceLabels,
 });
 const drawShanghaiOverview = () => mapShanghai.drawShanghaiOverview();
 function setupAnnualMonths(report, highlight, palette, selected, period) {
