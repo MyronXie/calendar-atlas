@@ -28,6 +28,12 @@ export function createLayerMenuFactory({ getDraw }) {
    onChange(optionKey(event.target), event.target.checked);
    redraw();
   });
+  control.addEventListener('keydown', (event) => {
+   if (event.key !== 'Escape' || !control.open) return;
+   event.stopPropagation();
+   control.open = false;
+   control.querySelector('summary').focus();
+  });
   L.DomEvent.disableClickPropagation(control);
   L.DomEvent.disableScrollPropagation(control);
   return control;

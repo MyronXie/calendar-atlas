@@ -1,3 +1,4 @@
+import {startMobileShare} from './mobile-share.mjs';
 import {atlasDataDirectory} from './atlas-data.mjs';
 import {readConfig,saveConfig} from './config-store.mjs';
 import {calendarVersion,replaceCalendar} from './calendar-store.mjs';
@@ -12,6 +13,7 @@ import http from 'node:http';import fs from 'node:fs/promises';import path from 
 const root=fileURLToPath(new URL('../',import.meta.url)),port=Number(process.env.PORT)||8787;
 const dataDir=fileURLToPath(atlasDataDirectory(root));const calendar=process.env.CALENDAR_PATH||path.join(dataDir,'calendar.ics');const placeFile=process.env.PLACES_PATH||path.join(dataDir,'place.csv');let writeQueue=Promise.resolve();
 let outlookSyncPending=false;
+let mobileShare;
 function enqueueWrite(work){
  const result=writeQueue.then(work);
  writeQueue=result.catch(()=>{});
@@ -35,6 +37,16 @@ if((url.pathname==='/'||url.pathname==='/index.html')&&(req.method==='GET'||req.
  const html=await fs.readFile(path.join(root,'index.html'),'utf8');
  res.setHeader('Content-Type',types['.html']);
  return res.end(await stampAppVersion(html,root));
+}
+if(url.pathname==='/api/mobile-share'){
+ if(!writeAllowed(req))return json(403,{error:'不允许的导出来源'});
+ const {links,expires}=await enqueueWrite(async()=>{
+  const next=await startMobileShare({'calendar.ics':calendar,'place.csv':placeFile,'config.json':path.join(dataDir,'config.json')});
+  mobileShare?.stop();
+  mobileShare=next;
+  return next;
+ });
+ return json(200,{links,expires});
 }
 if(url.pathname==='/api/calendar/outlook-sync'){
  if(!writeAllowed(req))return json(403,{error:'不允许的写入来源'});

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
+import {startMobileShare} from '../server/mobile-share.mjs';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {chromium} from 'playwright';
 import {safePath,sendFile} from '../tools/static-server.mjs';
 
@@ -29,13 +30,36 @@ const server=http.createServer(async(req,res)=>{
 });
 await new Promise((resolve,reject)=>server.listen(port,'127.0.0.1',error=>error?reject(error):resolve()));
 
-let browser;
+let browser,share;
 try{
  for(const name of ['app.js','index.html','style.css','package.json','assets','data','lib','server','tools','ui','vendor']){
   await fs.cp(path.join(root,name),path.join(fixtureRoot,name),{recursive:true});
  }
  execFileSync(process.execPath,[path.join(fixtureRoot,'tools/build-mobile.mjs'),'--data-less'],{cwd:fixtureRoot,stdio:'inherit'});
  browser=await chromium.launch({channel:'msedge',headless:true});
+ const sample=await browser.newPage({viewport:{width:390,height:844},colorScheme:'dark'});
+ await sample.goto(pathToFileURL(path.join(root,'tests/fixtures/ui-controls.html')).href);
+ await sample.keyboard.press('Tab');
+ const closeSample=sample.getByRole('button',{name:'关闭',exact:true});
+ assert.equal(await closeSample.evaluate(el=>el.matches(':focus-visible')),true);
+ const closeSize=await closeSample.boundingBox();
+ assert.equal(closeSize.width,36);
+ assert.equal(closeSize.height,36);
+ assert.equal(await sample.getByRole('button',{name:'不可用'}).isDisabled(),true);
+ assert.equal(await sample.getByRole('button',{name:'总览'}).getAttribute('aria-pressed'),'true');
+ await sample.close();
+
+ for(const [width,colorScheme] of [[390,'dark'],[1440,'light']]){
+  const startup=await browser.newContext({viewport:{width,height:844},colorScheme,serviceWorkers:'block'});
+  const shell=await startup.newPage();
+  await shell.route('**/app.js',route=>route.abort());
+  await shell.goto('http://127.0.0.1:'+port+'/');
+  assert.equal(await shell.locator('#events .event-skeleton').isVisible(),true);
+  assert.equal(await shell.locator('.mobile-nav[data-mobile-view="home"]').isVisible(),width===390);
+  assert.equal(await shell.locator('body').evaluate(el=>getComputedStyle(el).backgroundColor),
+   colorScheme==='dark'?'rgb(13, 16, 15)':'rgb(243, 246, 240)');
+  await startup.close();
+ }
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3});
  const page=await context.newPage();
  const errors=[];
@@ -54,6 +78,74 @@ try{
  const upload=page.locator('[data-upload-source="calendar"] + input[type="file"]');
  await upload.setInputFiles(path.join(root,'tests','fixtures','fixture.ics'));
  await page.waitForFunction(()=>document.querySelector('#source-calendar-state')?.textContent==='已导入');
+ const data=path.join(fixtureRoot,'atlas-data');
+ await fs.mkdir(data);
+ await Promise.all([['fixture.ics','calendar.ics'],['place.csv','place.csv'],['config.json','config.json']]
+  .map(([source,name])=>fs.copyFile(path.join(root,'tests','fixtures',source),path.join(data,name))));
+ share=await startMobileShare(Object.fromEntries(['calendar.ics','place.csv','config.json']
+  .map(name=>[name,path.join(data,name)])),['127.0.0.1']);
+ const [{url:shareUrl,qr}]=share.links;
+ assert.match(qr,/^data:image\/svg\+xml,/);
+ assert.equal((await fetch(new URL('/',shareUrl))).status,404);
+ const landing=await context.newPage();
+ const landingResponse=await landing.goto(shareUrl);
+ assert.match(landingResponse.headers()['content-type'],/^text\/html/);
+ assert.equal(landingResponse.headers()['content-disposition'],undefined);
+ const link=await landing.getByRole('link',{name:'下载数据包'}).getAttribute('href');
+ assert.match(link,/^\.\/calendar-atlas-update-.*\.json$/);
+ const download=await fetch(new URL(link,shareUrl));
+ await landing.close();
+ assert.equal(download.status,200);
+ assert.equal(download.headers.get('cache-control'),'no-store');
+ assert.match(download.headers.get('content-disposition'),/^attachment;/);
+ const packageText=await download.text();
+ const pack=JSON.parse(packageText);
+ assert.deepEqual(Object.keys(pack.files).sort(),['calendar.ics','config.json','place.csv']);
+ assert.ok(Number.isFinite(Date.parse(pack.generatedAt)));
+ for(const name of Object.keys(pack.files)){
+  const stat=await fs.stat(path.join(data,name));
+  assert.equal(pack.sourceModifiedAt[name],stat.mtime.toISOString());
+ }
+ share.stop();
+ share=null;
+
+ assert.equal(await page.locator('#data-package-action').textContent(),'导入数据包');
+ await page.evaluate(()=>document.querySelector('#data-package-action').click());
+ const importDialog=page.getByRole('dialog',{name:'导入数据包'});
+ const choose=async text=>importDialog.locator('input[type=file]').setInputFiles({
+  name:'calendar-atlas-update.json',mimeType:'application/json',buffer:Buffer.from(text),
+ });
+ await choose(JSON.stringify({...pack,files:{...pack.files,'place.csv':'invalid'}}));
+ await importDialog.getByRole('button',{name:'更新所选数据'}).click();
+ await importDialog.getByText('更新失败：',{exact:false}).waitFor();
+ assert.equal(await page.evaluate(async()=>(await fetch('api/config')).status),404,'invalid package writes nothing');
+ await choose(packageText);
+ await importDialog.getByText('确认要更新的数据。').waitFor();
+ await importDialog.getByText('日历（无变化）').waitFor();
+ await importDialog.getByText('数据包生成时间：',{exact:false}).waitFor();
+ await importDialog.getByRole('checkbox',{name:'地点（新增）'}).uncheck();
+ await Promise.all([page.waitForEvent('load'),importDialog.getByRole('button',{name:'更新所选数据'}).click()]);
+ assert.equal(await page.evaluate(async()=>(await fetch('api/config')).status),200,'selected config imported');
+ assert.equal(await page.evaluate(async()=>(await fetch('api/places')).status),404,'unchecked places skipped');
+ await page.getByText('已导入 配置，日历无变化，地点未导入',{exact:true}).waitFor();
+ await page.evaluate(()=>document.querySelector('#data-package-action').click());
+ const olderDate=new Date(Date.parse(pack.sourceModifiedAt['config.json'])-86400000).toISOString();
+ await choose(JSON.stringify({
+  ...pack,
+  files:{'calendar.ics':pack.files['calendar.ics'],'config.json':pack.files['config.json']+' '},
+  sourceModifiedAt:{...pack.sourceModifiedAt,'config.json':olderDate},
+ }));
+ const olderConfig=importDialog.getByRole('checkbox',{name:'配置（可能是旧版本）'});
+ assert.equal(await olderConfig.isChecked(),false);
+ assert.equal(await importDialog.getByRole('button',{name:'更新所选数据'}).isDisabled(),true);
+ await olderConfig.check();
+ assert.equal(await importDialog.getByRole('button',{name:'更新所选数据'}).isEnabled(),true);
+ await choose(JSON.stringify({format:pack.format,version:1,files:pack.files}));
+ await importDialog.getByRole('checkbox',{name:'地点（新增）'}).waitFor();
+ await importDialog.getByText('数据包生成时间：未知',{exact:true}).waitFor();
+ await importDialog.getByRole('button',{name:'关闭',exact:true}).click();
+
+
  // Imported records must survive an offline reload alongside the cached app shell.
  await context.setOffline(true);
  await page.reload({waitUntil:'domcontentloaded'});
@@ -62,6 +154,18 @@ try{
  assert.match(await page.title(),/日历足迹/,'offline shell title');
  assert.deepEqual(await readScale(),{scale:1,width:390});
  await page.waitForSelector('#events [data-event-detail]',{timeout:15000});
+ assert.equal(await page.locator('#events .event-skeleton').count(),0);
+ const detailSizes=[];
+ for(const id of ['event-detail','place-detail']){
+  const dialog=page.locator('#'+id+'-dialog');
+  await dialog.evaluate(el=>el.showModal());
+  const close=page.locator('#'+id+'-close');
+  const size=await close.boundingBox();
+  detailSizes.push([size.width,size.height]);
+  await dialog.evaluate(el=>el.close());
+ }
+ assert.deepEqual(detailSizes,[[36,36],[36,36]]);
+
  await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
  await page.locator('#places [data-insight-open]').first().click();
  await page.waitForSelector('#place-detail-dialog[open]',{timeout:10000});
@@ -80,6 +184,7 @@ try{
  assert.equal(errors.length,0,'no page errors offline: '+errors.join(' | '));
  console.log('pwa offline ok');
 }finally{
+ share?.stop();
  await browser?.close();
  await new Promise(resolve=>server.close(resolve));
  await fs.rm(fixtureRoot,{recursive:true,force:true});

@@ -45,6 +45,18 @@ body {
  background: var(--canvas);
  color: var(--muted);
 }
+@media (prefers-color-scheme: dark) {
+ body:not([data-theme]) {
+  color-scheme: dark;
+  --canvas: #0d100f;
+  --surface: #161b18;
+  --soft: #222d22;
+  --line: #3f493e;
+  --muted: #bec9c0;
+  --deep: #edf2ee;
+  --accent: #91a78d;
+ }
+}
 :root {
  --control-radius: 999px;
  --motion-feedback: 120ms;
@@ -5601,4 +5613,64 @@ button.places-main:hover b {
   display: block;
   margin: auto;
  }
+}
+
+.data-package-action {
+ margin-block-end: var(--space-2);
+}
+.data-package-dialog > img {
+ display: block;
+ width: min(240px, 100%);
+ height: auto;
+ margin: var(--space-3) auto;
+}
+
+.package-source-row + .package-source-row {
+ margin-block-start: var(--space-2);
+}
+.package-source-row small {
+ display: block;
+ color: var(--muted);
+}
+
+.map-view-feedback,
+.map-touch-actions {
+ position: absolute;
+ z-index: 650;
+ inset-inline: var(--space-2);
+ bottom: var(--space-4);
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ gap: var(--space-2);
+ padding: var(--space-2);
+ border: 1px solid var(--line);
+ border-radius: var(--panel-radius);
+ background: var(--surface, #fff);
+ box-shadow: var(--shadow-1);
+ font-size: var(--annotation-font);
+}
+#map-view-feedback {
+ bottom: calc(var(--space-4) + var(--control-height) + var(--space-3));
+}
+.map-touch-actions {
+ z-index: 700;
+}
+.map-touch-actions p {
+ flex: 1 1 140px;
+ min-width: 0;
+ margin: 0;
+}
+#domestic-map-level {
+ min-width: 0;
+ max-width: 6em;
+}
+.map-layer-control[open] {
+ max-width: min(16rem, calc(100vw - 3rem));
+}
+
+.close-place-label.is-selected {
+ color: var(--deep);
+ background: var(--surface, #fff);
+ outline: 1px solid var(--accent);
 }

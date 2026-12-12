@@ -13,18 +13,14 @@ export function createMapOverview(deps) {
   getThemeKey,
   getAllCityBorders,
   getHighlightCityProvinces,
-  getOverviewLevel,
   setOverviewLevel,
   getOverviewLayers,
   setBoundaryLayer,
   clearMarkers,
   clearOverview,
-  fitOverview,
-  isDomesticLevel,
   renderCapitals,
   renderRegionLabels,
   drawShanghaiOverview,
-  loadVisitedCityBoundaries,
   mapRegionFeatures,
   shortRegionName,
   validCoord,
@@ -54,7 +50,7 @@ export function createMapOverview(deps) {
    world = getWorld(),
    cityBoundaries = getCityBoundaries(),
    points = getPoints();
-  if (!china || (level === 'country' && !world)) return;
+  if (level === 'country' ? !world : !china) return;
   map.options.zoomSnap = level === 'city' || level === 'province' ? 0.25 : 1;
   map.setMinZoom(2);
   map.setMaxZoom(18);
@@ -132,13 +128,9 @@ export function createMapOverview(deps) {
    overviewLayers.push(provinceLines);
   }
   setBoundaryLayer(used.length ? L.featureGroup(used) : null);
-  const levelChanged =
-   getOverviewLevel() !== level && !(isDomesticLevel(getOverviewLevel()) && isDomesticLevel(level));
   setOverviewLevel(level);
-  if (levelChanged) fitOverview();
   renderCapitals(level);
   renderRegionLabels();
-  if (level === 'city') loadVisitedCityBoundaries();
  }
  return { drawOverview };
 }

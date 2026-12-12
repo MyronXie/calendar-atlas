@@ -14,6 +14,9 @@
 | gcoord | `gcoord.global.prod.js`（随附 `gcoord.LICENSE`） | **1.0.7** | MIT | https://github.com/hujiulong/gcoord |
 | qrcode-terminal | `qrcode-terminal/`（`package.json` 标注） | **0.12.0** | Apache-2.0 | https://github.com/gtanner/qrcode-terminal |
 
+| Polylabel | `polylabel.mjs` | **2.0.1** | ISC | https://github.com/mapbox/polylabel |
+| TinyQueue | `tinyqueue.mjs` | **3.0.0** | ISC | https://github.com/mourner/tinyqueue |
+
 ## 说明
 
 - 能内联进 bundle 的版号已在文件中出现，`tests/vendor-version-test.mjs` 会断言这些版号。

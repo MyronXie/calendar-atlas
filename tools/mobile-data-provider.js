@@ -12,6 +12,11 @@ const sources={
 };
 const names=Object.values(sources).map(source=>source.name);
 const dateKey=name=>'updatedAt:'+name;
+const sourceDateKey=name=>'sourceModifiedAt:'+name;
+const resultKey='packageImportResult';
+const packageLabels={'calendar.ics':'日历','place.csv':'地点','config.json':'配置'};
+const timestamp=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?Date.parse(value):null;
+const formattedTime=value=>timestamp(value)===null?'未知':new Date(value).toLocaleString('zh-CN',{hour12:false});
 let dbRequest,storedData;
 const getStoredData=()=>storedData??=readFiles().catch(error=>{storedData=null;throw error;});
 const jsonResponse=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8'}});
@@ -30,14 +35,14 @@ function openDB(){
 async function readFiles(){
  const db=await openDB();
  const store=db.transaction('files','readonly').objectStore('files');
- const entries=await Promise.all([...names,...names.map(dateKey)].map(name=>new Promise((resolve,reject)=>{
+ const entries=await Promise.all([...names,...names.map(dateKey),...names.map(sourceDateKey)].map(name=>new Promise((resolve,reject)=>{
   const request=store.get(name);
   request.onsuccess=()=>resolve([name,request.result??null]);
   request.onerror=()=>reject(request.error);
  })));
  return Object.fromEntries(entries);
 }
-async function writeFiles(files){
+async function writeFiles(files,{sourceModifiedAt={},result}={}){
  for(const source of Object.values(sources)){
   if(!Object.hasOwn(files,source.name))continue;
   try{source.parse(files[source.name]);}
@@ -54,22 +59,41 @@ async function writeFiles(files){
   for(const [name,text] of Object.entries(files)){
    store.put(text,name);
    store.put(savedAt,dateKey(name));
+   const sourceTime=sourceModifiedAt[name];
+   if(timestamp(sourceTime)!==null)store.put(sourceTime,sourceDateKey(name));
+   else store.delete(sourceDateKey(name));
   }
+  if(result)store.put(result,resultKey);
  });
  storedData=null;
+}
+async function consumeImportResult(){
+ const db=await openDB();
+ return new Promise((resolve,reject)=>{
+  const transaction=db.transaction('files','readwrite');
+  const store=transaction.objectStore('files');
+  const request=store.get(resultKey);
+  request.onsuccess=()=>{if(request.result)store.delete(resultKey);};
+  transaction.oncomplete=()=>resolve(request.result??null);
+  transaction.onabort=()=>reject(transaction.error||Error('无法读取导入结果。'));
+ });
 }
 function validateCalendar(text){
  const events=parseCalendar(text);
  if(!events.some(event=>Number.isFinite(event.startDate?.toJSDate().getTime())))throw Error('日历没有有效事件');
 }
 
-const routes=new Map([...Object.keys(sources),'meta'].map(name=>[new URL('api/'+name,base).href,name]));
+const routes=new Map([...Object.keys(sources),'meta','package-result'].map(name=>[new URL('api/'+name,base).href,name]));
 window.fetch=async (input,init)=>{
  const url=new URL(typeof input==='string'||input instanceof URL?input:input.url,base);
  const route=routes.get(url.href);
  if(!route)return originalFetch(input,init);
  const method=(init?.method||input?.method||'GET').toUpperCase();
  try{
+  if(route==='package-result'){
+   if(!importing||method!=='POST')return new Response(null,{status:404});
+   return jsonResponse(await consumeImportResult());
+  }
   if(route==='meta'){
    if(!importing||method!=='GET')return new Response(null,{status:404});
    const files=await getStoredData();
@@ -135,3 +159,109 @@ function showImport(files={},storageUnavailable=false){
  };
 }
 if(importing)getStoredData().then(showImport,()=>showImport({},true));
+function showPackageImport(){
+ const dialog=document.createElement('dialog');
+ dialog.className='atlas-dialog';
+ dialog.setAttribute('aria-labelledby','atlas-package-title');
+ dialog.innerHTML='<form><header class="atlas-dialog-head"><h2 id="atlas-package-title">导入数据包</h2></header>'
+  +'<label>数据包 <input type="file" accept=".json,application/json" required></label>'
+  +'<p class="package-generated" hidden></p><div class="package-sources"></div><p role="status">选择从电脑下载的数据包。</p>'
+  +'<div class="dialog-actions"><button type="button">关闭</button><button class="primary" disabled>更新所选数据</button></div></form>';
+ document.body.append(dialog);
+ dialog.showModal();
+ const form=dialog.querySelector('form'),input=dialog.querySelector('input'),list=dialog.querySelector('.package-sources');
+ const status=dialog.querySelector('[role="status"]'),close=dialog.querySelector('button[type="button"]');
+ const apply=dialog.querySelector('.primary'),generated=dialog.querySelector('.package-generated');
+ let candidate={},sourceTimes={},unchanged=[],busy=false,revision=0;
+ const updateApply=()=>{apply.disabled=busy||!list.querySelector('input:checked');};
+ close.onclick=()=>dialog.close();
+ dialog.onclose=()=>{revision++;dialog.remove();};
+ dialog.oncancel=event=>{if(busy)event.preventDefault();};
+ list.onchange=updateApply;
+ input.onchange=async()=>{
+  const selection=++revision;
+  list.replaceChildren();
+  candidate={};
+  sourceTimes={};
+  unchanged=[];
+  generated.hidden=true;
+  updateApply();
+  const file=input.files[0];
+  if(!file){status.textContent='选择从电脑下载的数据包。';return;}
+  status.textContent='正在读取数据包…';
+  try{
+   if(file.size>32*1024*1024)throw Error('数据包超过 32 MiB。');
+   const pack=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+   if(pack?.format!=='calendar-atlas-transfer'||pack.version!==1||!pack.files||
+     typeof pack.files['calendar.ics']!=='string'||
+     Object.entries(pack.files).some(([name,text])=>!names.includes(name)||typeof text!=='string')){
+    throw Error('数据包格式无效。');
+   }
+   const current=await getStoredData();
+   if(selection!==revision)return;
+   generated.textContent='数据包生成时间：'+formattedTime(pack.generatedAt);
+   generated.hidden=false;
+   for(const [name,text] of Object.entries(pack.files)){
+    const incoming=pack.sourceModifiedAt?.[name];
+    const saved=current[sourceDateKey(name)];
+    const same=text===current[name];
+    const present=current[name]!==null;
+    const older=present&&timestamp(incoming)!==null&&timestamp(saved)!==null&&timestamp(incoming)<timestamp(saved);
+    const row=document.createElement('div');
+    row.className='package-source-row';
+    const label=document.createElement(same?'span':'label');
+    if(same){
+     unchanged.push(name);
+     label.textContent=packageLabels[name]+'（无变化）';
+    }else{
+     candidate[name]=text;
+     sourceTimes[name]=incoming;
+     label.className='check';
+     const checkbox=document.createElement('input');
+     checkbox.type='checkbox';
+     checkbox.value=name;
+     checkbox.checked=!older;
+     label.append(checkbox,packageLabels[name]+(older?'（可能是旧版本）':present?'（替换）':'（新增）'));
+    }
+    const times=document.createElement('small');
+    times.textContent='电脑来源：'+formattedTime(incoming)+(present?' · 手机来源：'+formattedTime(saved):'');
+    row.append(label,times);
+    list.append(row);
+   }
+   status.textContent=Object.keys(candidate).length?'确认要更新的数据。':'手机上的数据已是这个版本。';
+   updateApply();
+  }catch(error){
+   if(selection===revision)status.textContent='无法读取数据包：'+error.message;
+  }
+ };
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const selected=[...list.querySelectorAll('input:checked')];
+  if(busy||!selected.length)return;
+  busy=true;
+  input.disabled=close.disabled=true;
+  updateApply();
+  status.textContent='正在更新…';
+  try{
+   const updated=selected.map(({value})=>value);
+   const skipped=Object.keys(candidate).filter(name=>!updated.includes(name));
+   await writeFiles(Object.fromEntries(updated.map(name=>[name,candidate[name]])),{
+    sourceModifiedAt:sourceTimes,
+    result:{updated:updated.map(name=>packageLabels[name]),unchanged:unchanged.map(name=>packageLabels[name]),skipped:skipped.map(name=>packageLabels[name])},
+   });
+   location.reload();
+  }catch(error){
+   busy=false;
+   input.disabled=close.disabled=false;
+   status.textContent='更新失败：'+error.message;
+   updateApply();
+  }
+ };
+}
+
+if(importing){
+ const entry=document.getElementById('data-package-action');
+ entry.textContent='导入数据包';
+ entry.hidden=false;
+ entry.onclick=showPackageImport;
+}

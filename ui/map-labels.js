@@ -4,6 +4,24 @@ import { shortRegionName } from '../lib/geo.js';
 import { layoutMapLabels } from '../lib/annual-review.js';
 import { CAPITALS } from './map-geometry.js';
 
+let measurement;
+export function measureMapLabel(text, size = 12, padding = 8) {
+ measurement ??= globalThis.document?.createElement?.('canvas').getContext('2d');
+ if (measurement) measurement.font = '600 ' + size + 'px system-ui';
+ return Math.ceil(measurement?.measureText(text).width ?? Array.from(text).length * size) + padding;
+}
+export function canPlaceMapLabel({ x, y, w, h }, size, placed) {
+ return (
+  x >= w / 2 + 4 &&
+  y >= h / 2 + 4 &&
+  x <= size.x - w / 2 - 4 &&
+  y <= size.y - h / 2 - 4 &&
+  !placed.some(
+   (box) => Math.abs(box.x - x) < (box.w + w) / 2 + 3 && Math.abs(box.y - y) < ((box.h || 16) + h) / 2 + 2,
+  )
+ );
+}
+
 export function createMapLabels({
  map,
  getChina,
@@ -50,7 +68,7 @@ export function createMapLabels({
     coord,
     x,
     y,
-    w: name.length * 12 + 7,
+    w: measureMapLabel(name, 12, 7),
     h: 17,
     offset: compact ? 22 : 0,
     directions: direction,

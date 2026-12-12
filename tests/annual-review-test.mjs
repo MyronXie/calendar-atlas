@@ -3,6 +3,15 @@ import {readFile} from 'node:fs/promises';
 import {cityKey,drawAnnualImage,drawAnnualMap,drawShanghaiMap,mapAttribution,layoutMapLabels,shanghaiDistricts,shanghaiMapPlaces,shanghaiMetroLayers} from '../lib/annual-review.js';
 import {containsPoint,gcjToWgs} from '../lib/geo.js';
 import {palettes} from '../lib/appearance.js';
+import {createMapGeometry} from '../ui/map-geometry.js';
+
+const rings=[[[0,0],[6,0],[6,6],[0,6],[0,0]],[[2,2],[2,4],[4,4],[4,2],[2,2]]];
+const polygon={geometry:{type:'Polygon',coordinates:rings}};
+const geometry=createMapGeometry({getChina:()=>null,getCityBoundaries:()=>null});
+const anchor=geometry.labelPoint(polygon);
+assert.ok(containsPoint([rings],anchor[1],anchor[0]),'label belongs to the polygon, outside its hole');
+assert.equal(geometry.labelPoint(polygon),anchor,'label point is cached by feature');
+
 
 const markerObstacle = {left:66,right:94,top:34,bottom:66};
 const closeLabels = layoutMapLabels([

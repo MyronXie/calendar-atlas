@@ -1,5 +1,6 @@
 // Pure map geometry/label helpers: province capitals table and polygon label points.
-import { geometryPolygons, containsPoint } from '../lib/geo.js';
+import { geometryPolygons } from '../lib/geo.js';
+import polylabel from '../vendor/polylabel.mjs';
 
 export const CAPITALS = {
  北京市: '北京市',
@@ -69,41 +70,8 @@ export function createMapGeometry({ getChina, getCityBoundaries }) {
     }
    }
    if (!best) return null;
-   const outer = best.poly[0];
-   const inside = (x, y) => containsPoint([best.poly], x, y);
-   let a = 0,
-    cx = 0,
-    cy = 0;
-   for (let i = 0, j = outer.length - 1; i < outer.length; j = i++) {
-    const x1 = outer[j][0],
-     y1 = outer[j][1],
-     x2 = outer[i][0],
-     y2 = outer[i][1],
-     cr = x1 * y2 - x2 * y1;
-    a += cr;
-    cx += (x1 + x2) * cr;
-    cy += (y1 + y2) * cr;
-   }
-   const px = a ? cx / (3 * a) : (best.minx + best.maxx) / 2,
-    py = a ? cy / (3 * a) : (best.miny + best.maxy) / 2;
-   if (inside(px, py)) res = [py, px];
-   else {
-    let best2 = null,
-     bd = Infinity;
-    const N = 24;
-    for (let ix = 0; ix < N; ix++)
-     for (let iy = 0; iy < N; iy++) {
-      const x = best.minx + ((best.maxx - best.minx) * (ix + 0.5)) / N,
-       y = best.miny + ((best.maxy - best.miny) * (iy + 0.5)) / N;
-      if (!inside(x, y)) continue;
-      const d = (x - px) * (x - px) + (y - py) * (y - py);
-      if (d < bd) {
-       bd = d;
-       best2 = [y, x];
-      }
-     }
-    res = best2 || [py, px];
-   }
+   const [x, y] = polylabel(best.poly, 0.002);
+   if (Number.isFinite(x) && Number.isFinite(y)) res = [y, x];
   } catch {}
   if (f) labelPtCache.set(f, res);
   return res;

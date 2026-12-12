@@ -97,7 +97,7 @@ export function createAnnualData({
   const china = getChina(),
    cityBoundaries = getCityBoundaries(),
    baseCoords = getBaseCoords();
-  const provinceNames = china.features.map((f) => f.properties.name).filter(Boolean);
+  const provinceNames = (china?.features || []).map((f) => f.properties.name).filter(Boolean);
   for (const name of names) {
    const row = baseCoords.get(normalizePlace(name));
    const position = pos(name);
@@ -127,7 +127,7 @@ export function createAnnualData({
     visits.cities.add(cityKey(province, province));
     continue;
    }
-   const candidates = cityBoundaries.features.filter((f) => f.properties.province === province);
+   const candidates = (cityBoundaries?.features || []).filter((f) => f.properties.province === province);
    const feature =
     candidates.find((f) => f.properties.name === region.city) ||
     candidates.find(

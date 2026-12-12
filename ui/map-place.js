@@ -1,5 +1,6 @@
 // Place-layer rendering: heatmap (lazy leaflet.heat), marker clustering, visit markers.
 import { layoutMapLabels } from '../lib/annual-review.js';
+import { measureMapLabel } from './map-labels.js';
 
 export function mapScaleDistance(map) {
  if (!map.distance) return Infinity;
@@ -20,9 +21,9 @@ export function createMapPlace(deps) {
   map,
   E,
   regionLabelPane,
-  mapPointHint,
   markerNames,
   getPoints,
+  getSelectedPlace,
   getPlaceLayerOptions,
   getActivePlaceBasemap,
   displayPoint,
@@ -33,9 +34,8 @@ export function createMapPlace(deps) {
   placeClusterIcon,
   placeVisitIcon,
   getTouchPreview,
-  setTouchPreview,
   clearTouchPreview,
-  showMapHint,
+  showTouchMapAction,
   isMapTouch,
   stopVisitEvent,
   getMapLevel,
@@ -51,16 +51,20 @@ export function createMapPlace(deps) {
   nameRecords = [],
   nameGroup;
 
- function renderPlaceLabels() {
-  nameLayer?.clearLayers();
-  // Leaflet rounds a 100 px span below 500 m to a displayed scale of 300 m or less.
-  if (!nameRecords.length || mapScaleDistance(map) >= 500) return;
+ function renderPlaceLabels(phase = 'all') {
+  if (phase !== 'ordinary') nameLayer?.clearLayers();
+  if (!nameRecords.length) return;
+  const distance = mapScaleDistance(map);
+  const selectedName = getSelectedPlace();
+  if (phase === 'ordinary' && distance >= 1000) return;
   const { x: width, y: height } = map.getSize();
   const root = $('map');
   const frame = root.getBoundingClientRect();
   const obstacles = [
    ...root.querySelectorAll(
-    '.visit-marker, .place-cluster, .shanghai-station-dot, .shanghai-feature-label.station-label span',
+    phase === 'selected'
+     ? '.visit-marker, .place-cluster, .shanghai-station-dot'
+     : '.visit-marker, .place-cluster, .shanghai-station-dot, .shanghai-feature-label span, .region-label:not(.close-place-label), .close-place-label.is-selected',
    ),
   ].map((item) => {
    const r = item.getBoundingClientRect();
@@ -71,32 +75,41 @@ export function createMapPlace(deps) {
     bottom: r.bottom - frame.top + 2,
    };
   });
-  const context = document.createElement('canvas').getContext('2d');
-  if (context) context.font = '600 12px system-ui';
   const labels = [];
   for (const { marker, name, count } of nameRecords) {
-   if (nameGroup?.getVisibleParent && nameGroup.getVisibleParent(marker) !== marker) continue;
+   const selected = name === selectedName;
+   if ((phase === 'selected' && !selected) || (phase === 'ordinary' && selected)) continue;
+   if (!selected && (distance >= 1000 || (distance >= 500 && count < 2))) continue;
+   if (!selected && nameGroup?.getVisibleParent && nameGroup.getVisibleParent(marker) !== marker) continue;
    const { x, y } = map.latLngToContainerPoint(marker.getLatLng());
    if (x < 0 || y < 0 || x > width || y > height) continue;
-   const title = name.replace(/\([^()]*\)|（[^（）]*）/g, '').trim() || name;
-   const w = Math.min(152, Math.ceil(context?.measureText(title).width ?? title.length * 12) + 10);
+   const title = selected ? name : name.replace(/\([^()]*\)|（[^（）]*）/g, '').trim() || name;
+   const w = Math.min(selected ? 224 : 152, measureMapLabel(title, 12, 10));
    const h = 18;
    const candidates = [18, 24].flatMap((gap) => [
     [x + w / 2 + gap, y],
     [x - w / 2 - gap, y],
    ]);
    candidates.push([x, y - h / 2 - 18], [x, y + h / 2 + 18], [x, y - h / 2 - 25], [x, y + h / 2 + 25]);
-   labels.push({ name: title, count, x, y, w, h, candidates });
+   labels.push({ name: title, count, selected, x, y, w, h, candidates });
   }
-  labels.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'));
+  labels.sort(
+   (a, b) =>
+    Number(b.selected) - Number(a.selected) || b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'),
+  );
   if (!nameLayer) nameLayer = L.layerGroup().addTo(map);
-  for (const { name, x, y, w, h } of layoutMapLabels(labels, { x: 0, y: 0, width, height }, { obstacles })) {
+  const visibleLabels = distance >= 500 ? labels.slice(0, 6) : labels;
+  for (const { name, x, y, w, h, selected } of layoutMapLabels(
+   visibleLabels,
+   { x: 0, y: 0, width, height },
+   { obstacles },
+  )) {
    L.marker(map.containerPointToLatLng([x, y]), {
     pane: regionLabelPane,
     interactive: false,
     keyboard: false,
     icon: L.divIcon({
-     className: 'region-label close-place-label',
+     className: 'region-label close-place-label' + (selected ? ' is-selected' : ''),
      html: E(name),
      iconSize: [w, h],
      iconAnchor: [w / 2, h / 2],
@@ -104,10 +117,10 @@ export function createMapPlace(deps) {
    }).addTo(nameLayer);
   }
  }
- function showPlaceLabels(records, group) {
+ function showPlaceLabels(records, group, paint = true) {
   nameRecords = records;
   nameGroup = group;
-  renderPlaceLabels();
+  if (paint) renderPlaceLabels();
  }
 
  function drawHeat(circles) {
@@ -136,7 +149,7 @@ export function createMapPlace(deps) {
   document.head.append(script);
  }
  const placeClusterOptions = {
-  maxClusterRadius: 45,
+  maxClusterRadius: (zoom) => (zoom <= 12 ? 52 : zoom <= 14 ? 42 : 28),
   showCoverageOnHover: false,
   zoomToBoundsOnClick: false,
   spiderfyOnMaxZoom: false,
@@ -153,19 +166,17 @@ export function createMapPlace(deps) {
      .getAllChildMarkers()
      .map((marker) => markerNames.get(marker))
      .filter(Boolean);
-    const remaining = members.length - 8;
-    setTouchPreview({ layer: cluster });
-    showMapHint(
-     mapPointHint,
-     $('map'),
-     original,
-     [
-      cluster.getChildCount() + ' 个地点 · 再点展开',
-      ...members.slice(0, 8),
-      remaining > 0 ? '另有 ' + remaining + ' 个地点' : '',
-     ]
+    const remaining = members.length - 4;
+    showTouchMapAction(
+     cluster,
+     [cluster.getChildCount() + ' 个地点', ...members.slice(0, 4), remaining > 0 ? '等' : '']
       .filter(Boolean)
-      .join('\n'),
+      .join(' · '),
+     map.getZoom() >= map.getMaxZoom() ? '展开重叠地点' : '放大查看',
+     () => {
+      if (map.getZoom() >= map.getMaxZoom()) cluster.spiderfy();
+      else cluster.zoomToBounds();
+     },
     );
     return;
    }

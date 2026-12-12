@@ -58,6 +58,10 @@ try{
  assert.deepEqual(initial.places,[]);
  const updates=[{location:'Synthetic place',lat:'31.2',lon:'121.4',datum:'wgs84',address:'Test address'}];
  const headers={'Content-Type':'application/json','X-Atlas-Write':'1',Origin:base};
+ for(const init of [{},{method:'POST',headers:{Origin:base}},
+  {method:'POST',headers:{...headers,Origin:'https://example.com'}}]){
+  assert.equal((await request('/api/mobile-share',init)).status,403);
+ }
  const syncRoute='/api/calendar/outlook-sync';
  assert.equal((await request(syncRoute)).status,403);
  assert.equal((await request(syncRoute,{method:'POST',headers:{'X-Atlas-Write':'1'}})).status,403);

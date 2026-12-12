@@ -1,3 +1,4 @@
+import { canPlaceMapLabel, measureMapLabel } from './map-labels.js';
 // Region labels for province/country/city/shanghai map levels (layout + Leaflet markers).
 import { escape as E, validCoord } from '../lib/core.js';
 import { shortRegionName, gcjToWgs } from '../lib/geo.js';
@@ -30,8 +31,7 @@ export function createRegionLabels({
   syncShanghaiStations();
   clearRegionLabels();
   const level = mapLevel();
-  if (level === 'place' || (level === 'country' && !world) || (level === 'shanghai' && !cityBoundaries))
-   return;
+  if (level === 'place' || (level === 'country' && !world)) return;
   const size = map.getSize();
   if (level === 'province') {
    renderProvinceLabels(size);
@@ -39,11 +39,11 @@ export function createRegionLabels({
   }
   const features =
    level === 'shanghai'
-    ? shanghaiLayerOptions.boundaries
+    ? cityBoundaries && shanghaiLayerOptions.boundaries
       ? shanghaiDistricts(cityBoundaries).map((f) => [null, f])
       : []
     : mapRegionFeatures(level);
-  const lit = new Set(points.filter((p) => p?.count > 0).map((p) => p.regionKey));
+  const visits = new Map(points.map((point) => [point.regionKey, point.count || 0]));
   const capName = (f) => {
    const pr = f.properties || {};
    return CAPITALS[pr.province] === pr.name || MUNI.includes(pr.name);
@@ -57,7 +57,8 @@ export function createRegionLabels({
     return {
      f,
      name,
-     lit: lit.has(id),
+     lit: (visits.get(id) || 0) > 0,
+     count: visits.get(id) || 0,
      cap: level === 'city' && capName(f),
      adcode: pr.adcode || 0,
     };
@@ -66,25 +67,24 @@ export function createRegionLabels({
   if (level === 'city') {
    for (const q of points) {
     if (!q?.count || !q.name || features.has(q.regionKey) || !validCoord(q)) continue;
-    entries.push({ f: null, name: q.name, pt: [+q.lat, +q.lon], lit: true, cap: false, adcode: 0 });
+    entries.push({
+     f: null,
+     name: q.name,
+     pt: [+q.lat, +q.lon],
+     lit: true,
+     count: q.count,
+     cap: false,
+     adcode: 0,
+    });
    }
   }
-  const sp = (n) => n === '南昌市' || n === '南昌';
-  entries.sort((a, b) => {
-   if (a.lit !== b.lit) return a.lit ? -1 : 1;
-   if (level === 'city') {
-    const sa = sp(a.name),
-     sb = sp(b.name);
-    if (a.lit) {
-     if (sa !== sb) return sa ? -1 : 1;
-     if (a.cap !== b.cap) return a.cap ? -1 : 1;
-     return a.adcode - b.adcode;
-    }
-    if (a.cap !== b.cap) return a.cap ? -1 : 1;
-    return a.adcode - b.adcode;
-   }
-   return 0;
-  });
+  entries.sort(
+   (a, b) =>
+    Number(b.lit) - Number(a.lit) ||
+    b.count - a.count ||
+    Number(b.cap) - Number(a.cap) ||
+    a.adcode - b.adcode,
+  );
   if (level === 'city') entries = entries.filter((e) => e.lit);
   if (level === 'country') entries = entries.filter((e) => e.lit || /^中国/.test(e.name));
   const placed = [];
@@ -110,9 +110,10 @@ export function createRegionLabels({
    }
    const text = shortRegionName(name);
    const font = level === 'shanghai' ? 13 : 12,
-    w = text.length * (font + 1) + 8;
-   if (placed.some((p) => Math.abs(p.x - pt.x) < (p.w + w) / 2 && Math.abs(p.y - pt.y) < 16)) continue;
-   placed.push({ x: pt.x, y: pt.y, w });
+    w = measureMapLabel(text, font);
+   const box = { x: pt.x, y: pt.y, w, h: font + 4 };
+   if (!canPlaceMapLabel(box, size, placed)) continue;
+   placed.push(box);
    const cls = 'region-label' + (en.lit && level === 'city' ? ' visited-label' : !en.lit ? ' unlit' : '');
    const mk = L.marker(c, {
     pane: regionLabelPane,

@@ -64,6 +64,7 @@ function Show-PreviewAddresses {
   foreach($address in $lan){
     Write-Host ('    http://{0}:{1}/  ({2})' -f $address.IPAddress,$atlasPreviewPort,$address.InterfaceAlias)
   }
+  if($Action -eq 'Menu'){return}
   $first=$lan[0]
   $url=('http://{0}:{1}/' -f $first.IPAddress,$atlasPreviewPort)
   Write-Host '  Scan with your phone camera:'
@@ -181,27 +182,28 @@ function Invoke-AtlasAction([string]$action) {
 }
 
 if($Action -eq 'Menu'){
-  while($true){
-    Write-Host ''
+  $actions=@{'1'='Start';'2'='Stop';'3'='Restart'}
+  $result=@()
+  function Show-AtlasMenu {
+    Clear-Host
     Write-Host 'Calendar Atlas'
-    Write-Host '[1] Start both (desktop + LAN preview)   [2] Stop both   [3] Restart both   [0] Exit'
+    Write-Host '[1] Start both   [2] Stop both   [3] Restart both   [0] Exit'
+    Write-Host ''
+  }
+  while($true){
+    Show-AtlasMenu
+    $result | ForEach-Object { Write-Host $_ }
+    Write-Host ''
     $choice=Read-Host 'Choose an action'
-    switch($choice){
-      '1' {
-        try{Invoke-AtlasAction 'Start'}
-        catch{Write-Host $_.Exception.Message -ForegroundColor Red}
-      }
-      '2' {
-        try{Invoke-AtlasAction 'Stop'}
-        catch{Write-Host $_.Exception.Message -ForegroundColor Red}
-      }
-      '3' {
-        try{Invoke-AtlasAction 'Restart'}
-        catch{Write-Host $_.Exception.Message -ForegroundColor Red}
-      }
-      '0' {return}
-      default {Write-Host 'Select 1, 2, 3 or 0.'}
+    if($choice -eq '0'){return}
+    if(-not $actions.ContainsKey($choice)){
+      $result=@('Select 1, 2, 3 or 0.')
+      continue
     }
+    Show-AtlasMenu
+    Write-Host ($actions[$choice]+' in progress...')
+    try{$result=@(Invoke-AtlasAction $actions[$choice] 6>&1)}
+    catch{$result=@($_.Exception.Message)}
   }
 }else{
   Invoke-AtlasAction $Action

@@ -470,6 +470,15 @@ try{
  await page.waitForFunction(()=>document.body.dataset.mobilePane==='places');
  if(await page.locator('#map-body').isHidden())await page.click('#collapse-map');
  await page.waitForFunction(()=>document.querySelector('#map-body')&&!document.querySelector('#map-body').hidden);
+ await page.selectOption('#level','domestic');
+ const unit=page.getByRole('combobox',{name:'全国统计单位'});
+ await unit.selectOption('city');
+ await page.locator('.domestic-layer-control summary').click();
+ await page.locator('.domestic-layer-control summary').press('Escape');
+ assert.equal(await page.locator('.domestic-layer-control').evaluate(el=>el.open),false);
+ await unit.selectOption('province');
+ assert.equal(await page.locator('.domestic-layer-control').isHidden(),true);
+
  await page.selectOption('#level','shanghai');
  assert.equal(await page.locator('#map-title').textContent(),'地图·上海');
  await page.waitForFunction(()=>document.querySelectorAll('.region-label,.shanghai-feature-label').length>0);
@@ -489,7 +498,16 @@ try{
   await page.waitForFunction(old=>document.querySelector('#map .leaflet-control-scale-line')?.textContent!==old,oldScale);
  }
  await page.locator('#map .shanghai-feature-label.station-label span').first().waitFor();
- assert.match(await shanghaiScale.textContent(),/^(?:500|300|200|100) m$/);
+ const previousShanghaiScale=await shanghaiScale.textContent();
+ assert.match(previousShanghaiScale,/^(?:500|300|200|100) m$/);
+ await page.selectOption('#level','place');
+ await page.waitForFunction(scale=>document.querySelector('#map .leaflet-control-scale-line')?.textContent===scale,previousShanghaiScale);
+ await page.locator('#map .leaflet-control-zoom-in').click();
+ const sharedScale=await page.locator('#map .leaflet-control-scale-line').textContent();
+ assert.notEqual(sharedScale,previousShanghaiScale);
+ await page.selectOption('#level','shanghai');
+ await page.waitForFunction(scale=>document.querySelector('#map .leaflet-control-scale-line')?.textContent===scale,sharedScale);
+
 
  await page.selectOption('#level','country');
  assert.equal(await page.locator('#map-title').textContent(),'地图·国家 / 地区');
@@ -503,7 +521,9 @@ try{
  assert.ok(!countryLabels.some(t=>shLabels.includes(t)),'country level must not keep Shanghai district labels: '+countryLabels.join(','));
  assert.ok(countryLabels.length<10,'country level should only label visited countries + China: '+countryLabels.join(','));
  assert.ok(countryLabels.some(t=>t==='中国'),'country level should label China');
- assert.equal(await page.$$eval('.leaflet-control-scale',els=>els.length),1,'exactly one scale control expected');
+ assert.equal(await page.locator('.leaflet-control-scale').count(),1,'exactly one scale control expected');
+ await page.selectOption('#level','shanghai');
+ await page.waitForFunction(scale=>document.querySelector('#map .leaflet-control-scale-line')?.textContent===scale,sharedScale);
  assert.equal(errors.length,0,'no console/page errors: '+errors.join(' | '));
 
  // --- Mobile report headings and state across primary tabs ---
@@ -725,6 +745,54 @@ try{
    await layout.waitForFunction(()=>!document.querySelector('.app-toolbar').classList.contains('reports-at-end'));
   }
   await layout.close();
+ }
+ {
+  const failureMap=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+  let releaseLandmarks;
+  const delayedLandmarks=new Promise(resolve=>{releaseLandmarks=resolve;});
+  let attempts=0,rejectLandmarks=true;
+  await failureMap.route('**/data/shanghai-landmarks.json',async route=>{
+   attempts++;
+   if(rejectLandmarks){await route.fulfill({status:503,body:''});return;}
+   await delayedLandmarks;
+   await route.continue();
+  });
+  try{
+   await failureMap.goto(origin);
+   await failureMap.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
+   await failureMap.locator('#collapse-map').click();
+   const setSearch=value=>failureMap.locator('#search').evaluate((input,text)=>{
+    input.value=text;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+   },value);
+   await setSearch('nothingmatchesmaptest');
+   await failureMap.locator('#map-empty').waitFor();
+   await setSearch('');
+   await failureMap.locator('#map-empty').waitFor({state:'hidden'});
+   const mapPoint=failureMap.locator('#map .visit-marker, #map .place-cluster').first();
+   await mapPoint.tap();
+   await failureMap.locator('#map-touch-confirm').waitFor();
+   assert.match(await failureMap.locator('#map-touch-confirm').textContent(),/查看详情|放大查看|展开重叠地点/);
+   await failureMap.locator('#map-touch-cancel').click();
+   await failureMap.locator('#map-touch-actions').waitFor({state:'hidden'});
+
+   await failureMap.locator('#level').selectOption('shanghai');
+   await failureMap.locator('#map-retry').waitFor();
+   assert.match(await failureMap.locator('#map-view-status').textContent(),/上海轨交、道路及地标/);
+   await failureMap.locator('#map .region-label').first().waitFor();
+   rejectLandmarks=false;
+   await failureMap.locator('#map-retry').click();
+   await failureMap.locator('#level').selectOption('country');
+   await failureMap.locator('#map .region-label').filter({hasText:/^中国$/}).waitFor();
+   releaseLandmarks();
+   await failureMap.locator('#map-view-feedback').waitFor({state:'hidden'});
+   await failureMap.locator('#level').selectOption('shanghai');
+   await failureMap.locator('#map-view-feedback').waitFor({state:'hidden'});
+   assert.ok(attempts>=2,'Shanghai resource must be retried');
+  }finally{
+   releaseLandmarks();
+   await failureMap.close();
+  }
  }
  console.log('e2e map ok; country labels='+countryLabels.slice(0,8).join(','));
 }finally{

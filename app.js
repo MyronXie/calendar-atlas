@@ -82,7 +82,7 @@ import { createMapIcons } from './ui/map-icons.js';
 import { createLayerMenuFactory } from './ui/map-layer-menu.js';
 import { createMapPlace, mapScaleDistance } from './ui/map-place.js';
 import { createMapGeometry } from './ui/map-geometry.js';
-import { createMapLabels } from './ui/map-labels.js';
+import { canPlaceMapLabel, createMapLabels, measureMapLabel } from './ui/map-labels.js';
 import { createMapShanghai } from './ui/map-shanghai.js';
 import { createMapOverview } from './ui/map-overview.js';
 import { createSources } from './ui/sources.js';
@@ -1487,10 +1487,38 @@ function showMapHint(hint, container, event, label) {
  });
 }
 const mapPointHint = $('map-point-hint');
+const mapTouchActions = $('map-touch-actions');
+let selectedMapPlace;
 const markerNames = new WeakMap();
 function clearTouchPreview() {
  touchPreview = null;
  mapPointHint.hidden = true;
+ mapTouchActions.hidden = true;
+}
+function showTouchMapAction(layer, text, label, action) {
+ mapPointHint.hidden = true;
+ touchPreview = { layer, action };
+ $('map-touch-summary').textContent = text;
+ $('map-touch-confirm').textContent = label;
+ mapTouchActions.hidden = false;
+}
+$('map-touch-cancel').onclick = () => {
+ clearTouchPreview();
+ $('map').focus({ preventScroll: true });
+};
+$('map-touch-confirm').onclick = () => {
+ const action = touchPreview?.action;
+ clearTouchPreview();
+ $('map').focus({ preventScroll: true });
+ action?.();
+};
+function selectMapPlace(name) {
+ selectedMapPlace = name;
+ finishRegionZoom();
+}
+function openMapPlace(name) {
+ selectMapPlace(name);
+ placeInsights.showPlace(name);
 }
 function bindMapVisit(layer, text, action, visit) {
  const container = $('map');
@@ -1513,18 +1541,23 @@ function bindMapVisit(layer, text, action, visit) {
    const held = Number.isFinite(touchedAt) && Date.now() - touchedAt >= 500;
    if (touchPreview?.layer !== layer && !held) {
     clearTouchPreview();
-    touchPreview = { layer };
-    show(event, text + (visit ? '\n再点查看详情' : '\n再点筛选此区域'));
+    if (visit) selectMapPlace(visit().name);
+    showTouchMapAction(
+     layer,
+     text,
+     visit ? '查看详情' : '筛选此区域',
+     visit ? () => openMapPlace(visit().name) : action,
+    );
     return;
    }
    if (visit) {
-    placeInsights.showPlace(visit().name);
+    openMapPlace(visit().name);
     clearTouchPreview();
     return;
    }
   }
   clearTouchPreview();
-  if (visit) placeInsights.showPlace(visit().name);
+  if (visit) openMapPlace(visit().name);
   else action();
  });
  layer.on('contextmenu', (event) => {
@@ -1534,7 +1567,7 @@ function bindMapVisit(layer, text, action, visit) {
   original.preventDefault?.();
   ignoreTouchClickUntil = Date.now() + 750;
   clearTouchPreview();
-  if (visit) placeInsights.showPlace(visit().name);
+  if (visit) openMapPlace(visit().name);
   else action();
  });
  layer.on('dblclick', (event) => {
@@ -1662,9 +1695,9 @@ const mapPlace = createMapPlace({
  map,
  E,
  regionLabelPane,
- mapPointHint,
  markerNames,
  getPoints: () => runtime.points,
+ getSelectedPlace: () => selectedMapPlace,
  getPlaceLayerOptions: () => placeLayerOptions,
  getActivePlaceBasemap: () => activePlaceBasemap,
  displayPoint,
@@ -1675,11 +1708,8 @@ const mapPlace = createMapPlace({
  placeClusterIcon,
  placeVisitIcon,
  getTouchPreview: () => touchPreview,
- setTouchPreview: (value) => {
-  touchPreview = value;
- },
+ showTouchMapAction,
  clearTouchPreview,
- showMapHint,
  isMapTouch,
  stopVisitEvent,
  getMapLevel: () => mapLevel(),
@@ -1692,15 +1722,23 @@ function draw() {
  if ($('map-body').hidden) return;
  clearTouchPreview();
  shanghaiLayerControl.hidden = mapLevel() !== 'shanghai';
- domesticLayerControl.hidden = !isDomesticLevel(mapLevel());
- domesticLayerControl.querySelector('summary').textContent =
-  runtime.domesticLevel === 'city' ? '图层 · 城市' : '图层 · 省份';
- for (const radio of domesticLayerControl.querySelectorAll('input[type="radio"]'))
-  radio.checked = radio.value === runtime.domesticLevel;
- for (const input of domesticLayerControl.querySelectorAll('input[type="checkbox"]'))
-  input.closest('label').hidden = mapLevel() !== 'city';
+ const action = mapLevel() === 'place' ? '适配结果' : '重置视野';
+ $('reset').setAttribute('aria-label', action);
+ $('reset').title = action + '，保留当前筛选';
+ $('map-reset-label').textContent = action;
+ const domestic = $('domestic-map-level');
+ domestic.hidden = !isDomesticLevel(mapLevel());
+ domestic.value = runtime.domesticLevel;
+ domesticLayerControl.querySelector('summary').textContent = '边界';
+ domesticLayerControl.hidden = mapLevel() !== 'city';
+ for (const control of [shanghaiLayerControl, domesticLayerControl, placeToggles]) {
+  if (control.hidden) control.open = false;
+ }
  placeToggles.hidden = mapLevel() !== 'place';
+ if (placeToggles.hidden) placeToggles.open = false;
+ $('map-tiles-feedback').hidden = mapLevel() !== 'place' || !placeTileFailed;
  if (mapLevel() !== 'place') {
+  $('map-empty').hidden = true;
   drawOverview();
   return;
  }
@@ -1719,6 +1757,7 @@ function draw() {
  $('provider').disabled = false;
  $('provider').style.display = '';
  drawPlaceMarkers(placeLayerOptions.heatmap);
+ $('map-empty').hidden = runtime.points.some(validCoord);
 }
 let restoreSettingsAfterPick = false;
 function finishPlacePick(latlng) {
@@ -1764,6 +1803,10 @@ $('pickpoint').onclick = async () => {
  $('map-pick').hidden = false;
  $('map').focus?.({ preventScroll: true });
  $('map').scrollIntoView?.({ block: 'center' });
+};
+$('domestic-map-level').onchange = () => {
+ runtime.domesticLevel = $('domestic-map-level').value;
+ void loadMainMap();
 };
 $('reset').onclick = () => {
  if (mapLevel() === 'shanghai') fitOverview();
@@ -2899,7 +2942,15 @@ function displayPoint(lat, lon) {
   ? wgsToGcj(lat, lon)
   : [lat, lon];
 }
+let placeTileFailed = false;
+$('map-tiles-retry').onclick = () => setProvider();
+$('map-tiles-change').onclick = () => {
+ placeToggles.open = true;
+ $('provider').focus();
+};
 function setProvider(redraw = true) {
+ placeTileFailed = false;
+ $('map-tiles-feedback').hidden = true;
  const provider = preferredPlaceBasemap(),
   previous = tiles && map.hasLayer(tiles) ? activePlaceBasemap : null;
  if (tiles) map.removeLayer(tiles);
@@ -2917,11 +2968,14 @@ function setProvider(redraw = true) {
   if (provider === darkBasemap && !loaded) {
    darkTilesFailed = true;
    setProvider();
-  } else $('mapnotice').textContent = '底图加载失败。请检查网络，或从「底图」菜单切换供应商。';
+  } else if (mapLevel() === 'place') {
+   placeTileFailed = true;
+   $('map-tiles-feedback').hidden = false;
+  }
  });
  layer.on('tileload', () => {
   loaded = true;
-  if (tiles === layer) $('mapnotice').textContent = '';
+  if (tiles === layer && !placeTileFailed) $('map-tiles-feedback').hidden = true;
  });
  if (previous && Boolean(previous.gcj02) !== Boolean(provider.gcj02)) {
   const { lat, lng } = map.getCenter();
@@ -2962,22 +3016,6 @@ function fitOverview() {
   );
  } else if (bounds?.isValid()) map.fitBounds(bounds, { padding: [35, 35], maxZoom: 5 });
  else map.setView([30, 105], 3);
-}
-async function enterShanghaiMap() {
- showShanghaiCenter();
- if (!runtime.cityBoundaries || !shanghaiLandmarks) {
-  drawOverview();
-  $('mapnotice').textContent = '正在加载上海地图…';
-  try {
-   await Promise.all([loadCityBoundaries(), loadShanghaiLandmarks()]);
-  } catch {
-   if (mapLevel() === 'shanghai')
-    $('mapnotice').textContent = '上海地图数据读取失败。请检查网络，然后收起再展开地点面板。';
-   return;
-  }
- }
- if (mapLevel() !== 'shanghai') return;
- draw();
 }
 function showShanghaiCenter() {
  map.options.zoomSnap = 1;
@@ -3049,7 +3087,14 @@ const regionLabelsUi = createRegionLabels({
  getPoints: () => runtime.points,
  getRegionLabels: () => regionLabels,
 });
-const renderRegionLabels = () => regionLabelsUi.renderRegionLabels();
+const renderRegionLabels = () => {
+ if (mapLevel() === 'shanghai') mapPlace.renderPlaceLabels('selected');
+ regionLabelsUi.renderRegionLabels();
+ if (mapLevel() === 'shanghai') {
+  mapPlace.renderPlaceLabels('ordinary');
+  renderShanghaiFeatureLabels([], map.getSize(), true);
+ }
+};
 const mapOverview = createMapOverview({
  $,
  map,
@@ -3064,7 +3109,6 @@ const mapOverview = createMapOverview({
  getThemeKey: () => runtime.currentTheme,
  getAllCityBorders: () => runtime.allCityBorders,
  getHighlightCityProvinces: () => runtime.highlightCityProvinces,
- getOverviewLevel: () => runtime.overviewLevel,
  setOverviewLevel: (value) => {
   runtime.overviewLevel = value;
  },
@@ -3075,12 +3119,9 @@ const mapOverview = createMapOverview({
  getTiles: () => tiles,
  clearMarkers: () => mapPlace.clearMarkers(),
  clearOverview,
- fitOverview,
- isDomesticLevel,
  renderCapitals,
  renderRegionLabels,
  drawShanghaiOverview: (...args) => drawShanghaiOverview(...args),
- loadVisitedCityBoundaries,
  mapRegionFeatures,
  shortRegionName,
  validCoord,
@@ -3104,7 +3145,7 @@ map.on('zoom', (event) => {
 });
 function finishRegionZoom() {
  if (mapLevel() !== 'place') renderRegionLabels();
- mapPlace.renderPlaceLabels();
+ else mapPlace.renderPlaceLabels();
  $('map').classList.remove('vector-pinching');
 }
 map.on('moveend', finishRegionZoom);
@@ -3540,6 +3581,66 @@ function openDataSettings() {
  $('settings-data-tab').focus?.({ preventScroll: true });
 }
 $('inspect-data-sources').onclick = openDataSettings;
+if (!mobileSource) {
+ const entry = $('data-package-action');
+ entry.hidden = false;
+ entry.onclick = async () => {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'atlas-dialog data-package-dialog';
+  dialog.setAttribute('aria-labelledby', 'export-package-title');
+  dialog.innerHTML =
+   '<header class="atlas-dialog-head"><h2 id="export-package-title">导出数据包</h2><button class="round-control dialog-action" type="button" aria-label="关闭">' +
+   entityIcon('dialog-close') +
+   '</button></header><p>用同一可信 Wi-Fi 下的手机扫码，下载后在手机版的「设置 → 数据 → 导入数据包」中打开。</p><p role="status">正在生成二维码…</p><label hidden>局域网地址 <select></select></label><img hidden alt="手机取包二维码" width="240" height="240"><a hidden>打开取包页</a>';
+  const status = dialog.querySelector('[role="status"]');
+  const select = dialog.querySelector('select');
+  const image = dialog.querySelector('img');
+  const link = dialog.querySelector('a');
+  const controller = new AbortController();
+  let expiry;
+  dialog.querySelector('button').onclick = () => dialog.close();
+  dialog.onclose = () => {
+   controller.abort();
+   clearTimeout(expiry);
+   dialog.remove();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+  try {
+   const response = await fetch('api/mobile-share', {
+    method: 'POST',
+    headers: { 'X-Atlas-Write': '1' },
+    signal: controller.signal,
+   });
+   const { links, expires, error } = await response.json();
+   if (!response.ok) throw Error(error || '无法创建下载链接。');
+   if (!dialog.open) return;
+   const displayLink = () => {
+    const selected = links[select.selectedIndex];
+    image.src = selected.qr;
+    link.href = selected.url;
+   };
+   for (const { url } of links) select.add(new Option(new URL(url).host));
+   select.onchange = displayLink;
+   select.parentElement.hidden = links.length < 2;
+   displayLink();
+   image.hidden = link.hidden = false;
+   link.target = '_blank';
+   link.rel = 'noreferrer';
+   status.textContent = '链接 5 分钟后失效。';
+   expiry = setTimeout(
+    () => {
+     status.textContent = '链接已失效，请关闭后重新导出。';
+     image.hidden = link.hidden = select.parentElement.hidden = true;
+    },
+    Math.max(0, expires - Date.now()),
+   );
+  } catch (error) {
+   if (dialog.open) status.textContent = '导出失败：' + error.message;
+  }
+ };
+}
+
 const busySources = new Set();
 async function updateSource(key, button, file) {
  if (busySources.has(key)) return;
@@ -3738,53 +3839,120 @@ function loadChina() {
   });
  return chinaRequest;
 }
+let mainMapRequest = 0;
+let visibleMapView;
+const mapViewports = new Map();
+function placeShanghaiViewport(view, destination, viewport) {
+ if (
+  !viewport ||
+  !viewport.center ||
+  !['place', 'shanghai'].includes(view) ||
+  !['place', 'shanghai'].includes(destination)
+ )
+  return null;
+ const { lat, lng } = viewport.center;
+ const [latitude, longitude] = view === 'place' && viewport.gcj02 ? gcjToWgs(lat, lng) : [lat, lng];
+ if (
+  !Number.isFinite(latitude) ||
+  !Number.isFinite(longitude) ||
+  latitude < 30.55 ||
+  latitude > 31.95 ||
+  longitude < 120.75 ||
+  longitude > 122.15
+ )
+  return null;
+ return viewport.zoom >= 8 ? { center: [latitude, longitude], zoom: viewport.zoom } : null;
+}
+function showMapFeedback(message = '', retry = false) {
+ $('map-view-status').textContent = message;
+ $('map-retry').hidden = !retry;
+ $('map-view-feedback').hidden = !message;
+}
+$('map-retry').onclick = () => void loadMainMap();
+
 async function loadMainMap() {
- const selection = $('level').selectedOptions?.[0]?.textContent;
+ const selector = $('level');
+ const selection = selector.selectedOptions?.[0]?.textContent;
  if (selection) $('map-view-title').textContent = selection;
  if ($('map-body').hidden) return;
- const level = mapLevel(),
-  chinaWasReady = Boolean(runtime.china);
- if (level !== 'place') $('map').classList.add('is-loading');
- if (level === 'place') {
-  renderMapResults(true);
-  if (chinaWasReady && cityIndex.length) return;
- } else {
-  draw();
-  $('mapnotice').textContent = '正在加载地图…';
- }
- try {
-  await Promise.all([loadChina(), loadCityIndex().catch(() => {}), level === 'country' ? loadWorld() : null]);
- } catch {
-  $('map').classList.remove('is-loading');
-  if (!$('map-body').hidden && mapLevel() === level)
-   $('mapnotice').textContent = '地图数据读取失败。请检查网络，然后收起再展开地点面板。';
-  return;
- }
- if ($('map-body').hidden || mapLevel() !== level) {
-  $('map').classList.remove('is-loading');
-  return;
- }
- if (level === 'shanghai') await enterShanghaiMap();
- else renderMapResults(true);
- $('map').classList.remove('is-loading');
-}
-let visitedCityRequest;
-function loadVisitedCityBoundaries() {
- if (runtime.cityBoundaries || visitedCityRequest) return;
- visitedCityRequest = loadCityBoundaries()
-  .then(() => {
-   cache.clear();
-   if (mapLevel() === 'city') {
-    buildPoints();
-    drawOverview();
-   }
-  })
-  .catch((error) => {
-   if (mapLevel() === 'city') $('mapnotice').textContent = error.message;
-  })
-  .finally(() => {
-   visitedCityRequest = null;
+
+ const request = ++mainMapRequest;
+ const level = mapLevel();
+ const view = selector.value;
+ const changedView = visibleMapView !== view;
+ const previousView = visibleMapView;
+ if (changedView && previousView) {
+  mapViewports.set(previousView, {
+   center: map.getCenter(),
+   zoom: map.getZoom(),
+   gcj02: previousView === 'place' && Boolean(activePlaceBasemap?.gcj02),
   });
+ }
+ visibleMapView = view;
+ const current = () => request === mainMapRequest && !$('map-body').hidden && mapLevel() === level;
+ const shared = changedView
+  ? placeShanghaiViewport(previousView, view, mapViewports.get(previousView))
+  : null;
+ const saved = shared || mapViewports.get(view);
+ const loading = [];
+ const requireLayer = (ready, name, load) => {
+  if (!ready) loading.push({ name, promise: load() });
+ };
+ if (view === 'place') {
+  requireLayer(runtime.china, '全国边界', loadChina);
+  requireLayer(cityIndex.length, '城市索引', loadCityIndex);
+ } else if (view === 'shanghai') {
+  requireLayer(runtime.cityBoundaries, '上海区界', () => loadCityBoundaries(false));
+  requireLayer(shanghaiLandmarks, '上海轨交、道路及地标', loadShanghaiLandmarks);
+ } else if (view === 'country') {
+  requireLayer(runtime.world, '国家和地区边界', () => loadWorld(false));
+ } else {
+  requireLayer(runtime.china, '全国边界', loadChina);
+  requireLayer(level !== 'city' || cityIndex.length, '城市索引', loadCityIndex);
+  requireLayer(level !== 'city' || runtime.cityBoundaries, '城市边界', () => loadCityBoundaries(false));
+ }
+ const pending = view === 'place' ? '' : loading.map((layer) => layer.name).join('、');
+ $('map').classList.toggle('is-loading', Boolean(pending) && view !== 'shanghai');
+ showMapFeedback(
+  pending
+   ? '正在加载' + pending + '…' + (level === 'city' ? ' 城市边界就绪前，在可定位的位置显示点位。' : '')
+   : '',
+ );
+ if (changedView && view === 'shanghai' && !saved) showShanghaiCenter();
+ renderMapResults();
+ if (changedView) {
+  if (saved) {
+   let center = saved.center;
+   if (view === 'place' && Boolean(saved.gcj02) !== Boolean(activePlaceBasemap?.gcj02)) {
+    const lat = center.lat ?? center[0],
+     lng = center.lng ?? center[1];
+    if (shared || isMainland(lat, lng)) center = saved.gcj02 ? gcjToWgs(lat, lng) : wgsToGcj(lat, lng);
+   }
+   map.setView(center, saved.zoom, { animate: false });
+  } else if (view !== 'shanghai') fitPoints();
+ }
+ if (!loading.length) return;
+
+ const results = await Promise.allSettled(
+  loading.map((layer) =>
+   layer.promise.then(() => {
+    if (!current()) return;
+    cache.clear();
+    renderMapResults();
+   }),
+  ),
+ );
+ if (request !== mainMapRequest) return;
+ $('map').classList.remove('is-loading');
+ if (!current()) return;
+ if (!saved && changedView && view !== 'place' && view !== 'shanghai') fitPoints();
+ const failed = loading
+  .filter((layer, index) => results[index].status === 'rejected')
+  .map((layer) => layer.name);
+ showMapFeedback(
+  failed.length ? '无法加载' + failed.join('、') + '。' + (level === 'city' ? ' 保留可用点位。' : '') : '',
+  failed.length > 0,
+ );
 }
 let annualAvailableYears = [];
 const annualData = createAnnualData({
@@ -3889,41 +4057,16 @@ domesticLayerMenu.onAdd = () => {
  domesticLayerControl = createMapLayerMenu(
   'domestic-layer-control',
   [
-   ['province', '按省份', 'domestic-view'],
-   ['city', '按城市', 'domestic-view'],
    ['all-boundaries', '全部边界'],
-   ['highlight-provinces', '高亮到访省份'],
+   ['highlight-provinces', '高亮省份'],
   ],
-  (key) =>
-   key === 'all-boundaries'
-    ? runtime.allCityBorders
-    : key === 'highlight-provinces'
-      ? runtime.highlightCityProvinces
-      : key === runtime.domesticLevel,
+  (key) => (key === 'all-boundaries' ? runtime.allCityBorders : runtime.highlightCityProvinces),
   (name, checked) => {
-   if (isDomesticLevel(name)) {
-    runtime.domesticLevel = name;
-    buildPoints();
-    return;
+   if (name === 'highlight-provinces') runtime.highlightCityProvinces = checked;
+   else {
+    runtime.allCityBorders = checked;
+    if (checked && !runtime.cityBoundaries) void loadMainMap();
    }
-   if (name === 'highlight-provinces') {
-    runtime.highlightCityProvinces = checked;
-    return;
-   }
-   runtime.allCityBorders = checked;
-   if (!checked || runtime.cityBoundaries) return;
-   loadCityBoundaries()
-    .then(() => {
-     if (mapLevel() === 'city') {
-      buildPoints();
-      draw();
-     }
-    })
-    .catch((error) => {
-     runtime.allCityBorders = false;
-     domesticLayerControl.querySelector('[name="all-boundaries"]').checked = false;
-     if (mapLevel() === 'city') $('mapnotice').textContent = error.message;
-    });
   },
  );
  return domesticLayerControl;
@@ -3949,6 +4092,10 @@ shanghaiToggles.onAdd = () => {
  return shanghaiLayerControl;
 };
 shanghaiToggles.addTo(map);
+const mainLayerMenus = [placeToggles, domesticLayerControl, shanghaiLayerControl];
+document.addEventListener?.('pointerdown', (event) => {
+ for (const menu of mainLayerMenus) if (menu.open && !menu.contains(event.target)) menu.open = false;
+});
 async function loadShanghaiLandmarks() {
  if (shanghaiLandmarks) return;
  shanghaiLandmarkRequest ??= fetch('data/shanghai-landmarks.json')
@@ -3965,8 +4112,7 @@ const shanghaiAttribution =
  '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">' +
  mapAttribution +
  '</a>';
-const shanghaiLabelZoom = 14,
- shanghaiStationZoom = 14;
+const shanghaiStationZoom = 14;
 function shortMetroLine(name) {
  return name.replace(/号线$/, '');
 }
@@ -4000,21 +4146,16 @@ function syncShanghaiStations() {
  }
  if (!visible && map.hasLayer(stations)) stations.remove();
 }
-function renderShanghaiFeatureLabels(placed, size) {
- if (!shanghaiLandmarks) return;
+function renderShanghaiFeatureLabels(placed, size, decorationsOnly = false) {
  const zoom = map.getZoom();
+ if (!shanghaiLandmarks || !Number.isFinite(zoom)) return;
  if (shanghaiLayerOptions.metro && zoom >= shanghaiStationZoom && shanghaiBase) {
   shanghaiBase.stations.eachLayer((marker) => {
    const { x, y } = map.latLngToContainerPoint(marker.getLatLng());
    if (x >= 0 && x <= size.x && y >= 0 && y <= size.y) placed.push({ x, y, w: 8, h: 8 });
   });
  }
- const available = ({ x, y, w, h }) =>
-  x > w / 2 + 4 &&
-  x < size.x - w / 2 - 4 &&
-  y > h / 2 + 4 &&
-  y < size.y - h / 2 - 4 &&
-  !placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 4 && Math.abs(p.y - y) < ((p.h || 16) + h) / 2 + 2);
+ const available = (box) => canPlaceMapLabel(box, size, placed);
  function addLabel(name, point, angle, box, className, color) {
   placed.push(box);
   const icon = L.divIcon({
@@ -4039,16 +4180,33 @@ function renderShanghaiFeatureLabels(placed, size) {
    }).addTo(map),
   );
  }
- if (shanghaiLayerOptions.metro && mapScaleDistance(map) < 1000) {
+ const scale = mapScaleDistance(map);
+ const frame = $('map').getBoundingClientRect();
+ const obstacleSelector = decorationsOnly
+  ? '.visit-marker, .place-cluster, .region-label, .station-label span'
+  : '.visit-marker, .place-cluster, .close-place-label.is-selected';
+ for (const item of $('map').querySelectorAll(obstacleSelector)) {
+  const rect = item.getBoundingClientRect();
+  placed.push({
+   x: (rect.left + rect.right) / 2 - frame.left,
+   y: (rect.top + rect.bottom) / 2 - frame.top,
+   w: rect.width,
+   h: rect.height,
+  });
+ }
+ if (!decorationsOnly && shanghaiLayerOptions.metro && scale < 1600) {
   const shown = new Map();
-  const stations = [...shanghaiLandmarks.stations].sort((a, b) => b.platforms.length - a.platforms.length);
-  for (const { name, platforms } of stations) {
+  const stations = shanghaiLandmarks.stations
+   .map((station) => ({ ...station, lines: new Set(station.platforms.map((platform) => platform.ref)).size }))
+   .sort((a, b) => b.lines - a.lines);
+  for (const { name, platforms, lines } of stations) {
+   if (scale >= 1000 && lines < 2) continue;
    for (const {
     coordinates: [lon, lat],
    } of platforms) {
     const { x, y } = map.latLngToContainerPoint([lat, lon]);
     if (shown.get(name)?.some((p) => Math.hypot(p.x - x, p.y - y) < 48)) continue;
-    const w = name.length * 12 + 6,
+    const w = measureMapLabel(name, 12, 6),
      h = 14;
     const options = [
      { x: x + w / 2 + 8, y, w, h },
@@ -4064,19 +4222,20 @@ function renderShanghaiFeatureLabels(placed, size) {
    }
   }
  }
- if (shanghaiLayerOptions.landmarks) {
+ if (!decorationsOnly) return;
+ if (shanghaiLayerOptions.landmarks && scale < 1800) {
   for (const {
    name,
    coordinates: [lon, lat],
   } of shanghaiLandmarks.landmarks) {
    const { x, y } = map.latLngToContainerPoint([lat, lon]);
-   const box = { x, y: y - 13, w: name.length * 11 + 6, h: 13 };
+   const box = { x, y: y - 13, w: measureMapLabel(name, 11, 6), h: 13 };
    if (available(box)) addLabel(name, [x, y - 13], 0, box, 'landmark-label');
   }
  }
  if (zoom >= 13)
   for (const { name, lines } of shanghaiLandmarks.rivers) addLineLabel(name, lines, 'river-label');
- if (zoom < shanghaiLabelZoom) return;
+ if (scale >= 700) return;
  if (shanghaiLayerOptions.metro) {
   for (const { name, color, lines, sharedLines, branching } of shanghaiLandmarks.metro) {
    if (branching) {
@@ -4096,7 +4255,7 @@ function renderShanghaiFeatureLabels(placed, size) {
   }
  }
  function addLineLabel(name, lines, className, color) {
-  const w = name.length * 11 + 4,
+  const w = measureMapLabel(name, 11, 4),
    h = 13;
   let best,
    distance = Infinity;
@@ -4169,7 +4328,7 @@ const mapShanghai = createMapShanghai({
  bindMapVisit,
  setEntityFilter,
  renderRegionLabels,
- showPlaceLabels: mapPlace.showPlaceLabels,
+ showPlaceLabels: (records, group) => mapPlace.showPlaceLabels(records, group, false),
 });
 const drawShanghaiOverview = () => mapShanghai.drawShanghaiOverview();
 function setupAnnualMonths(report, highlight, palette, selected, period) {
@@ -4820,21 +4979,9 @@ createCommandPalette({
  notify: (message) => toast.show(message),
 });
 
-function renderEventSkeleton(count = 6) {
- const rows = Array.from(
-  { length: count },
-  () =>
-   '<div class="skeleton-row"><span class="skeleton-block skeleton-time"></span><span class="skeleton-block skeleton-title"></span></div>',
- ).join('');
- $('events').innerHTML =
-  '<div class="event-skeleton" role="status" aria-label="正在载入事件"><div class="loading-state"><span class="loading-label">正在加载日历数据…</span><span class="loading-bar"></span></div>' +
-  rows +
-  '</div>';
-}
 setupShortcuts();
 
 async function startAtlas() {
- renderEventSkeleton();
  let placesReady = false;
  const placeRequest = Promise.allSettled([
   readCSV().then(() => {
@@ -4878,6 +5025,20 @@ async function startAtlas() {
  if (!mobileSource || mobileImport) void updateDataTimes();
 }
 await startAtlas();
+if (mobileImport) {
+ try {
+  const response = await fetch('api/package-result', { method: 'POST' });
+  if (response.ok) {
+   const result = await response.json();
+   if (result) {
+    const parts = ['已导入 ' + result.updated.join('、')];
+    if (result.unchanged.length) parts.push(result.unchanged.join('、') + '无变化');
+    if (result.skipped.length) parts.push(result.skipped.join('、') + '未导入');
+    showSourceToast(parts.join('，'));
+   }
+  }
+ } catch {}
+}
 if (
  document.body?.classList?.contains?.('drawer-closed') &&
  !globalThis.matchMedia?.('(max-width: 650px)').matches

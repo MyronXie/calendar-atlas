@@ -11,7 +11,6 @@ export function createMapShanghai(deps) {
   E,
   colors,
   getNightMode,
-  getChina,
   getCityBoundaries,
   getShanghaiLandmarks,
   getShanghaiBase,
@@ -37,17 +36,19 @@ export function createMapShanghai(deps) {
  } = deps;
 
  function drawShanghaiOverview() {
-  const china = getChina(),
-   cityBoundaries = getCityBoundaries(),
+  const cityBoundaries = getCityBoundaries(),
    shanghaiLandmarks = getShanghaiLandmarks();
-  if (!china || !cityBoundaries || !shanghaiLandmarks) return;
   setOverviewLevel('shanghai');
   $('map').classList.add('shanghai-overview');
   map.setMinZoom(8);
   map.setMaxZoom(18);
   let shanghaiBase = getShanghaiBase();
-  if (!shanghaiBase) {
-   const features = shanghaiDistricts(cityBoundaries);
+  if (
+   !shanghaiBase ||
+   shanghaiBase.cityBoundaries !== cityBoundaries ||
+   shanghaiBase.shanghaiLandmarks !== shanghaiLandmarks
+  ) {
+   const features = cityBoundaries ? shanghaiDistricts(cityBoundaries) : [];
    const districts = { type: 'FeatureCollection', features };
    const districtOptions = {
     coordsToLatLng: ([lon, lat]) => L.latLng(...gcjToWgs(lat, lon)),
@@ -59,7 +60,7 @@ export function createMapShanghai(deps) {
     style: { weight: 0.8, dashArray: '4 4', fill: false },
    });
    const toLatLng = (lines) => lines.map((line) => line.map(([lon, lat]) => [lat, lon]));
-   const { waterAreas, features: landmarks } = shanghaiLandmarks;
+   const { waterAreas, features: landmarks } = shanghaiLandmarks || { waterAreas: [], features: [] };
    const water = L.layerGroup(
     waterAreas.map((rings) =>
      L.polygon(toLatLng(rings), {
@@ -89,25 +90,27 @@ export function createMapShanghai(deps) {
      ),
    );
    const metro = L.layerGroup(
-    shanghaiMetroLayers(shanghaiLandmarks).map(({ name, color, lines, shared, railway, dashArray }) => {
-     const striped = shared || railway;
-     return L.polyline(toLatLng(lines), {
-      color,
-      weight: striped ? 2.1 : 1.65,
-      opacity: striped ? 1 : 0.85,
-      lineCap: striped ? 'butt' : 'round',
-      dashArray,
-     }).bindTooltip(E(name.replace(/号线$/, '')), { sticky: true });
-    }),
+    (shanghaiLandmarks ? shanghaiMetroLayers(shanghaiLandmarks) : []).map(
+     ({ name, color, lines, shared, railway, dashArray }) => {
+      const striped = shared || railway;
+      return L.polyline(toLatLng(lines), {
+       color,
+       weight: striped ? 2.1 : 1.65,
+       opacity: striped ? 1 : 0.85,
+       lineCap: striped ? 'butt' : 'round',
+       dashArray,
+      }).bindTooltip(E(name.replace(/号线$/, '')), { sticky: true });
+     },
+    ),
    );
-   const stations = createShanghaiStations(shanghaiLandmarks);
+   const stations = shanghaiLandmarks ? createShanghaiStations(shanghaiLandmarks) : L.layerGroup();
    const symbols = {
     airport: '✈',
     station: '<span class="shanghai-rail-station-symbol" aria-hidden="true"></span>',
     attraction: '◆',
    };
    const landmarksLayer = L.layerGroup(
-    shanghaiLandmarks.landmarks.map(({ name, kind, coordinates: [lon, lat] }) => {
+    (shanghaiLandmarks?.landmarks || []).map(({ name, kind, coordinates: [lon, lat] }) => {
      const icon = L.divIcon({
       className: 'shanghai-landmark-icon ' + kind,
       html: symbols[kind],
@@ -119,7 +122,18 @@ export function createMapShanghai(deps) {
      });
     }),
    );
-   shanghaiBase = { land, borders, water, roads, crossings, metro, stations, landmarks: landmarksLayer };
+   shanghaiBase = {
+    land,
+    borders,
+    water,
+    roads,
+    crossings,
+    metro,
+    stations,
+    landmarks: landmarksLayer,
+    cityBoundaries,
+    shanghaiLandmarks,
+   };
    setShanghaiBase(shanghaiBase);
   }
   const { land, borders, water, roads, crossings, metro, landmarks } = shanghaiBase;
@@ -143,7 +157,11 @@ export function createMapShanghai(deps) {
   const places = new Map(counts('places'));
   const mapPlaces = annualVisits(places.keys()).shanghaiPoints;
   const visits = shanghaiLayerOptions.aggregate
-   ? visitClusters({ ...placeClusterOptions, maxClusterRadius: 36, clusterPane: shanghaiClusterPane })
+   ? visitClusters({
+      ...placeClusterOptions,
+      maxClusterRadius: (zoom) => (zoom <= 12 ? 44 : zoom <= 14 ? 36 : 26),
+      clusterPane: shanghaiClusterPane,
+     })
    : L.layerGroup();
   const markers = [];
   const labels = [];
@@ -164,8 +182,8 @@ export function createMapShanghai(deps) {
   else for (const marker of markers) visits.addLayer(marker);
   visits.addTo(map);
   overviewLayers.push(visits);
-  renderRegionLabels();
   showPlaceLabels(labels, visits);
+  renderRegionLabels();
  }
  return { drawShanghaiOverview };
 }
