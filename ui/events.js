@@ -39,7 +39,8 @@ export function createEventsView(deps) {
   getEventRows,
   getFiltered,
   getAppliedCriteria,
-  setActiveCriteria,
+  resetFilters,
+  suggestFilters,
   getActiveCriteria,
   getEventColumns,
   getLimit,
@@ -74,6 +75,7 @@ export function createEventsView(deps) {
   );
   const showPlaces = eventColumns.places || forcePlaces,
    showPeople = eventColumns.people || forcePeople;
+  const suggestion = !rows.length && appliedCriteria.length ? suggestFilters() : null;
   container.classList.toggle('hide-places', !showPlaces);
   container.classList.toggle('hide-people', !showPeople);
   let previousDay = '';
@@ -176,8 +178,11 @@ export function createEventsView(deps) {
     (appliedCriteria.length
      ? emptyState({
         icon: 'event',
-        text: '当前筛选无事件',
-        action: '<button type="button" data-reset-event-filters>清除全部筛选</button>',
+        text: E(suggestion?.message || '当前筛选无事件'),
+        action:
+         (suggestion
+          ? '<button type="button" class="primary" data-suggest-filter>' + E(suggestion.label) + '</button>'
+          : '') + '<button type="button" data-reset-event-filters>清除全部筛选</button>',
        })
      : emptyState({
         icon: 'event',
@@ -238,11 +243,9 @@ export function createEventsView(deps) {
      $('collapse-eventlist').focus?.({ preventScroll: true });
     }),
   );
+  container.querySelector('[data-suggest-filter]')?.addEventListener('click', suggestion?.apply);
   container.querySelector('[data-reset-event-filters]')?.addEventListener('click', () => {
-   setActiveCriteria([]);
-   $('search').value = '';
-   refresh();
-   fitPoints();
+   resetFilters();
    $('showsearch').focus?.({ preventScroll: true });
   });
   container

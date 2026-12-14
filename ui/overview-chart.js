@@ -109,7 +109,9 @@ export function createOverviewChart(deps) {
      span +
      'px;height:' +
      height +
-     'px"><span class="timeline-year-count">' +
+     'px"><span class="timeline-year-count"' +
+     (span < String(total).length * 7 + 3 ? ' hidden' : '') +
+     '>' +
      total +
      '</span></div>'
     );

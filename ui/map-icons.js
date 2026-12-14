@@ -1,5 +1,5 @@
 // Map marker/icon helpers (glyph choice, cluster icon, visit icon, marker size by zoom).
-export function createMapIcons({ $, map, entityIcon, getBaseCoords, normalizePlace, splitLabels }) {
+export function createMapIcons({ $, getMap, entityIcon, getBaseCoords, normalizePlace, splitLabels }) {
  const placeTypeIcons = {
   food: 'activity-food',
   fun: 'activity-ticket',
@@ -49,7 +49,7 @@ export function createMapIcons({ $, map, entityIcon, getBaseCoords, normalizePla
   });
  }
  function updatePlaceMarkerSize() {
-  const zoom = map.getZoom();
+  const zoom = getMap().getZoom();
   $('map').dataset.markerSize =
    typeof zoom !== 'number' ? 'standard' : zoom <= 7 ? 'wide' : zoom > 12 ? 'detail' : 'standard';
   $('map').dataset.shanghaiDetail = String(typeof zoom === 'number' && zoom >= 15);

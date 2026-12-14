@@ -1,5 +1,5 @@
 // Place-layer rendering: heatmap (lazy leaflet.heat), marker clustering, visit markers.
-import { layoutMapLabels } from '../lib/annual-review.js';
+import { layoutMapLabels } from '../lib/map-shared.js';
 import { measureMapLabel } from './map-labels.js';
 
 export function mapScaleDistance(map) {
@@ -236,6 +236,9 @@ export function createMapPlace(deps) {
      record.marker.setIcon(placeVisitIcon(glyph, point.precision));
     if (point.count !== record.point.count) record.updateTooltip(point.name + ' · ' + point.count + ' 次');
    }
+   record.marker
+    .getElement?.()
+    ?.setAttribute('aria-label', point.name + ' · ' + point.count + ' 次，查看详情');
    Object.assign(record, { point, coord, glyph, gcj });
    visible.add(key);
    if (heat) circles.push([...coord, Math.min(1, Math.log2(point.count + 1) / 5)]);

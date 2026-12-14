@@ -2,7 +2,7 @@ import { canPlaceMapLabel, measureMapLabel } from './map-labels.js';
 // Region labels for province/country/city/shanghai map levels (layout + Leaflet markers).
 import { escape as E, validCoord } from '../lib/core.js';
 import { shortRegionName, gcjToWgs } from '../lib/geo.js';
-import { shanghaiDistricts } from '../lib/annual-review.js';
+import { shanghaiDistricts } from '../lib/map-shared.js';
 import { CAPITALS, MUNI } from './map-geometry.js';
 import { shanghaiLayerOptions } from './state.js';
 

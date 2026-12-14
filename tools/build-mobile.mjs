@@ -143,6 +143,7 @@ http.createServer(async(req,res)=>{
  try{
   const pathname=new URL(req.url,'http://x').pathname;
   const file=await fs.realpath(safePath(root,pathname));
+  res.setHeader('Cache-Control','no-store');
   await sendFile(res,file,{head:req.method==='HEAD'});
  }catch{res.writeHead(404).end('not found');}
 }).listen(port,'0.0.0.0',()=>{

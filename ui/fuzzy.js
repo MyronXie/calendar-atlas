@@ -47,6 +47,11 @@ function keyOf(text) {
  return key;
 }
 
+export function matchPinyin(value, query) {
+ if (!/^[a-z]{2,}$/i.test(query)) return false;
+ const { full, initials } = keyOf(value);
+ return full.includes(query) || initials.includes(query);
+}
 export function matchText(value, query) {
  if (!value || !query) return false;
  const q = String(query).trim().toLowerCase();

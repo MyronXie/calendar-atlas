@@ -1,7 +1,7 @@
 // Map region labels: province label layout with leader lines, and province-capital markers.
 import { escape as E } from '../lib/core.js';
 import { shortRegionName } from '../lib/geo.js';
-import { layoutMapLabels } from '../lib/annual-review.js';
+import { layoutMapLabels } from '../lib/map-shared.js';
 import { CAPITALS } from './map-geometry.js';
 
 let measurement;

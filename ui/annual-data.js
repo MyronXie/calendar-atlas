@@ -2,7 +2,7 @@
 // Rendering stays in app.js; shared mutable state is read through getters.
 import { normalizePlace } from '../lib/organize.js';
 import { shortRegionName } from '../lib/geo.js';
-import { cityKey, shanghaiName, shanghaiMapPlaces } from '../lib/annual-review.js';
+import { cityKey, shanghaiName, shanghaiMapPlaces } from '../lib/map-shared.js';
 import { occurrenceCounts, occurrenceDays } from '../lib/travel.js';
 import { reviewMapOptions } from './state.js';
 import { canonCountry } from '../lib/country-names.js';
@@ -27,6 +27,7 @@ export function createAnnualData({
  pos,
  getAvailableYears,
  activityStats,
+ getNow = () => new Date(),
 }) {
  function annualYears() {
   const now = new Date().getFullYear();
@@ -85,6 +86,44 @@ export function createAnnualData({
    date.getMilliseconds(),
   );
  }
+ // Reuse the history scan until its inputs change. Building the set of places
+ // visited before `start` is the expensive part of a review render.
+ let earlierPlacesCache = null;
+ function earlierPlaces(yearMin, start, splitTrips) {
+  const events = getTimelineEvents();
+  const startTime = +start;
+  const cached = earlierPlacesCache;
+  if (
+   cached &&
+   cached.events === events &&
+   cached.yearMin === yearMin &&
+   cached.start === startTime &&
+   cached.split === splitTrips
+  )
+   return cached.places;
+  const places = new Set();
+  for (const row of occurrenceDays(events, new Date(yearMin, 0, 1), new Date(startTime - 1), splitTrips)) {
+   for (const name of row.places) places.add(name);
+  }
+  earlierPlacesCache = { events, yearMin, start: startTime, split: splitTrips, places };
+  return places;
+ }
+ let boundarySource;
+ const cityIndex = new Map();
+ function cityFeature(source, province, name) {
+  if (boundarySource !== source) {
+   boundarySource = source;
+   cityIndex.clear();
+   for (const feature of source?.features || []) {
+    const p = feature.properties;
+    cityIndex.set(cityKey(p.province, p.name), feature);
+    if (p.level === 'city') cityIndex.set(cityKey(p.province, '~' + shortRegionName(p.name)), feature);
+   }
+  }
+  return (
+   cityIndex.get(cityKey(province, name)) || cityIndex.get(cityKey(province, '~' + shortRegionName(name)))
+  );
+ }
  function annualVisits(names) {
   const visits = {
    countries: new Set(),
@@ -127,13 +166,7 @@ export function createAnnualData({
     visits.cities.add(cityKey(province, province));
     continue;
    }
-   const candidates = (cityBoundaries?.features || []).filter((f) => f.properties.province === province);
-   const feature =
-    candidates.find((f) => f.properties.name === region.city) ||
-    candidates.find(
-     (f) =>
-      f.properties.level === 'city' && shortRegionName(f.properties.name) === shortRegionName(region.city),
-    );
+   const feature = cityFeature(cityBoundaries, province, region.city);
    const key = cityKey(province, feature?.properties.name || region.city);
    if (feature) {
     visits.cities.add(key);
@@ -164,25 +197,47 @@ export function createAnnualData({
    };
   });
   const stats = activityStats(evs, rows, places);
+  let delta = null,
+   deltaBasis = null,
+   newPlaces = [],
+   newPlaceFirst = new Map();
   if (!custom) {
    ensureTimeline();
    const { yearMin } = getYearBounds();
-   const earlierPlaces = new Set();
-   for (const row of occurrenceDays(
-    getTimelineEvents(),
-    new Date(yearMin, 0, 1),
-    new Date(+start - 1),
-    splitTrips,
-   )) {
-    for (const name of row.places) earlierPlaces.add(name);
+   const earlier = earlierPlaces(yearMin, start, splitTrips);
+   newPlaces = [...places.keys()].filter((name) => !earlier.has(name));
+   // First occurrence inside the period for the new places, reused by the
+   // "首次地点" dialog so it does not rescan the period just to sort the list.
+   const newPlaceSet = new Set(newPlaces);
+   for (const row of rows) {
+    for (const name of new Set(row.places)) {
+     if (!newPlaceSet.has(name)) continue;
+     const first = newPlaceFirst.get(name);
+     if (first === undefined || row.day < first) newPlaceFirst.set(name, row.day);
+    }
    }
-   const newPlaces = [...places.keys()].filter((name) => !earlierPlaces.has(name)).length;
-   const delta = evs.length - reviewEvents(previousReviewYear(start), previousReviewYear(end)).length;
-   stats[0] = ['事件', evs.length, '(' + (delta > 0 ? '+' : '') + delta + ')', '较上年事件数变化'];
-   stats[2] = ['地点', places.size, '(' + newPlaces + ')', '新到访地点'];
+   const previousStart = previousReviewYear(start);
+   if (getTimelineEvents().some((event) => event.start <= previousStart)) {
+    const now = getNow();
+    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    if (end <= now) {
+     // A finished year compares with the whole previous year.
+     delta = evs.length - reviewEvents(previousStart, previousReviewYear(end)).length;
+     deltaBasis = 'year';
+    } else if (!evs.some((event) => event.start > todayEnd)) {
+     // An unfinished current year without future events only compares with the
+     // previous year up to the same day, never with a full year or future events.
+     delta = evs.length - reviewEvents(previousStart, previousReviewYear(todayEnd)).length;
+     deltaBasis = 'same-period';
+    }
+   }
   }
   const summary = {
    ...period,
+   delta,
+   deltaBasis,
+   newPlaces,
+   newPlaceFirst,
    months,
    monthDetails,
    stats,

@@ -210,3 +210,153 @@ for (const removed of ['常同行同伴','地点类型','国家/地区','最长�
   assert.ok(!poster.texts.some(t=>t.text===removed));
 }
 assert.ok(poster.texts.every(t=>t.y<poster.height-20),'The final ranking rows must fit in the exported image');
+
+// A numeric parenthetical addendum must not leak into the shared image over the
+// four primary numbers (the review keeps those details in the live UI only).
+const posterWithAddenda = recordingCanvas();
+drawAnnualImage(posterWithAddenda,{
+ ...report,
+ stats:[['事件',5,'(+3)','较上年事件数变化'],['记录天数',4],['到访地点',3,'(2)','新到访地点'],['同伴',2]],
+},nationalMap,shanghaiMap,palette);
+assert.equal(posterWithAddenda.rects.filter(r=>r.color===palette.soft&&r.height===80).length,4);
+for(const addendum of ['(+3)','(2)','较上年事件数变化','新到访地点']){
+ assert.ok(!posterWithAddenda.texts.some(t=>t.text===addendum),addendum);
+}
+assert.ok(['5','4','3','2'].every(value=>posterWithAddenda.texts.some(t=>t.text===value)));
+
+// ---------- Aggregation: same-period vs whole-year deltas (synthetic data) ----------
+const {createAnnualData}=await import('../ui/annual-data.js');
+const day=(year,month,date)=>new Date(year,month-1,date);
+const mkEvent=(year,month,date,places=[],partners=[])=>({
+ start:day(year,month,date),end:day(year,month,date+1),places,partners,title:'合成事件',
+});
+function annualHarness(events,{yearMin,yearMax,now,split=false,merge=false}){
+ const flags={'split-trip-days':split,'merge-same-day':merge};
+ const $=id=>({checked:Boolean(flags[id]),value:''});
+ return createAnnualData({
+  $,
+  ensureTimelineYears(){},
+  ensureTimeline(){},
+  expand(){throw new Error('unexpected expand outside timeline range');},
+  applyRules(list){return {events:list};},
+  getSource(){return [];},
+  getTimelineEvents(){return events;},
+  getYearBounds(){return {yearMin,yearMax};},
+  getRules(){return {};},
+  getChina(){return null;},
+  getCityBoundaries(){return null;},
+  getBaseCoords(){return new Map();},
+  pos(){return null;},
+  getAvailableYears(){return [];},
+  activityStats(evs,rows,places){
+   return [
+    ['事件',evs.length],
+    ['天数',new Set(rows.map(row=>row.day)).size],
+    ['地点',places.size],
+    ['同伴',new Set(rows.flatMap(row=>row.event.partners)).size],
+   ];
+  },
+  getNow:()=>now,
+ });
+}
+
+// Unfinished current year without future events: compare with the previous
+// year's same cutoff, not with the whole previous year.
+{
+ const now=day(2025,6,15);
+ const events=[
+  mkEvent(2023,5,1,['甲']),
+  mkEvent(2024,1,10,['甲']),
+  mkEvent(2024,3,5,['甲']),
+  mkEvent(2024,12,20,['甲']), // after the same-period cutoff, must be ignored
+  mkEvent(2025,1,10,['甲']),
+  mkEvent(2025,3,5,['甲']),
+  mkEvent(2025,6,1,['甲']),
+  mkEvent(2025,6,15,['甲']), // today still counts, it is not a future event
+ ];
+ const data=annualHarness(events,{yearMin:2023,yearMax:2025,now});
+ const period=data.reviewPeriod('2025-01-01','2025-12-31',false);
+ const report=data.annualStats(period,false);
+ assert.equal(report.stats.find(([label])=>label==='事件')[1],4,'current-year events are not truncated');
+ assert.equal(report.deltaBasis,'same-period');
+ assert.equal(report.delta,2,'4 this year vs 2 before the same cutoff last year');
+}
+
+// A finished year still compares with the whole previous year.
+{
+ const now=day(2025,6,15);
+ const events=[
+  mkEvent(2022,5,1,['甲']),
+  mkEvent(2023,1,1,['甲']),
+  mkEvent(2023,6,1,['甲']),
+  mkEvent(2024,1,1,['甲']),
+  mkEvent(2024,6,1,['甲']),
+  mkEvent(2024,12,20,['甲']),
+ ];
+ const data=annualHarness(events,{yearMin:2022,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2024-01-01','2024-12-31',false),false);
+ assert.equal(report.stats.find(([label])=>label==='事件')[1],3);
+ assert.equal(report.deltaBasis,'year');
+ assert.equal(report.delta,1,'3 whole-year events vs 2 the year before');
+}
+
+// A current year with a scheduled future event is not compared at all, so it can
+// never be mixed with future data.
+{
+ const now=day(2025,6,15);
+ const events=[
+  mkEvent(2023,5,1,['甲']),
+  mkEvent(2024,1,10,['甲']),
+  mkEvent(2025,1,10,['乙']), // a genuinely new place
+  mkEvent(2025,7,1,['乙']), // future
+ ];
+ const data=annualHarness(events,{yearMin:2023,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ assert.equal(report.delta,null);
+ assert.equal(report.deltaBasis,null);
+ assert.equal(report.newPlaces.length,1,'new places are still reported');
+}
+
+// Cross-year custom periods never compare with another period.
+{
+ const now=day(2025,6,15);
+ const events=[mkEvent(2024,6,1,['甲']),mkEvent(2024,12,1,['乙'])];
+ const data=annualHarness(events,{yearMin:2024,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2024-06-01','2024-08-01',true),false);
+ assert.equal(report.delta,null);
+ assert.equal(report.deltaBasis,null);
+ assert.deepEqual(report.newPlaces,[]);
+}
+
+// Insufficient history (data only starts after the previous year begins) hides
+// the comparison instead of reporting a misleading jump.
+{
+ const now=day(2025,6,15);
+ const events=[
+  mkEvent(2024,2,1,['甲']), // earliest data is already inside the previous year
+  mkEvent(2025,1,10,['甲']),
+ ];
+ const data=annualHarness(events,{yearMin:2024,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ assert.equal(report.delta,null);
+ assert.equal(report.deltaBasis,null);
+}
+
+// New-place first dates are derived from the same occurrence rows, so the
+// dialog does not need a second scan, and the counts stay unchanged.
+{
+ const now=day(2025,6,15);
+ const events=[
+  mkEvent(2023,5,1,['甲']),
+  mkEvent(2024,1,10,['甲']),
+  mkEvent(2025,2,1,['丙']),
+  mkEvent(2025,3,5,['乙']),
+  mkEvent(2025,6,1,['甲']),
+ ];
+ const data=annualHarness(events,{yearMin:2023,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ assert.deepEqual(new Set(report.newPlaces),new Set(['乙','丙']));
+ assert.equal(report.newPlaceFirst.get('丙'),Date.UTC(2025,1,1));
+ assert.equal(report.newPlaceFirst.get('乙'),Date.UTC(2025,2,5));
+ assert.ok(!report.newPlaceFirst.has('甲'),'existing place is not a new-place entry');
+}

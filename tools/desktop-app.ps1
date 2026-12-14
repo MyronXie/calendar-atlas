@@ -123,10 +123,10 @@ function Start-Desktop($atlasNode) {
 }
 
 function Start-Preview($atlasNode) {
-  if(Get-PreviewProcess){
-    Write-Host "LAN preview is already running on port $atlasPreviewPort."
-    Show-PreviewAddresses
-    return
+  $previewProcess=Get-PreviewProcess
+  if($previewProcess){
+    Write-Host "Refreshing the LAN preview on port $atlasPreviewPort..."
+    Stop-AtlasProcess $previewProcess
   }
   if(Get-PreviewListener){throw "Port $atlasPreviewPort is occupied. Close that service before starting the LAN preview."}
   Write-Host 'Building the mobile preview (no bundled data)...'

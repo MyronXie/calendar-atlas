@@ -1,5 +1,5 @@
 // Shanghai sub-map: district/water/road/metro/landmark layers + visit markers.
-import { shanghaiDistricts, shanghaiMetroLayers } from '../lib/annual-review.js';
+import { shanghaiDistricts, shanghaiMetroLayers } from '../lib/map-shared.js';
 import { gcjToWgs } from '../lib/geo.js';
 import { shanghaiLayerOptions } from './state.js';
 
@@ -159,7 +159,6 @@ export function createMapShanghai(deps) {
   const visits = shanghaiLayerOptions.aggregate
    ? visitClusters({
       ...placeClusterOptions,
-      maxClusterRadius: (zoom) => (zoom <= 12 ? 44 : zoom <= 14 ? 36 : 26),
       clusterPane: shanghaiClusterPane,
      })
    : L.layerGroup();

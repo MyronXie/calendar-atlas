@@ -1,0 +1,32 @@
+name: browser-tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calendar-atlas-browser-tests
+  cancel-in-progress: false
+
+jobs:
+  browser-tests:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dev dependencies
+        run: npm ci --include=dev
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Map and interaction E2E (Edge)
+        run: npm run test:e2e
+      - name: PWA import and offline E2E (Edge)
+        run: npm run test:e2e:pwa

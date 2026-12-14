@@ -1,7 +1,7 @@
 // Single source of truth for runtime static assets shared by the desktop server and mobile build.
 export const runtimeLibFiles=[
  'lib/core.js','lib/data-formats.js','lib/place-name.js','lib/geo.js','lib/place-categories.js','lib/country-names.js',
- 'lib/organize.js','lib/basemaps.js','lib/filters.js','lib/appearance.js','lib/timeline.js','lib/annual-review.js',
+ 'lib/organize.js','lib/basemaps.js','lib/filters.js','lib/appearance.js','lib/timeline.js','lib/annual-review.js','lib/map-shared.js',
  'lib/travel.js','lib/trip-share.js','lib/share-card.js','lib/activity.js','lib/admin-regions.js',
 ];
 export const vendorAssets=[

@@ -9,10 +9,12 @@ export const STORAGE_KEYS = {
  provider: 'atlas-provider-v2',
  datum: 'atlas-datum-v2',
  countOptions: 'atlas-count-options',
+ savedViews: 'atlas-saved-views-v1',
  eventColumns: 'atlas-event-columns',
  rankHidden: 'atlas-rank-hidden-v1',
  reviewMapOptions: 'atlas-review-map-options',
  shanghaiLayers: 'atlas-shanghai-layers',
+ placeAggregate: 'atlas-place-aggregate',
  uiFontSize: 'atlas-ui-font-size',
  tripProvider: 'atlas-trip-provider',
  heightPrefix: 'atlas-',
@@ -116,7 +118,7 @@ export const shanghaiLayerOptions = {
  roads: true,
  metro: false,
  landmarks: false,
- aggregate: false,
+ aggregate: true,
 };
 export const collapsedSections = { map: true, timeline: true, eventlist: false };
 export const rankHidden = { places: [], partners: [], groups: [], activities: [], areas: [] };

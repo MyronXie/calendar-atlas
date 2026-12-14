@@ -63,7 +63,10 @@ async function writeFiles(files,{sourceModifiedAt={},result}={}){
    if(timestamp(sourceTime)!==null)store.put(sourceTime,sourceDateKey(name));
    else store.delete(sourceDateKey(name));
   }
-  if(result)store.put(result,resultKey);
+  if(result){
+   store.put(result,resultKey);
+   store.put({...result,time:new Date().toISOString()},'lastPackage');
+  }
  });
  storedData=null;
 }
@@ -131,11 +134,14 @@ function showImport(files={},storageUnavailable=false){
  const dialog=document.createElement('dialog');
  dialog.id='atlas-import-card';
  dialog.setAttribute('aria-labelledby','atlas-import-title');
- dialog.innerHTML='<form><h2 id="atlas-import-title">导入日历</h2>'
-  +'<p>选择 ICS 日历即可查看事件和时间分布。地点表与配置可稍后在「设置 → 数据」导入。</p>'
-  +'<label>日历文件<input name="'+name+'" type="file" accept="'+accept+'" required></label>'
-  +'<p id="imp-msg" role="status"></p><div class="quick"><button id="imp-close" type="button">稍后</button>'
-  +'<button id="imp-go" class="primary" type="submit">导入并进入</button></div></form>';
+ const choice=(id,icon,label,detail)=>'<button type="button" class="import-choice" id="'+id+'"><svg width="24" height="24" aria-hidden="true"><use href="#icon-'+icon+'"/></svg><span><b>'+label+'</b><small>'+detail+'</small></span></button>';
+ dialog.innerHTML='<form><h2 id="atlas-import-title">导入日历足迹</h2>'
+  +'<p>数据保存在此设备上。地点与配置可稍后添加。</p>'
+  +choice('imp-package','download','从电脑导入数据包','日历、地点和配置 · JSON 或 GZIP')
+  +choice('imp-calendar','event','只导入日历','选择 ICS 日历文件')
+  +'<input name="'+name+'" type="file" accept="'+accept+'" required hidden>'
+  +'<p id="imp-msg" role="status"></p><div class="quick"><button id="imp-close" type="button">稍后再说</button>'
+  +'<button id="imp-go" class="primary" type="submit" hidden>导入并进入</button></div></form>';
  document.body.append(dialog);
  dialog.showModal();
  const form=dialog.querySelector('form'),button=dialog.querySelector('#imp-go');
@@ -143,10 +149,18 @@ function showImport(files={},storageUnavailable=false){
  if(storageUnavailable)status.textContent='无法读取浏览器存储。请检查站点存储权限，或改用普通浏览窗口后重试。';
  dialog.onclose=()=>dialog.remove();
  dialog.oncancel=event=>{if(button.disabled)event.preventDefault();};
+ const input=form.elements.namedItem(name);
+ const calendar=dialog.querySelector('#imp-calendar'),pack=dialog.querySelector('#imp-package');
+ calendar.onclick=()=>input.click();
+ pack.onclick=()=>showPackageImport();
+ input.onchange=()=>{
+  button.hidden=!input.files.length;
+  status.textContent=input.files[0]?.name||'';
+ };
  close.onclick=()=>dialog.close();
  form.onsubmit=async event=>{
   event.preventDefault();
-  button.disabled=close.disabled=true;
+  button.disabled=close.disabled=calendar.disabled=pack.disabled=true;
   status.textContent='正在导入…';
   try{
    const file=form.elements.namedItem(name).files[0];
@@ -154,7 +168,7 @@ function showImport(files={},storageUnavailable=false){
    location.reload();
   }catch(error){
    status.textContent='导入失败：'+error.message;
-   button.disabled=close.disabled=false;
+   button.disabled=close.disabled=calendar.disabled=pack.disabled=false;
   }
  };
 }
@@ -180,6 +194,12 @@ async function readPackageFile(file){
    text+=decoder.decode(value,{stream:true});
   }
  }finally{reader.releaseLock();}
+}
+function recordCount(name,text){
+ if(!text)return 0;
+ if(name==='calendar.ics')return (text.match(/^BEGIN:VEVENT\s*$/gmi)||[]).length;
+ const parsed=sources[Object.keys(sources).find(k=>sources[k].name===name)].parse(text);
+ return (parsed.places||parsed.blacklist||[]).length;
 }
 function showPackageImport(){
  const dialog=document.createElement('dialog');
@@ -246,7 +266,15 @@ function showPackageImport(){
     }
     const times=document.createElement('small');
     times.textContent='电脑来源：'+formattedTime(incoming)+(present?' · 手机来源：'+formattedTime(saved):'');
-    row.append(label,times);
+    row.append(label);
+    if(!same){
+     const counts=document.createElement('small');
+     try{
+      counts.textContent=(name==='calendar.ics'?'原始事件':name==='place.csv'?'地点':'规则')+' '+recordCount(name,current[name])+' → '+recordCount(name,text)+' 条';
+      row.append(counts);
+     }catch{ /* Validation on submit reports invalid selected files. */ }
+    }
+    row.append(times);
     list.append(row);
    }
    status.textContent=Object.keys(candidate).length?'确认要更新的数据。':'手机上的数据已是这个版本。';
@@ -285,4 +313,15 @@ if(importing){
  entry.textContent='导入数据包';
  entry.hidden=false;
  entry.onclick=showPackageImport;
+ openDB().then(db=>{
+  const request=db.transaction('files').objectStore('files').get('lastPackage');
+  request.onsuccess=()=>{
+   const receipt=request.result;
+   if(!receipt)return;
+   const line=document.createElement('small');
+   line.className='package-receipt';
+   line.textContent='上次更新 '+formattedTime(receipt.time)+' · '+receipt.updated.join('、');
+   entry.after(line);
+  };
+ }).catch(()=>{});
 }

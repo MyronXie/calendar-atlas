@@ -14,6 +14,7 @@ export function createRankDrawer({
  rankKinds,
  rankSections,
  toggleRankHidden,
+ toast,
  getTab,
  getRankHidden,
  getActiveCriteria,
@@ -21,6 +22,14 @@ export function createRankDrawer({
  setEntityFilter,
  closeDrawer,
 }) {
+ let managing = false;
+ const manage = $('rank-manage');
+ manage.onclick = () => {
+  managing = !managing;
+  manage.setAttribute('aria-pressed', String(managing));
+  manage.setAttribute('aria-label', managing ? '完成管理' : '管理排名');
+  render();
+ };
  function render() {
   const tab = getTab(),
    rankHidden = getRankHidden(),
@@ -51,12 +60,13 @@ export function createRankDrawer({
     '">' +
     '<button type="button" class="num"' +
     (!hidden && index < 3 ? ' data-medal="' + (index + 1) + '"' : '') +
+    (managing ? '' : ' disabled') +
     ' data-rank-toggle="' +
     E(name) +
     '" title="' +
-    action +
+    (managing ? action : '第 ' + (index + 1) + ' 名') +
     '" aria-label="' +
-    E(name + '，' + (hidden ? '不参与排名，' : '第 ' + (index + 1) + ' 名，') + action) +
+    E(name + '，' + (hidden ? '不参与排名' : '第 ' + (index + 1) + ' 名') + (managing ? '，' + action : '')) +
     '" aria-pressed="' +
     hidden +
     '">' +
@@ -100,11 +110,20 @@ export function createRankDrawer({
    button.onclick = () => {
     const name = button.dataset.rankToggle,
      restoreFocus = document.activeElement === button;
+    if (!managing) return;
+    const previous = rankHidden[field];
     rankHidden[field] = toggleRankHidden(rankHidden[field], name);
     try {
      store.set(STORAGE_KEYS.rankHidden, JSON.stringify(rankHidden));
     } catch {}
     render();
+    toast?.show(previous.includes(name) ? '已恢复排名' : '已移出排名', {
+     undo: () => {
+      rankHidden[field] = previous;
+      store.set(STORAGE_KEYS.rankHidden, JSON.stringify(rankHidden));
+      render();
+     },
+    });
     if (restoreFocus)
      [...ranking.querySelectorAll('[data-rank-toggle]')]
       .find((item) => item.dataset.rankToggle === name)
@@ -113,5 +132,12 @@ export function createRankDrawer({
   }
   countUpAll(ranking, '.rank-row b');
  }
- return { render };
+ return {
+  render,
+  endManagement: () => {
+   managing = false;
+   manage.setAttribute('aria-pressed', 'false');
+   manage.setAttribute('aria-label', '管理排名');
+  },
+ };
 }

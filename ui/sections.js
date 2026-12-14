@@ -3,7 +3,7 @@ import { collapsedSections } from './state.js';
 
 export function createSections({
  $,
- map,
+ getMap,
  getPickMode,
  finishPlacePick,
  getHintOwner,
@@ -28,7 +28,7 @@ export function createSections({
   }
   if (key === 'map') {
    $('map-tools').hidden = closed;
-   if (!closed) map.invalidateSize({ pan: false });
+   if (!closed) getMap()?.invalidateSize({ pan: false });
   }
  }
  function setSectionCollapsed(key, closed) {

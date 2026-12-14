@@ -1,4 +1,4 @@
-import { drawAnnualImage, drawAnnualMap, drawShanghaiMap, mapAttribution } from './lib/annual-review.js';
+import { mapAttribution } from './lib/map-shared.js';
 import { basemaps, darkBasemap } from './lib/basemaps.js';
 import { barHeights, timelineCountLayout, frequencyBuckets, dateConditionGroups } from './lib/timeline.js';
 import {
@@ -29,7 +29,6 @@ import {
  parseCalendarData,
  calendarEventYears,
  expand,
- details,
  escape as E,
  validCoord,
  setPlaceResolver,
@@ -67,11 +66,12 @@ import { createCommandPalette } from './ui/command-palette.js';
 import { createEventDetail } from './ui/event-detail.js';
 import { createThemeOptions } from './ui/theme-options.js';
 import { setupShortcuts } from './ui/shortcuts.js';
+import { createSavedViews } from './ui/saved-views.js';
 import { createRankDrawer } from './ui/rank.js';
 import { feature as topoFeature } from './vendor/topojson-client.mjs';
 import { ensureFuzzy, isReady, matchText } from './ui/fuzzy.js';
 import { createAnnualData } from './ui/annual-data.js';
-import { createTrips } from './ui/trips.js';
+import { ensureLeaflet } from './ui/leaflet-loader.js';
 import { createEventRows } from './ui/event-rows.js';
 import { createEventsView } from './ui/events.js';
 import { createFocusChart } from './ui/focus-chart.js';
@@ -110,6 +110,7 @@ try {
  }
 } catch {}
 try {
+ placeLayerOptions.aggregate = store.getJSON(STORAGE_KEYS.placeAggregate, true) !== false;
  const saved = JSON.parse(store.get(STORAGE_KEYS.shanghaiLayers));
  for (const key of Object.keys(shanghaiLayerOptions)) {
   if (typeof saved?.[key] === 'boolean') shanghaiLayerOptions[key] = saved[key];
@@ -151,12 +152,7 @@ let cityBoundaryRequest,
  overviewLayers = [],
  regionLabels = [],
  timelineEvents = [];
-// Leaflet 1.7 can restore an animated zoom's old target after setView resets the map.
-// Leaflet 1.9 prepends a flag glyph to its attribution prefix; keep only the credit text.
-if (globalThis.L?.Control?.Attribution?.prototype?.options)
- globalThis.L.Control.Attribution.prototype.options.prefix =
-  '<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>';
-const map = L.map('map', { preferCanvas: true, zoomAnimation: false }).setView([32, 108], 4);
+let map, mapPlace, regionLabelsUi, mapOverview, mapShanghai;
 let tiles = null;
 let csvVersion = '',
  editingVersion = '',
@@ -171,15 +167,8 @@ let placeToggles = null,
  yearMax = 2026,
  pickMode = false;
 const observesMapSize = typeof ResizeObserver === 'function';
-if (observesMapSize)
- new ResizeObserver(([{ contentRect }]) => {
-  if (contentRect.width && contentRect.height) map.invalidateSize({ animate: false });
- }).observe($('map'));
-L.control.scale({ imperial: false }).addTo(map);
 const regionLabelPane = 'atlas-labels';
 const shanghaiClusterPane = 'atlas-shanghai-clusters';
-map.createPane(regionLabelPane);
-map.createPane(shanghaiClusterPane);
 const basemapOptions = Object.entries(basemaps)
  .map(([key, { label }]) => '<option value="' + key + '">' + E(label) + '</option>')
  .join('');
@@ -673,6 +662,87 @@ function counts(field) {
          );
  return [...countsByName].sort((a, b) => b[1] - a[1]);
 }
+function changeFilters(message, apply) {
+ const prev = {
+  range: runtime.selectedRange.slice(),
+  criteria: runtime.activeCriteria.slice(),
+  query: $('search').value,
+  scope: $('searchscope').value,
+  top: $('eventlist-body').scrollTop,
+  y: window.scrollY,
+ };
+ apply();
+ refresh();
+ fitPoints();
+ const signature = () =>
+  JSON.stringify([
+   runtime.selectedRange,
+   runtime.activeCriteria.map((c) => c.id),
+   $('search').value,
+   $('searchscope').value,
+  ]);
+ const view = signature();
+ toast.show(message, {
+  undo: () => {
+   if (view !== signature()) {
+    toast.show('筛选已更改');
+    return;
+   }
+   runtime.activeCriteria = prev.criteria;
+   runtime.selectedRange = prev.range;
+   $('search').value = prev.query;
+   $('searchscope').value = prev.scope;
+   refresh();
+   fitPoints();
+   $('eventlist-body').scrollTop = prev.top;
+   window.scrollTo?.({ top: prev.y, behavior: 'instant' });
+  },
+ });
+}
+function resetFilters() {
+ changeFilters('已清除全部筛选', () => {
+  runtime.activeCriteria = [];
+  $('search').value = '';
+ });
+}
+function suggestFilters() {
+ const list = runtime.appliedCriteria;
+ const place = list.find((c) => c.kind === 'place' && !c.partial);
+ if (place && !list.some((c) => c.kind === 'eventDay')) {
+  const match = createEventMatcher(list, placeType, rankValues);
+  const records = allPlaceHistory().get(place.value)?.records || [];
+  const latest = records.reduce((last, { day, event }) => {
+   if (day <= last) return last;
+   const date = new Date(day).toISOString().slice(0, 10);
+   const places = isTrip(event)
+    ? tripDetails(event).days.find((d) => d.label === date)?.places || []
+    : event.places;
+   return match(event, places) ? day : last;
+  }, -Infinity);
+  if (Number.isFinite(latest)) {
+   const date = new Date(latest).toISOString().slice(0, 10);
+   if (date < runtime.selectedRange[0] || date > runtime.selectedRange[1])
+    return {
+     message: '当前范围无记录，最近一次匹配在 ' + date,
+     label: '查看当天',
+     apply: () =>
+      changeFilters('已切换至 ' + date, () => {
+       runtime.selectedRange = [date, date];
+      }),
+    };
+  }
+ }
+ if (list.length < 2) return null;
+ const last = runtime.draftCriterion || list.at(-1);
+ return {
+  label: '移除' + criterionDisplay(last).value,
+  apply: () =>
+   changeFilters('已移除一项条件', () => {
+    if (last === runtime.draftCriterion) $('search').value = '';
+    runtime.activeCriteria = runtime.activeCriteria.filter((c) => c.id !== last.id);
+   }),
+ };
+}
 function applyCriterion(c) {
  runtime.activeCriteria = toggleCriterion(runtime.activeCriteria, c);
  refresh();
@@ -693,6 +763,7 @@ function setMapFilter(p) {
  );
 }
 const rankDrawer = createRankDrawer({
+ toast,
  $,
  E,
  entityIcon: (...args) => entityIcon(...args),
@@ -855,7 +926,11 @@ const eventDetail = createEventDetail({
  dateInputValue,
  eventClock,
  isTrip,
- openTrips: (...args) => trips.openTrips(...args),
+ openTrips: (...args) => {
+  for (const id of ['place-detail-dialog', 'memories-dialog', 'annual-review'])
+   if ($(id)?.open) $(id).close();
+  return openTrips(...args);
+ },
  rankValues,
  onViewDay: viewInsightDay,
  openPlace: (name, trigger) => placeInsights.showPlace(name, { trigger }),
@@ -868,7 +943,8 @@ const eventDetail = createEventDetail({
   }),
 });
 function filterFromEventDetail(apply) {
- if ($('place-detail-dialog').open) leavePlaceDetailForFootprints();
+ if ($('place-detail-dialog').open || $('memories-dialog')?.open || $('annual-review').open)
+  leavePlaceDetailForFootprints();
  apply();
  $('collapse-eventlist').focus?.({ preventScroll: true });
 }
@@ -914,9 +990,8 @@ const eventsView = createEventsView({
  getEventRows: () => runtime.eventRows,
  getFiltered: () => filtered,
  getAppliedCriteria: () => runtime.appliedCriteria,
- setActiveCriteria: (value) => {
-  runtime.activeCriteria = value;
- },
+ resetFilters,
+ suggestFilters,
  getActiveCriteria: () => runtime.activeCriteria,
  getEventColumns: () => eventColumns,
  getLimit: () => limit,
@@ -950,7 +1025,13 @@ const placeEditor = createPlaceEditor({
 const fillAddressRegions = placeEditor.fillAddressRegions;
 const edit = (...args) => placeEditor.edit(...args);
 function leavePlaceDetailForFootprints() {
- for (const id of ['place-detail-dialog', 'event-detail-dialog', 'annual-review']) {
+ for (const id of [
+  'place-detail-dialog',
+  'event-detail-dialog',
+  'annual-review',
+  'trip-dialog',
+  'memories-dialog',
+ ]) {
   const dialog = $(id);
   if (dialog.open) dialog.close();
  }
@@ -965,6 +1046,13 @@ const placeInsights = createPlaceInsights({
  emptyState,
  getPlaces: rangePlaceCounts,
  getSearchPlaces: allPlaceHistory,
+ getRangePlaces: () => {
+  const view = runtime.filteredView;
+  if (!view?.matched) return rangePlaceCounts();
+  return (view.unfilteredPlaces ??= placeSummaries([
+   ...occurrenceDays(view.events, view.from, view.to, $('split-trip-days').checked, true),
+  ]));
+ },
  getTotalPlaces: () => totalRangePlaceCount(),
  hasActiveFilters: () => Boolean(runtime.filteredView?.matched),
  getHistory: placeHistory,
@@ -1091,7 +1179,7 @@ function placeSummaries(rows, includeRecords = false) {
 let rangePlaceCache;
 function rangePlaceCounts() {
  const rows = currentCountedRows();
- if (rangePlaceCache?.rows !== rows) rangePlaceCache = { rows, places: placeSummaries(rows) };
+ if (rangePlaceCache?.rows !== rows) rangePlaceCache = { rows, places: placeSummaries(rows, true) };
  return rangePlaceCache.places;
 }
 function filterPlaceRegion(level, id, label = id) {
@@ -1100,12 +1188,7 @@ function filterPlaceRegion(level, id, label = id) {
 }
 function filterPlaceType(type) {
  if (!type || type === 'all') return;
- const names = [...new Set(source.flatMap((event) => details(event).places))].filter((place) => {
-  const point = baseCoords.get(normalizePlace(place));
-  return point && point.type === type;
- });
- if (!names.length) return;
- applyCriterion(criterion('placeGroup', '类型：' + (placeTypes[type] || type), { values: names }));
+ applyCriterion(criterion('placeType', type, { label: placeTypes[type] || type }));
 }
 let historyCache;
 function placeHistory(name, period) {
@@ -1273,13 +1356,13 @@ function buildPoints() {
  runtime.points = [...byKey.values()].map((p) => ({ ...p, count: totals.get(p.regionKey) }));
 }
 function renderMapResults(fit = false) {
- if ($('map-body').hidden) return;
+ if (!map || $('map-body').hidden) return;
  buildPoints();
  draw();
  if (fit) fitPoints();
 }
 function fitPoints() {
- if ($('map-body').hidden) return;
+ if (!map || $('map-body').hidden) return;
  if (mapLevel() === 'shanghai') return;
  if (mapLevel() !== 'place') {
   fitOverview();
@@ -1347,7 +1430,7 @@ async function locateMapRegion(level, id, name) {
    notice.textContent = '地图边界读取失败，请检查网络后重试定位。';
   return;
  }
- if (request !== locateRegionRequest || mapLevel() !== mapView || $('map-body').hidden) return;
+ if (!map || request !== locateRegionRequest || mapLevel() !== mapView || $('map-body').hidden) return;
  const features = mapRegionFeatures(level);
  const feature =
   features.get(id) ||
@@ -1398,17 +1481,17 @@ async function locateMapRegion(level, id, name) {
  }, 10000);
 }
 function locatePlace(name) {
- locateRegionRequest++;
+ const request = ++locateRegionRequest;
  const point = pos(name);
  if (!point || !validCoord(point)) {
   toast.show('该地点暂无坐标');
   return;
  }
  setMobilePane('places');
- setSectionCollapsed('map', false);
  $('level').value = 'place';
- Promise.resolve($('level').onchange?.())
+ Promise.resolve(setSectionCollapsed('map', false))
   .then(() => {
+   if (!map || request !== locateRegionRequest || $('map-body').hidden || mapLevel() !== 'place') return;
    map.setView(displayPoint(point.lat, point.lon), 14, { animate: false });
    flashLocate(point, name);
   })
@@ -1521,6 +1604,9 @@ function openMapPlace(name) {
  placeInsights.showPlace(name);
 }
 function bindMapVisit(layer, text, action, visit) {
+ const label = () =>
+  layer.getElement?.()?.setAttribute('aria-label', text + (visit ? '，查看详情' : '，筛选此区域'));
+ layer.on('add', label);
  const container = $('map');
  const show = (event, message = text) => {
   const original = event.originalEvent;
@@ -1575,9 +1661,9 @@ function bindMapVisit(layer, text, action, visit) {
  });
  return (nextText) => {
   text = nextText;
+  label();
  };
 }
-map.on('dragstart zoomstart', clearTouchPreview);
 
 let hoverTip, hoverTarget, hoverText, hoverTimer, hoverPosition;
 function hideHoverTip() {
@@ -1677,7 +1763,7 @@ document.addEventListener?.('keydown', (event) => {
 });
 const mapIcons = createMapIcons({
  $,
- map,
+ getMap: () => map,
  entityIcon,
  getBaseCoords: () => baseCoords,
  normalizePlace,
@@ -1687,39 +1773,9 @@ const placeMarkerGlyph = mapIcons.placeMarkerGlyph;
 const placeClusterIcon = mapIcons.placeClusterIcon;
 const placeVisitIcon = mapIcons.placeVisitIcon;
 const updatePlaceMarkerSize = mapIcons.updatePlaceMarkerSize;
-map.on('zoomend', updatePlaceMarkerSize);
-updatePlaceMarkerSize();
-const mapPlace = createMapPlace({
- $,
- L,
- map,
- E,
- regionLabelPane,
- markerNames,
- getPoints: () => runtime.points,
- getSelectedPlace: () => selectedMapPlace,
- getPlaceLayerOptions: () => placeLayerOptions,
- getActivePlaceBasemap: () => activePlaceBasemap,
- displayPoint,
- validCoord,
- bindMapVisit,
- setMapFilter,
- placeMarkerGlyph,
- placeClusterIcon,
- placeVisitIcon,
- getTouchPreview: () => touchPreview,
- showTouchMapAction,
- clearTouchPreview,
- isMapTouch,
- stopVisitEvent,
- getMapLevel: () => mapLevel(),
- redraw: () => draw(),
-});
 const drawPlaceMarkers = (heat) => mapPlace.drawPlaceMarkers(heat);
-const visitClusters = mapPlace.visitClusters;
-const placeClusterOptions = mapPlace.placeClusterOptions;
 function draw() {
- if ($('map-body').hidden) return;
+ if (!map || $('map-body').hidden) return;
  clearTouchPreview();
  shanghaiLayerControl.hidden = mapLevel() !== 'shanghai';
  const action = mapLevel() === 'place' ? '适配结果' : '重置视野';
@@ -1778,10 +1834,6 @@ function finishPlacePick(latlng) {
  $('editor').showModal();
  (latlng ? $('saveplace') : $('pickpoint')).focus?.({ preventScroll: true });
 }
-map.on('click', (event) => {
- clearTouchPreview();
- finishPlacePick(event.latlng);
-});
 $('cancel-map-pick').onclick = () => finishPlacePick();
 $('pickpoint').onclick = async () => {
  const editor = $('editor'),
@@ -1794,7 +1846,7 @@ $('pickpoint').onclick = async () => {
  } finally {
   button.disabled = false;
  }
- if (!editor.open || $('map-body').hidden || mapLevel() !== 'place') return;
+ if (!map || !editor.open || $('map-body').hidden || mapLevel() !== 'place') return;
  restoreSettingsAfterPick = settingsOpen;
  if (settingsOpen) settingsDrawer(false, false);
  if (rankDrawerOpen && overlayDrawers?.matches) drawer(false, false);
@@ -1809,6 +1861,7 @@ $('domestic-map-level').onchange = () => {
  void loadMainMap();
 };
 $('reset').onclick = () => {
+ if (!map) return;
  if (mapLevel() === 'shanghai') fitOverview();
  else renderMapResults(true);
 };
@@ -1878,12 +1931,13 @@ $('more').onclick = () => {
  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
 };
 $('unselect').onclick = () => {
- runtime.activeCriteria = runtime.activeCriteria.filter((c) => c.kind === 'time');
  const search = $('search');
- search.value = '';
  if ([search, $('unselect')].includes(document.activeElement))
   $('showsearch').focus?.({ preventScroll: true });
- refresh();
+ changeFilters('已清除事件和地点筛选', () => {
+  runtime.activeCriteria = runtime.activeCriteria.filter((c) => c.kind === 'time');
+  search.value = '';
+ });
 };
 function slideView(panel, offset, previous) {
  previous?.cancel();
@@ -2046,10 +2100,7 @@ $('filter-dock-expand').onclick = () => {
 globalThis.addEventListener?.('resize', updateFilterDockOverflow, { passive: true });
 $('filter-dock-clear').onclick = () => {
  const restoreFocus = document.activeElement === $('filter-dock-clear');
- runtime.activeCriteria = [];
- $('search').value = '';
- refresh();
- fitPoints();
+ resetFilters();
  if (restoreFocus) {
   const id = document.body.dataset.mobilePane === 'places' ? 'collapse-places' : 'collapse-eventlist';
   $(id).focus?.({ preventScroll: true });
@@ -2245,7 +2296,7 @@ const syncMapHeight = heightPreference('map-height', {
  fallback: defaultMapHeight,
  apply(value, customized) {
   document.body.style.setProperty('--map-height', customized ? value + 'px' : '');
-  if (!observesMapSize && !$('map-body').hidden) map.invalidateSize({ animate: false });
+  if (!observesMapSize && !$('map-body').hidden) map?.invalidateSize({ animate: false });
  },
 });
 globalThis.addEventListener?.('resize', syncMapHeight, { passive: true });
@@ -2256,10 +2307,16 @@ function timelineHintRows(total, matched, scoped) {
   ['total', '全部', total],
  ].filter(([, , count]) => count !== null && count !== undefined);
 }
+function hintLabel(label, total, matched, scoped) {
+ return (
+  label +
+  '，' +
+  timelineHintRows(total, matched, scoped)
+   .map(([, name, count]) => name + ' ' + count + ' 条')
+   .join('，')
+ );
+}
 function timelineHintAttributes(label, total, matched, scoped) {
- const description = timelineHintRows(total, matched, scoped)
-  .map(([, name, count]) => name + ' ' + count + ' 条')
-  .join('，');
  return (
   'data-timeline-hint="' +
   E(label) +
@@ -2268,7 +2325,7 @@ function timelineHintAttributes(label, total, matched, scoped) {
   '" data-hint-dates="' +
   (scoped ?? '') +
   '" aria-label="' +
-  E(label + '，' + description) +
+  E(hintLabel(label, total, matched, scoped)) +
   '"'
  );
 }
@@ -2340,11 +2397,15 @@ const dayHeatmap = createDayHeatmap({
  },
  dayGrid,
  timelineHintAttributes,
+ hintLabel,
  hideFloatingHint,
  getHintOwner: () => hintOwner,
  dateInputValue,
 });
-const renderDailyOverview = () => dayHeatmap.renderDailyOverview();
+const renderDailyOverview = () => {
+ dayHeatmap.renderDailyOverview();
+ if (!$('heat-day').hidden) inspectDay(dayGrid.querySelector('[data-picked-day]'));
+};
 const overviewChartUi = createOverviewChart({
  $,
  getFilteredView: () => runtime.filteredView,
@@ -2656,7 +2717,11 @@ globalThis.addEventListener?.('resize', hideFloatingHint, { passive: true });
 document.addEventListener?.(
  'keydown',
  (event) => {
-  if (event.key === 'Escape' && hintOwner) {
+  if (
+   event.key === 'Escape' &&
+   hintOwner &&
+   !(!$('heat-day').hidden && $('timeline-day-chart').contains(event.target))
+  ) {
    hideFloatingHint();
    event.stopImmediatePropagation();
   }
@@ -2761,6 +2826,8 @@ function enableOverviewCountTap(chart, selector, scrub = false) {
   const { item, scrubbing } = tap,
    stationary = !moved(event);
   tap = null;
+  if (chart === dayGrid && (scrubbing || stationary))
+   inspectDay(scrubbing ? document.elementFromPoint(event.clientX, event.clientY)?.closest(selector) : item);
   if (!stationary || scrubbing) return;
   if (hintOwner === item) hideFloatingHint();
   else showTimelineHint(item, true, false, event);
@@ -2797,9 +2864,63 @@ dayGrid.addEventListener('focusin', (event) => {
  cell.tabIndex = 0;
  focusedOverviewDay = cell.dataset.day;
 });
+function inspectDay(cell) {
+ const strip = $('heat-day');
+ const previous = dayGrid.querySelector('[data-picked-day]');
+ if (previous && previous !== cell) previous.removeAttribute('data-picked-day');
+ strip.hidden = !cell;
+ if (!cell) return;
+ cell.setAttribute('data-picked-day', '');
+ const value = cell.dataset.day;
+ const sibling = (offset) => {
+  const date = new Date(value + 'T00:00:00');
+  date.setDate(date.getDate() + offset);
+  return dayGrid.querySelector('[data-day="' + dateInputValue(date) + '"]');
+ };
+ $('heat-current').textContent = value.replaceAll('-', '/') + ' · ' + cell.dataset.total + ' 件';
+ for (const [id, offset] of [
+  ['heat-back', -1],
+  ['heat-next', 1],
+ ]) {
+  const target = sibling(offset);
+  $(id).disabled = !target;
+  $(id).onclick = () => {
+   target.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'instant' });
+   inspectDay(target);
+   if ($(id).disabled) $('heat-view').focus({ preventScroll: true });
+  };
+ }
+ $('heat-view').onclick = () => {
+  inspectDay(null);
+  hideFloatingHint();
+  viewInsightDay(value);
+ };
+ $('heat-close').onclick = () => {
+  inspectDay(null);
+  cell.focus({ preventScroll: true });
+  hideFloatingHint();
+ };
+}
+$('timeline-day-chart').addEventListener('keydown', (event) => {
+ if (event.key === 'Escape' && !$('heat-day').hidden) {
+  event.preventDefault();
+  $('heat-close').click();
+ }
+});
+dayGrid.addEventListener('click', (event) => {
+ const cell = event.target.closest('.timeline-day-cell');
+ if (cell) inspectDay(cell);
+});
 dayGrid.addEventListener('keydown', (event) => {
  const cell = event.target.closest('.timeline-day-cell');
  if (!cell || event.altKey || event.ctrlKey || event.metaKey) return;
+ if (event.key === 'Enter' || event.key === ' ') {
+  event.preventDefault();
+  inspectDay(cell);
+  hideFloatingHint();
+  $('heat-view').focus();
+  return;
+ }
  const [year, month, day] = cell.dataset.day.split('-').map(Number);
  const offsets = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
  const offset = offsets[event.key];
@@ -2812,6 +2933,7 @@ dayGrid.addEventListener('keydown', (event) => {
  if (!next) return;
  next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
  next.focus({ preventScroll: true });
+ if (!$('heat-day').hidden) inspectDay(next);
 });
 enableTimelineHold(frequencyBars);
 
@@ -2949,6 +3071,7 @@ $('map-tiles-change').onclick = () => {
  $('provider').focus();
 };
 function setProvider(redraw = true) {
+ if (!map) return;
  placeTileFailed = false;
  $('map-tiles-feedback').hidden = true;
  const provider = preferredPlaceBasemap(),
@@ -3030,19 +3153,6 @@ const mapGeometry = createMapGeometry({
 });
 const labelPoint = mapGeometry.labelPoint;
 const capitalCoord = mapGeometry.capitalCoord;
-const mapLabels = createMapLabels({
- map,
- getChina: () => runtime.china,
- getPoints: () => runtime.points,
- getRegionLabels: () => regionLabels,
- getOverviewLayers: () => overviewLayers,
- labelPoint,
- capitalCoord,
- colors,
- regionLabelPane,
-});
-const renderProvinceLabels = mapLabels.renderProvinceLabels;
-const renderCapitals = mapLabels.renderCapitals;
 function zhCountry(pr) {
  if (!pr) return '';
  const code = String(pr['ISO3166-1-Alpha-2'] || pr.ISO_A2 || '').toUpperCase();
@@ -3071,22 +3181,6 @@ function mapRegionFeatures(level) {
  regionFeatures[level] = { source, provinces, features };
  return features;
 }
-const regionLabelsUi = createRegionLabels({
- map,
- labelPoint,
- renderProvinceLabels,
- renderShanghaiFeatureLabels,
- syncShanghaiStations,
- clearRegionLabels,
- mapRegionFeatures,
- mapLevel,
- zhCountry,
- regionLabelPane,
- getWorld: () => runtime.world,
- getCityBoundaries: () => runtime.cityBoundaries,
- getPoints: () => runtime.points,
- getRegionLabels: () => regionLabels,
-});
 const renderRegionLabels = () => {
  if (mapLevel() === 'shanghai') mapPlace.renderPlaceLabels('selected');
  regionLabelsUi.renderRegionLabels();
@@ -3095,39 +3189,6 @@ const renderRegionLabels = () => {
   renderShanghaiFeatureLabels([], map.getSize(), true);
  }
 };
-const mapOverview = createMapOverview({
- $,
- map,
- L,
- colors,
- mapLevel,
- getChina: () => runtime.china,
- getWorld: () => runtime.world,
- getCityBoundaries: () => runtime.cityBoundaries,
- getPoints: () => runtime.points,
- getPlaceToggles: () => placeToggles,
- getThemeKey: () => runtime.currentTheme,
- getAllCityBorders: () => runtime.allCityBorders,
- getHighlightCityProvinces: () => runtime.highlightCityProvinces,
- setOverviewLevel: (value) => {
-  runtime.overviewLevel = value;
- },
- getOverviewLayers: () => overviewLayers,
- setBoundaryLayer: (value) => {
-  boundaryLayer = value;
- },
- getTiles: () => tiles,
- clearMarkers: () => mapPlace.clearMarkers(),
- clearOverview,
- renderCapitals,
- renderRegionLabels,
- drawShanghaiOverview: (...args) => drawShanghaiOverview(...args),
- mapRegionFeatures,
- shortRegionName,
- validCoord,
- bindMapVisit,
- setMapFilter,
-});
 const drawOverview = () => mapOverview.drawOverview();
 $('provider').onchange = () => {
  const key = $('provider').value;
@@ -3140,16 +3201,11 @@ $('provider').onchange = () => {
  darkTilesFailed = false;
  setProvider();
 };
-map.on('zoom', (event) => {
- if (event.pinch && mapLevel() !== 'place') $('map').classList.add('vector-pinching');
-});
 function finishRegionZoom() {
  if (mapLevel() !== 'place') renderRegionLabels();
  else mapPlace.renderPlaceLabels();
  $('map').classList.remove('vector-pinching');
 }
-map.on('moveend', finishRegionZoom);
-$('map').addEventListener('touchcancel', finishRegionZoom);
 const narrowDrawers = typeof matchMedia === 'function' ? matchMedia('(max-width:1280px)') : null;
 const overlayDrawers = typeof matchMedia === 'function' ? matchMedia('(max-width:650px)') : null;
 let rankDrawerOpen = false,
@@ -3160,7 +3216,7 @@ function updateDrawerLayout() {
  syncDrawerOverlay();
  if (!observesMapSize) {
   clearTimeout(drawerResizeTimer);
-  drawerResizeTimer = setTimeout(() => map.invalidateSize(), 180);
+  drawerResizeTimer = setTimeout(() => map?.invalidateSize(), 180);
  }
 }
 // 双栏分割条：可拖动调整时间/事件宽度；不持久化，单屏↔双屏切换后恢复平分
@@ -3236,6 +3292,7 @@ function setupSplitter() {
 function drawer(open, restoreFocus = true) {
  if (open && narrowDrawers?.matches && settingsOpen) settingsDrawer(false, false);
  rankDrawerOpen = open;
+ if (!open) rankDrawer.endManagement();
  document.body.classList.toggle('drawer-closed', !open);
  $('drawer').inert = !open;
  $('drawer').setAttribute('aria-hidden', String(!open));
@@ -3341,7 +3398,7 @@ $('place-list-details')?.addEventListener('toggle', () => {
 });
 const sectionsUi = createSections({
  $,
- map,
+ getMap: () => map,
  getPickMode: () => pickMode,
  finishPlacePick,
  getHintOwner: () => hintOwner,
@@ -3908,6 +3965,18 @@ async function loadMainMap() {
  if ($('map-body').hidden) return;
 
  const request = ++mainMapRequest;
+ if (!map) {
+  showMapFeedback('正在加载地图…');
+  try {
+   await ensureLeaflet(true);
+   if (request !== mainMapRequest || $('map-body').hidden) return;
+   if (!map) initializeMap();
+  } catch (error) {
+   if (request === mainMapRequest) showMapFeedback('地图加载失败，请重试', true);
+   console.error(error);
+   return;
+  }
+ }
  const level = mapLevel();
  const view = selector.value;
  const changedView = visibleMapView !== view;
@@ -4030,103 +4099,289 @@ function setupDesktopTypography() {
  apply();
  $('desktop-typography').hidden = false;
 }
-const trips = createTrips({
- $,
- E,
- entityIcon,
- basemapOptions,
- basemaps,
- store,
- L,
- pos,
- validCoord,
- showMapHint,
- isMapTouch,
- stopVisitEvent,
- createMapLayerMenu: (...args) => createMapLayerMenu(...args),
- setupSlidingTabs,
- ensureTimeline,
- loadChina,
- eventKey,
- rememberFootprintPosition,
- restoreFootprintPosition,
- openReportPreview: (...args) => openReportPreview(...args),
- prepareReportPreview: (...args) => prepareReportPreview(...args),
- getPalette: () => palettes[runtime.currentTheme],
- getTimelineEvents: () => timelineEvents,
- getChina: () => runtime.china,
-});
-const openTrips = trips.openTrips;
-const clearTripExportMap = () => trips.clearTripExportMap();
+let trips, loadingTrips;
+async function setupTrips() {
+ const [{ createTrips }] = await Promise.all([import('./ui/trips.js'), ensureLeaflet()]);
+ return createTrips({
+  toast,
+  openPlace: (name, trigger) => placeInsights.showPlace(name, { trigger, history: true }),
+  $,
+  E,
+  entityIcon,
+  basemapOptions,
+  basemaps,
+  store,
+  L,
+  pos,
+  validCoord,
+  showMapHint,
+  isMapTouch,
+  stopVisitEvent,
+  createMapLayerMenu: (...args) => createMapLayerMenu(...args),
+  setupSlidingTabs,
+  ensureTimeline,
+  loadChina,
+  eventKey,
+  rememberFootprintPosition,
+  restoreFootprintPosition,
+  openReportPreview: (...args) => openReportPreview(...args),
+  prepareReportPreview: (...args) => prepareReportPreview(...args),
+  getPalette: () => palettes[runtime.currentTheme],
+  getTimelineEvents: () => timelineEvents,
+  getChina: () => runtime.china,
+ });
+}
+async function openTrips(...args) {
+ if (!trips) {
+  try {
+   trips = await (loadingTrips ??= setupTrips());
+  } catch {
+   loadingTrips = null;
+   toast.show('行程加载失败，请重试');
+   return;
+  }
+ }
+ return trips.openTrips(...args);
+}
+$('trips').onclick = () => openTrips();
+const clearTripExportMap = () => trips?.clearTripExportMap();
 
 setupDesktopTypography();
 setupSplitter();
 let shanghaiLandmarks, shanghaiLandmarkRequest, shanghaiBase, shanghaiLayerControl, domesticLayerControl;
 const createMapLayerMenu = createLayerMenuFactory({ getDraw: () => draw });
-const placeLayerMenu = L.control({ position: 'topright' });
-placeLayerMenu.onAdd = () => {
- placeToggles = createMapLayerMenu(
-  'place-layer-control',
-  [
-   ['heatmap', '热力图'],
-   ['aggregate', '聚合'],
-  ],
-  (name) => placeLayerOptions[name],
-  (name, checked) => {
-   placeLayerOptions[name] = checked;
+function initializeMap() {
+ // Leaflet 1.7 can restore an animated zoom's old target after setView resets the map.
+ // Leaflet 1.9 prepends a flag glyph to its attribution prefix; keep only the credit text.
+ if (globalThis.L?.Control?.Attribution?.prototype?.options)
+  globalThis.L.Control.Attribution.prototype.options.prefix =
+   '<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>';
+ map = L.map('map', { preferCanvas: true, zoomAnimation: false }).setView([32, 108], 4);
+
+ if (observesMapSize)
+  new ResizeObserver(([{ contentRect }]) => {
+   if (contentRect.width && contentRect.height) map.invalidateSize({ animate: false });
+  }).observe($('map'));
+ L.control.scale({ imperial: false }).addTo(map);
+
+ map.createPane(regionLabelPane);
+ map.createPane(shanghaiClusterPane);
+
+ map.on('dragstart zoomstart', clearTouchPreview);
+ map.on('zoomend', updatePlaceMarkerSize);
+ updatePlaceMarkerSize();
+ mapPlace = createMapPlace({
+  $,
+  L,
+  map,
+  E,
+  regionLabelPane,
+  markerNames,
+  getPoints: () => runtime.points,
+  getSelectedPlace: () => selectedMapPlace,
+  getPlaceLayerOptions: () => placeLayerOptions,
+  getActivePlaceBasemap: () => activePlaceBasemap,
+  displayPoint,
+  validCoord,
+  bindMapVisit,
+  setMapFilter,
+  placeMarkerGlyph,
+  placeClusterIcon,
+  placeVisitIcon,
+  getTouchPreview: () => touchPreview,
+  showTouchMapAction,
+  clearTouchPreview,
+  isMapTouch,
+  stopVisitEvent,
+  getMapLevel: () => mapLevel(),
+  redraw: () => draw(),
+ });
+
+ const visitClusters = mapPlace.visitClusters;
+ const placeClusterOptions = mapPlace.placeClusterOptions;
+
+ map.on('click', (event) => {
+  clearTouchPreview();
+  finishPlacePick(event.latlng);
+ });
+
+ const mapLabels = createMapLabels({
+  map,
+  getChina: () => runtime.china,
+  getPoints: () => runtime.points,
+  getRegionLabels: () => regionLabels,
+  getOverviewLayers: () => overviewLayers,
+  labelPoint,
+  capitalCoord,
+  colors,
+  regionLabelPane,
+ });
+ const renderProvinceLabels = mapLabels.renderProvinceLabels;
+ const renderCapitals = mapLabels.renderCapitals;
+
+ regionLabelsUi = createRegionLabels({
+  map,
+  labelPoint,
+  renderProvinceLabels,
+  renderShanghaiFeatureLabels,
+  syncShanghaiStations,
+  clearRegionLabels,
+  mapRegionFeatures,
+  mapLevel,
+  zhCountry,
+  regionLabelPane,
+  getWorld: () => runtime.world,
+  getCityBoundaries: () => runtime.cityBoundaries,
+  getPoints: () => runtime.points,
+  getRegionLabels: () => regionLabels,
+ });
+
+ mapOverview = createMapOverview({
+  $,
+  map,
+  L,
+  colors,
+  mapLevel,
+  getChina: () => runtime.china,
+  getWorld: () => runtime.world,
+  getCityBoundaries: () => runtime.cityBoundaries,
+  getPoints: () => runtime.points,
+  getPlaceToggles: () => placeToggles,
+  getThemeKey: () => runtime.currentTheme,
+  getAllCityBorders: () => runtime.allCityBorders,
+  getHighlightCityProvinces: () => runtime.highlightCityProvinces,
+  setOverviewLevel: (value) => {
+   runtime.overviewLevel = value;
   },
- );
- const basemap = $('place-basemap-control');
- basemap.classList.add('map-basemap-control');
- placeToggles.append?.(basemap);
- basemap.hidden = false;
- return placeToggles;
-};
-placeLayerMenu.addTo(map);
-const domesticLayerMenu = L.control({ position: 'topright' });
-domesticLayerMenu.onAdd = () => {
- domesticLayerControl = createMapLayerMenu(
-  'domestic-layer-control',
-  [
-   ['all-boundaries', '全部边界'],
-   ['highlight-provinces', '高亮省份'],
-  ],
-  (key) => (key === 'all-boundaries' ? runtime.allCityBorders : runtime.highlightCityProvinces),
-  (name, checked) => {
-   if (name === 'highlight-provinces') runtime.highlightCityProvinces = checked;
-   else {
-    runtime.allCityBorders = checked;
-    if (checked && !runtime.cityBoundaries) void loadMainMap();
-   }
+  getOverviewLayers: () => overviewLayers,
+  setBoundaryLayer: (value) => {
+   boundaryLayer = value;
   },
- );
- return domesticLayerControl;
-};
-domesticLayerMenu.addTo(map);
-const shanghaiToggles = L.control({ position: 'topright' });
-shanghaiToggles.onAdd = () => {
- shanghaiLayerControl = createMapLayerMenu(
-  'shanghai-layer-control',
-  [
-   ['metro', '轨道交通'],
-   ['roads', '主要道路'],
-   ['boundaries', '区行政边界'],
-   ['landmarks', '主要地标'],
-   ['aggregate', '聚合地点'],
-  ],
-  (name) => shanghaiLayerOptions[name],
-  (name, checked) => {
-   shanghaiLayerOptions[name] = checked;
-   store.set(STORAGE_KEYS.shanghaiLayers, JSON.stringify(shanghaiLayerOptions));
+  getTiles: () => tiles,
+  clearMarkers: () => mapPlace.clearMarkers(),
+  clearOverview,
+  renderCapitals,
+  renderRegionLabels,
+  drawShanghaiOverview: (...args) => drawShanghaiOverview(...args),
+  mapRegionFeatures,
+  shortRegionName,
+  validCoord,
+  bindMapVisit,
+  setMapFilter,
+ });
+
+ map.on('zoom', (event) => {
+  if (event.pinch && mapLevel() !== 'place') $('map').classList.add('vector-pinching');
+ });
+
+ map.on('moveend', finishRegionZoom);
+ $('map').addEventListener('touchcancel', finishRegionZoom);
+
+ const placeLayerMenu = L.control({ position: 'topright' });
+ placeLayerMenu.onAdd = () => {
+  placeToggles = createMapLayerMenu(
+   'place-layer-control',
+   [
+    ['heatmap', '热力图'],
+    ['aggregate', '聚合'],
+   ],
+   (name) => placeLayerOptions[name],
+   (name, checked) => {
+    placeLayerOptions[name] = checked;
+    if (name === 'aggregate') store.setJSON(STORAGE_KEYS.placeAggregate, checked);
+   },
+  );
+  const basemap = $('place-basemap-control');
+  basemap.classList.add('map-basemap-control');
+  placeToggles.append?.(basemap);
+  basemap.hidden = false;
+  return placeToggles;
+ };
+ placeLayerMenu.addTo(map);
+ const domesticLayerMenu = L.control({ position: 'topright' });
+ domesticLayerMenu.onAdd = () => {
+  domesticLayerControl = createMapLayerMenu(
+   'domestic-layer-control',
+   [
+    ['all-boundaries', '全部边界'],
+    ['highlight-provinces', '高亮省份'],
+   ],
+   (key) => (key === 'all-boundaries' ? runtime.allCityBorders : runtime.highlightCityProvinces),
+   (name, checked) => {
+    if (name === 'highlight-provinces') runtime.highlightCityProvinces = checked;
+    else {
+     runtime.allCityBorders = checked;
+     if (checked && !runtime.cityBoundaries) void loadMainMap();
+    }
+   },
+  );
+  return domesticLayerControl;
+ };
+ domesticLayerMenu.addTo(map);
+ const shanghaiToggles = L.control({ position: 'topright' });
+ shanghaiToggles.onAdd = () => {
+  shanghaiLayerControl = createMapLayerMenu(
+   'shanghai-layer-control',
+   [
+    ['metro', '轨道交通'],
+    ['roads', '主要道路'],
+    ['boundaries', '区行政边界'],
+    ['landmarks', '主要地标'],
+    ['aggregate', '聚合地点'],
+   ],
+   (name) => shanghaiLayerOptions[name],
+   (name, checked) => {
+    shanghaiLayerOptions[name] = checked;
+    store.set(STORAGE_KEYS.shanghaiLayers, JSON.stringify(shanghaiLayerOptions));
+   },
+  );
+  return shanghaiLayerControl;
+ };
+ shanghaiToggles.addTo(map);
+ const mainLayerMenus = [placeToggles, domesticLayerControl, shanghaiLayerControl];
+ document.addEventListener?.('pointerdown', (event) => {
+  for (const menu of mainLayerMenus) if (menu.open && !menu.contains(event.target)) menu.open = false;
+ });
+
+ mapShanghai = createMapShanghai({
+  $,
+  map,
+  L,
+  E,
+  colors,
+  getNightMode: () => runtime.nightMode,
+  getChina: () => runtime.china,
+  getCityBoundaries: () => runtime.cityBoundaries,
+  getShanghaiLandmarks: () => shanghaiLandmarks,
+  getShanghaiBase: () => shanghaiBase,
+  setShanghaiBase: (value) => {
+   shanghaiBase = value;
   },
- );
- return shanghaiLayerControl;
-};
-shanghaiToggles.addTo(map);
-const mainLayerMenus = [placeToggles, domesticLayerControl, shanghaiLayerControl];
-document.addEventListener?.('pointerdown', (event) => {
- for (const menu of mainLayerMenus) if (menu.open && !menu.contains(event.target)) menu.open = false;
-});
+  setOverviewLevel: (value) => {
+   runtime.overviewLevel = value;
+  },
+  getOverviewLayers: () => overviewLayers,
+  setBoundaryLayer: (value) => {
+   boundaryLayer = value;
+  },
+  shanghaiAttribution,
+  createShanghaiStations,
+  regionLabelPane,
+  shanghaiClusterPane,
+  counts,
+  annualVisits,
+  visitClusters,
+  placeClusterOptions,
+  placeVisitIcon,
+  placeMarkerGlyph,
+  markerNames,
+  bindMapVisit,
+  setEntityFilter,
+  renderRegionLabels,
+  showPlaceLabels: (records, group) => mapPlace.showPlaceLabels(records, group, false),
+ });
+}
+
 async function loadShanghaiLandmarks() {
  if (shanghaiLandmarks) return;
  shanghaiLandmarkRequest ??= fetch('data/shanghai-landmarks.json')
@@ -4324,43 +4579,6 @@ function renderShanghaiFeatureLabels(placed, size, decorationsOnly = false) {
   return Boolean(best);
  }
 }
-const mapShanghai = createMapShanghai({
- $,
- map,
- L,
- E,
- colors,
- getNightMode: () => runtime.nightMode,
- getChina: () => runtime.china,
- getCityBoundaries: () => runtime.cityBoundaries,
- getShanghaiLandmarks: () => shanghaiLandmarks,
- getShanghaiBase: () => shanghaiBase,
- setShanghaiBase: (value) => {
-  shanghaiBase = value;
- },
- setOverviewLevel: (value) => {
-  runtime.overviewLevel = value;
- },
- getOverviewLayers: () => overviewLayers,
- setBoundaryLayer: (value) => {
-  boundaryLayer = value;
- },
- shanghaiAttribution,
- createShanghaiStations,
- regionLabelPane,
- shanghaiClusterPane,
- counts,
- annualVisits,
- visitClusters,
- placeClusterOptions,
- placeVisitIcon,
- placeMarkerGlyph,
- markerNames,
- bindMapVisit,
- setEntityFilter,
- renderRegionLabels,
- showPlaceLabels: (records, group) => mapPlace.showPlaceLabels(records, group, false),
-});
 const drawShanghaiOverview = () => mapShanghai.drawShanghaiOverview();
 function setupAnnualMonths(report, highlight, palette, selected, period) {
  const grid = $('annual-months'),
@@ -4409,6 +4627,8 @@ function setupAnnualMonths(report, highlight, palette, selected, period) {
     ([name, total], index) =>
      '<button type="button" class="annual-row" data-annual-place="' +
      index +
+     '" style="--fraction:' +
+     total / report.top[0][1] +
      '"><span class="annual-name" title="' +
      E(name) +
      '">' +
@@ -4459,24 +4679,79 @@ function setupAnnualMonths(report, highlight, palette, selected, period) {
  }
  return () => selected;
 }
-function reviewStatCards(stats) {
- return stats
+function pastToday() {
+ ensureTimeline();
+ const today = new Date();
+ const key = dateInputValue(today).slice(5);
+ return timelineEvents
+  .filter(
+   (event) => event.start.getFullYear() < today.getFullYear() && dateInputValue(event.start).slice(5) === key,
+  )
+  .sort((a, b) => b.start - a.start);
+}
+function reviewStatCards(report, pastTodayEvents = []) {
+ const { stats, delta, deltaBasis, custom, newPlaces } = report;
+ const large =
+  stats.some(([, v]) => String(v).length > 4) ||
+  (parseInt($('ui-font-size').value) > 16 && window.innerWidth < 480);
+ const cards = stats
+  .map(([label, value]) => '<div class="annual-stat"><b>' + value + '</b><span>' + E(label) + '</span></div>')
+  .join('');
+ const primary =
+  '<div class="annual-stats' +
+  (custom ? ' annual-stats-range' : '') +
+  (large ? ' large' : '') +
+  '">' +
+  cards +
+  '</div>';
+ if (custom) return primary;
+ const memories = pastTodayEvents.length
+  ? '<button type="button" id="past-today" aria-haspopup="dialog">往年今日 ›</button>'
+  : '';
+ const samePeriod = deltaBasis === 'same-period';
+ const baseline = samePeriod ? '上年同期' : '上年';
+ const change =
+  delta === null
+   ? ''
+   : '<span>' +
+     (delta === 0
+      ? '与' + baseline + '持平'
+      : '比' + baseline + (delta > 0 ? '多' : '少') + Math.abs(delta) + '件') +
+     '</span>';
+ const label = '新地点 ' + newPlaces.length + ' 个';
+ return (
+  primary +
+  '<div class="annual-addenda">' +
+  change +
+  memories +
+  (newPlaces.length
+   ? '<button type="button" id="annual-new" aria-haspopup="dialog">' + label + ' ›</button>'
+   : '<span>' + label + '</span>') +
+  '<span class="annual-expense"><button id="annual-metro-edit" type="button">填写地铁费用</button><input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" hidden></span></div>'
+ );
+}
+function showMemories(title, rows) {
+ const dialog = $('memories-dialog');
+ $('memories-title').textContent = title;
+ const list = $('memories-list');
+ list.innerHTML = rows
   .map(
-   ([label, value, detail, help]) =>
-    '<div class="annual-stat"><b>' +
-    value +
-    (detail
-     ? ' <small' +
-       (help ? ' title="' + E(help) + '" aria-label="' + E(help + ' ' + detail) + '"' : '') +
-       '>' +
-       E(detail) +
-       '</small>'
-     : '') +
-    '</b><span>' +
+   ({ label, detail }, i) =>
+    '<button type="button" data-memory="' +
+    i +
+    '"><strong>' +
     E(label) +
-    '</span></div>',
+    '</strong><span>' +
+    E(detail) +
+    '</span></button>',
   )
   .join('');
+ list.onclick = (e) => {
+  const button = e.target.closest('[data-memory]');
+  if (button) rows[Number(button.dataset.memory)].open(button);
+ };
+ dialog.showModal();
+ list.scrollTop = 0;
 }
 function editMetroExpense(filename) {
  const expense = $('annual-metro-expense'),
@@ -4489,7 +4764,7 @@ function editMetroExpense(filename) {
  const display = () => {
   expense.hidden = true;
   button.hidden = false;
-  button.textContent = amount || '—';
+  button.textContent = amount ? '地铁 ' + amount + ' 元' : '填写地铁费用';
   button.setAttribute('aria-label', amount ? '编辑地铁费用，当前 ' + amount + ' 元' : '点击填写地铁费用');
  };
  display();
@@ -4521,11 +4796,11 @@ function editMetroExpense(filename) {
   expense.blur();
   button.focus();
  };
- return () => amount;
 }
 let annualMapResize;
 let annualView;
 let annualViewVisible = false;
+let annualRenderer;
 function renderAnnual(year, custom = $('annual-year-select').value === 'range', selectedMonth = null) {
  annualMapResize?.disconnect();
  const overlay = $('annual-review');
@@ -4551,9 +4826,10 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
   return;
  }
  if (!$('annual-map-retry').hidden) $('annual-status').textContent = '地图加载失败';
- const mapsReady = Boolean(runtime.china && runtime.cityBoundaries && shanghaiLandmarks);
+ const mapsReady = Boolean(annualRenderer && runtime.china && runtime.cityBoundaries && shanghaiLandmarks);
  annualView.mapsReady = mapsReady;
  const report = annualStats(period, mapsReady);
+ const pastTodayEvents = custom ? [] : pastToday();
  const topPlaces = new Set(report.top.map(([name]) => name));
  const highlight = report.shanghaiPoints?.some((place) => topPlaces.has(place.name));
  const peak = Math.max(1, ...report.months);
@@ -4598,15 +4874,8 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
    .map((part, i) => (i % 2 ? '<strong>' + part + '</strong>' : E(part)))
    .join('');
  $('annual-body').innerHTML =
-  '<div class="annual-stats' +
-  (custom ? ' annual-stats-range' : '') +
-  '">' +
-  reviewStatCards(report.stats) +
-  (custom
-   ? ''
-   : '<div class="annual-stat annual-expense"><b><button id="annual-metro-edit" type="button">—</button>' +
-     '<input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" hidden></b><span>地铁费用</span></div>') +
-  '</div><div class="annual-summary-layout"><section class="annual-summary"><div class="annual-month-head"><h3 id="annual-month-title">' +
+  reviewStatCards(report, pastTodayEvents) +
+  '<div class="annual-summary-layout"><section class="annual-summary"><div class="annual-month-head"><h3 id="annual-month-title">' +
   report.monthTitle +
   '</h3><small id="annual-month-stats" aria-live="polite" hidden></small></div>' +
   '<div id="annual-months" class="annual-months" role="group" aria-labelledby="annual-month-title">' +
@@ -4642,6 +4911,30 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
      (report.shanghaiNote ? '<p class="annual-note">' + E(report.shanghaiNote) + '</p>' : '')
    : '');
  countUpAll($('annual-body'), '.annual-stat b');
+ if (!custom && $('past-today'))
+  $('past-today').onclick = () =>
+   showMemories(
+    '往年今日',
+    pastTodayEvents.map((event) => ({
+     label: event.title,
+     detail: dateInputValue(event.start),
+     open: (button) => showEventDetails(event, button),
+    })),
+   );
+ if (!custom && report.newPlaces.length)
+  $('annual-new').onclick = () => {
+   const rows = report.newPlaces
+    .map((name) => ({ name, first: report.newPlaceFirst.get(name) }))
+    .sort((a, b) => b.first - a.first);
+   showMemories(
+    year + ' 年首次到访',
+    rows.map(({ name, first }) => ({
+     label: name,
+     detail: new Date(first).toISOString().slice(0, 10),
+     open: (trigger) => placeInsights.showPlace(name, { period, trigger }),
+    })),
+   );
+  };
  const selectedMonthValue = setupAnnualMonths(report, highlight, palette, selectedMonth, period);
  annualView.selectedMonth = selectedMonthValue;
  if (!mapsReady) {
@@ -4650,6 +4943,7 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
   overlay.scrollTop = scrollTop;
   return;
  }
+ const { drawAnnualImage, drawAnnualMap, drawShanghaiMap } = annualRenderer;
  const nationalMap = $('annual-map'),
   shanghaiMap = $('annual-shanghai-map'),
   tooltip = $('annual-shanghai-tooltip');
@@ -4755,10 +5049,12 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
  shanghaiMap.onpointerleave = (event) => {
   if (event.pointerType !== 'touch') tooltip.hidden = true;
  };
- const amount = custom ? null : editMetroExpense(period.filename);
+ if (!custom) editMetroExpense(period.filename);
  $('annual-export').disabled = false;
  $('annual-export').onclick = () => {
-  const stats = amount ? [...report.stats, ['地铁费用', amount()]] : report.stats;
+  // Share only the four primary numbers: no ambiguous parenthetical addenda and
+  // no metro expense (which stays in the local review only).
+  const stats = report.stats.map(([label, value]) => [label, value]);
   const paper = palettes[runtime.currentTheme];
   return openReportPreview('回顾 PNG 预览', false, () =>
    prepareReportPreview(
@@ -4799,7 +5095,14 @@ async function loadAnnualMaps(request) {
  const current = () => overlay.open && request === annualOpenRequest;
  retry.hidden = true;
  status.textContent = '正在加载地图边界…';
- const loads = await Promise.allSettled([loadChina(), loadCityBoundaries(false), loadShanghaiLandmarks()]);
+ const loads = await Promise.allSettled([
+  loadChina(),
+  loadCityBoundaries(false),
+  loadShanghaiLandmarks(),
+  import('./lib/annual-review.js').then((renderer) => {
+   annualRenderer = renderer;
+  }),
+ ]);
  if (!current()) return;
  if (loads.some(({ status }) => status === 'rejected')) {
   status.textContent = '地图加载失败';
@@ -4978,8 +5281,27 @@ for (const [id, step] of [
   if (year) renderAnnual(year, false);
  };
 }
+const savedViews = createSavedViews({
+ $,
+ E,
+ entityIcon,
+ range: () => runtime.selectedRange,
+ filters: () => runtime.activeCriteria,
+ recentRange: recentTimeRange,
+ notify: toast.show,
+ matchRegion: (scope, id, name) => matchesRegion(scope, id, pos(name)),
+ apply: (range, criteria) => {
+  setMobilePane('home');
+  changeFilters('已应用常用筛选', () => {
+   runtime.selectedRange = range;
+   runtime.activeCriteria = criteria;
+   $('search').value = '';
+  });
+ },
+});
 createCommandPalette({
  $,
+ extraCommands: () => savedViews.commands(),
  openAnnualReview,
  openTrips,
  openSettings: () => $('toggle-settings').click(),
@@ -4998,15 +5320,16 @@ createCommandPalette({
   for (let year = max; year >= min && years.length < 12; year--) years.push(year);
   return years;
  },
- getPlaces: () => [...new Set(reference.places.map((place) => place.location))].slice(0, 25),
+ getPlaces: () => [...new Set(reference.places.map((place) => place.location))],
  getThemes: () => Object.entries(palettes).map(([key, value]) => [key, value.name]),
- clearFilters: () => {
-  runtime.activeCriteria = [];
-  $('search').value = '';
-  refresh();
-  fitPoints();
+ clearFilters: resetFilters,
+ focusSearch: () => {
+  setMobilePane('home');
+  setSectionCollapsed('eventlist', false);
+  searchOpen = true;
+  applySearchVisibility();
+  $('search').focus?.();
  },
- focusSearch: () => $('search').focus?.(),
  notify: (message) => toast.show(message),
 });
 
@@ -5055,6 +5378,7 @@ async function startAtlas() {
  }
  if (!mobileSource || mobileImport) void updateDataTimes();
 }
+if (globalThis.L?.markerClusterGroup) initializeMap();
 await startAtlas();
 if (mobileImport) {
  try {

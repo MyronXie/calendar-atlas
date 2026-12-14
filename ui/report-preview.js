@@ -6,6 +6,31 @@ export function createReportPreview({ $, clearTripExportMap }) {
  const reportPreviewSave = $('report-preview-save'),
   reportPreviewStatus = $('report-preview-status');
  const layout = $('report-preview-layout');
+ const share = $('report-share');
+ function resetShare() {
+  share.hidden = true;
+  share.onclick = null;
+ }
+ async function prepareShare(result, current) {
+  if (!navigator.share || !navigator.canShare || !globalThis.isSecureContext) return;
+  try {
+   const png = await encodePng(result.canvas);
+   if (!current()) return;
+   const files = [new File([png], safeFilename(result.filename) + '.png', { type: 'image/png' })];
+   if (!navigator.canShare({ files })) return;
+   share.hidden = false;
+   share.onclick = async () => {
+    try {
+     await navigator.share({ files });
+    } catch (error) {
+     if (current() && error.name !== 'AbortError')
+      reportPreviewStatus.textContent = '分享不可用，请下载 PNG。';
+    }
+   };
+  } catch {
+   /* Download remains available without native file sharing. */
+  }
+ }
  let reportPreviewRequest = 0,
   preparedReport;
  async function encodePng(image) {
@@ -45,6 +70,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   const request = ++reportPreviewRequest;
   const current = () => reportPreviewDialog.open && request === reportPreviewRequest;
   preparedReport = null;
+  resetShare();
   reportPreviewSave.disabled = true;
   reportPreviewStatus.textContent = '正在生成预览…';
   reportPreviewImage.setAttribute('aria-busy', 'true');
@@ -65,6 +91,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
    reportPreviewImage.scrollTop = 0;
    reportPreviewImage.hidden = false;
    preparedReport = result;
+   void prepareShare(result, current);
    reportPreviewSave.disabled = false;
    reportPreviewStatus.textContent = result.notice || '';
   } catch {
@@ -81,6 +108,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   if (reportPreviewDialog.open) return;
   ++reportPreviewRequest;
   preparedReport = null;
+  resetShare();
   layout.onchange = null;
   clearTripExportMap();
   reportPreviewImage.replaceChildren();

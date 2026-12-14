@@ -16,6 +16,7 @@ export function createPlaceInsights({
  emptyState,
  getPlaces,
  getSearchPlaces,
+ getRangePlaces,
  getTotalPlaces,
  hasActiveFilters,
  getHistory,
@@ -54,6 +55,7 @@ export function createPlaceInsights({
  let sortOrder = 'count-desc';
  let modalDetailName = null;
  let detailPeriod;
+ let historySelected = false;
  let detailTrigger;
  let detailReturnFocus;
  let placeLimit = PAGE;
@@ -152,6 +154,7 @@ export function createPlaceInsights({
     country: pick('country'),
     province: pick('province'),
     city: pick('city'),
+    address: raw.address?.trim(),
     district: geo.district || '',
     provinceCode: geo.provinceCode,
     cityCode: geo.cityCode,
@@ -183,6 +186,27 @@ export function createPlaceInsights({
  function occurrenceDate(day) {
   const date = new Date(day);
   return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+ }
+
+ // Two ranges are only the "same" when every occurrence matches. Identical counts and
+ // first/last dates can hide different middle events, so compare the record multiset too.
+ function recordKey({ event, day }) {
+  const id = event?.uid || event?.title || '';
+  const start = event?.start ? +new Date(event.start) : '';
+  return id + '|' + start + '|' + day;
+ }
+
+ function sameHistory(a, b) {
+  const countA = a?.count || 0,
+   countB = b?.count || 0;
+  if (countA !== countB) return false;
+  const recordsA = a?.records || [],
+   recordsB = b?.records || [];
+  if (recordsA.length !== recordsB.length) return false;
+  if (a?.first !== b?.first || a?.last !== b?.last) return false;
+  if (!recordsA.length) return true;
+  const signature = (records) => records.map(recordKey).sort().join('\u0001');
+  return signature(recordsA) === signature(recordsB);
  }
 
  function invalidate() {
@@ -219,14 +243,53 @@ export function createPlaceInsights({
   return text.normalize('NFKC').toLowerCase().includes(query) || Boolean(fuzzyMatch?.(text, query));
  }
 
- function placeMeta(row) {
-  return [
-   row.city || row.province || row.country,
-   row.count + ' 次',
-   row.last ? '最近 ' + formatFullDate(row.last) : '',
-  ]
-   .filter(Boolean)
-   .join(' · ');
+ // Compact date for phone-width rows: keep the full day, use a two-digit year when it
+ // crosses a year so "最近 24/12/05" still fits without dropping the month or day.
+ function shortDate(date) {
+  if (!date) return '';
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return date.getFullYear() === new Date().getFullYear()
+   ? month + '/' + day
+   : String(date.getFullYear()).slice(-2) + '/' + month + '/' + day;
+ }
+
+ // Address text avoids repeating the province/city already contained in the raw address,
+ // and keeps the natural province → city → district → street order.
+ function joinedAddress(row, short) {
+  const region = [
+   ...new Set(
+    [row.country === '中国' ? '' : row.country, row.province, row.city, row.district].filter(Boolean),
+   ),
+  ];
+  const address = row.address || '';
+  const first = region.findIndex((part) => address.includes(part));
+  return region.slice(0, first < 0 ? region.length : first).join('') + address || short;
+ }
+
+ function placeMeta(row, focused) {
+  const short = row.city || row.province || row.country || '';
+  const full = joinedAddress(row, short);
+  const stamp = row.last ? formatFullDate(row.last) : '';
+  const recent = shortDate(row.last);
+  const inRange = !focused || getPlaces().has(row.name);
+  const mismatch = !inRange && getRangePlaces && getRangePlaces().has(row.name) ? '其他条件未命中' : '';
+  const message = inRange ? '' : mismatch || '范围外';
+  // Short visible wording for the phone list; the full sentence stays in title + sr-only.
+  const briefHint = !message ? '' : message === '范围外' ? '范围外' : '条件不符';
+  const brief = [briefHint || short, recent && '最近 ' + recent].filter(Boolean).join(' · ');
+  const expanded = [message, full, recent && '最近 ' + stamp].filter(Boolean).join(' · ');
+  return (
+   '<small class="place-meta" title="' +
+   E(expanded) +
+   '"><span class="place-meta-brief" aria-hidden="true">' +
+   E(brief) +
+   '</span><span class="place-meta-full" aria-hidden="true">' +
+   E(expanded) +
+   '</span><span class="sr-only">' +
+   E(expanded) +
+   '</span></small>'
+  );
  }
 
  function sortRows(rows) {
@@ -305,7 +368,6 @@ export function createPlaceInsights({
      eventLimit += EVENTS_PER_PAGE;
      if (!$('place-detail-dialog')?.open || !modalDetailName) return;
      renderDetail(modalDetailName);
-     root.querySelector('.places-detail-events').open = true;
      requestAnimationFrame(() => {
       const next = root.querySelector('.places-scroll') || $('place-detail-body');
       if (next) next.scrollTop = top;
@@ -343,7 +405,37 @@ export function createPlaceInsights({
   const geo = pos(name);
   const lat = row.lat === '' || row.lat == null ? geo?.lat : row.lat;
   const lon = row.lon === '' || row.lon == null ? geo?.lon : row.lon;
-  const history = getHistory(name, detailPeriod);
+  const local = detailPeriod ? getHistory(name, detailPeriod) : getPlaces().get(name);
+  const all = getHistory(name);
+  const same = sameHistory(local, all);
+  const useAll = historySelected && !same;
+  const history = useAll ? all : local;
+  const scopeLabel = detailPeriod
+   ? detailPeriod.custom
+     ? '回顾范围'
+     : detailPeriod.start.getFullYear() + ' 年'
+   : '当前结果';
+  const switcher = same
+   ? ''
+   : '<div class="visit-scope" role="group" aria-label="到访范围">' +
+     [
+      [scopeLabel, local],
+      ['全部历史', all],
+     ]
+      .map(
+       ([label, item], i) =>
+        '<button type="button" data-visit-scope="' +
+        i +
+        '" aria-pressed="' +
+        (Boolean(i) === useAll) +
+        '">' +
+        label +
+        ' ' +
+        (item?.count || 0) +
+        ' 次</button>',
+      )
+      .join('') +
+     '</div>';
   const events = [...(history?.records || [])].sort((a, b) => b.day - a.day || b.event.start - a.event.start);
   const shown = events.slice(0, eventLimit);
   const eventsHtml = shown.length
@@ -396,10 +488,11 @@ export function createPlaceInsights({
     })
     .join('') +
    '</dl>' +
-   '<details class="places-detail-events" open>' +
-   '<summary class="places-detail-counts">' +
-   counts +
-   '</summary>' +
+   '<section class="places-detail-events">' +
+   switcher +
+   '<div class="places-detail-counts">' +
+   (same ? counts : E(rangeText.replace('~', ' 至 '))) +
+   '</div>' +
    '<div class="places-events">' +
    eventsHtml +
    (events.length > eventLimit
@@ -407,8 +500,18 @@ export function createPlaceInsights({
       (events.length - eventLimit) +
       '）</button>'
     : '') +
-   '</div></details></div>';
+   '</div></section></div>';
   bindActions(target);
+  for (const button of target.querySelectorAll('[data-visit-scope]')) {
+   button.onclick = () => {
+    const next = button.dataset.visitScope === '1';
+    if (next === useAll) return;
+    historySelected = next;
+    eventLimit = EVENTS_PER_PAGE;
+    renderDetail(name);
+    target.querySelector('[aria-pressed="true"][data-visit-scope]')?.focus({ preventScroll: true });
+   };
+  }
   for (const button of target.querySelectorAll('[data-insight-event]')) {
    button.onclick = () => openEvent(events[Number(button.dataset.insightEvent)], button);
   }
@@ -508,13 +611,18 @@ export function createPlaceInsights({
       glyph(row.name, row.type) +
       (focused ? '<mark class="place-search-hit">' + E(row.name) + '</mark>' : E(row.name)) +
       lockIcon(row) +
-      '</b><small>' +
-      E(placeMeta(row)) +
-      '</small></span></button>' +
+      '</b>' +
+      placeMeta(row, focused) +
+      '</span><span class="place-visits">' +
+      row.count +
+      '<em>次</em></span></button>' +
       (focused ? iconButton('filter', row.name, 'filter', '筛选地点') : '') +
       '</div>',
     )
     .join('');
+   if (focused && visible.length)
+    content =
+     '<div class="place-search-scope" role="status">全部历史 · ' + visible.length + ' 个地点</div>' + content;
    if (visible.length > placeLimit)
     content +=
      '<button type="button" class="places-more" data-insight-more-places>加载更多地点（剩余 ' +
@@ -716,7 +824,9 @@ export function createPlaceInsights({
   root
    .querySelectorAll('[data-insight-open]')
    .forEach(
-    (element) => (element.onclick = () => showPlace(element.dataset.insightOpen, { trigger: element })),
+    (element) =>
+     (element.onclick = () =>
+      showPlace(element.dataset.insightOpen, { trigger: element, history: level === 'focus' })),
    );
   bindActions(root, groups);
  }
@@ -759,7 +869,8 @@ export function createPlaceInsights({
   detailTrigger = detailReturnFocus = undefined;
  }
 
- function showPlace(name, { trigger, period, returnFocus } = {}) {
+ function showPlace(name, { trigger, period, returnFocus, history = false } = {}) {
+  historySelected = history;
   eventLimit = EVENTS_PER_PAGE;
   detailPeriod = period;
   detailTrigger = trigger;

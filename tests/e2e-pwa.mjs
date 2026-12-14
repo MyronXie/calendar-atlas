@@ -8,11 +8,26 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
 import {chromium} from 'playwright';
 import {safePath,sendFile} from '../tools/static-server.mjs';
 
+const require=createRequire(import.meta.url);
 const root=fileURLToPath(new URL('../',import.meta.url));
 const fixtureRoot=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-pwa-'));
+const shotsEnabled=process.env.ATLAS_SCREENSHOTS==='1';
+const shotsDir=shotsEnabled
+ ? path.join(root,'temps','browser-shots',new Date().toISOString().replace(/[:.]/g,'-')+'-'+process.platform+'-pwa')
+ : null;
+if(shotsDir) await fs.mkdir(shotsDir,{recursive:true});
+async function capture(page,name){
+ if(!shotsDir)return;
+ await page.evaluate(()=>document.fonts?.ready);
+ const {width,height}=page.viewportSize()||{width:0,height:0};
+ const file=path.join(shotsDir,process.platform+'-'+width+'x'+height+'-'+name+'.png');
+ await page.screenshot({path:file,animations:'disabled',caret:'hide'});
+ console.log('screenshot: '+path.relative(root,file).replaceAll('\\','/'));
+}
 
 async function freePort(){
  return new Promise((resolve,reject)=>{
@@ -65,6 +80,8 @@ try{
  const page=await context.newPage();
  const errors=[];
  page.on('pageerror',error=>errors.push(String(error)));
+ await page.addInitScript({path:require.resolve('axe-core/axe.min.js')});
+ if(shotsEnabled) await page.clock.setFixedTime(new Date(2026,5,14,12));
  await page.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
  await page.waitForSelector('#events',{timeout:15000});
  const readScale=()=>page.evaluate(()=>({scale:window.visualViewport.scale,width:window.visualViewport.width}));
@@ -76,6 +93,18 @@ try{
  const cityIndex=await page.evaluate(async()=>await (await fetch('data/city-index.json')).json());
  assert.equal(cityIndex.find(city=>city.adcode===310101).parent.adcode,310000);
 
+ // --- Accessibility scan: mobile first-import dialog (initial import card) ---
+ await page.waitForSelector('#atlas-import-card[open]',{timeout:15000});
+ await capture(page,'mobile-import');
+ const importAxe=await page.evaluate(async()=>await axe.run(document.querySelector('#atlas-import-card'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa']}}));
+ const importSerious=importAxe.violations.filter(v=>v.impact==='serious'||v.impact==='critical');
+ console.log('import axe: '+(importAxe.violations.map(v=>v.id+':'+v.impact).join(', ')||'none'));
+ assert.equal(importSerious.length,0,'mobile import a11y violations: '+importSerious.map(v=>v.id).join(','));
+
+ await page.click('#imp-package');
+ const initial=page.getByRole('dialog',{name:'导入数据包'});
+ await initial.getByRole('button',{name:'关闭',exact:true}).click();
+ assert.ok(await page.locator('#imp-calendar').isVisible());
  const upload=page.locator('[data-upload-source="calendar"] + input[type="file"]');
  await upload.setInputFiles(path.join(root,'tests','fixtures','fixture.ics'));
  await page.waitForFunction(()=>document.querySelector('#source-calendar-state')?.textContent==='已导入');
@@ -176,10 +205,13 @@ try{
  assert.deepEqual(detailSizes,[[36,36],[36,36]]);
 
  await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
+ await page.locator('#level').evaluate(el=>{el.value='shanghai';});
+ if(await page.locator('#map-body').isHidden())await page.click('#collapse-map');
+ await page.waitForFunction(()=>Boolean(window.L?.markerClusterGroup));
+ await page.locator('#map.leaflet-container').waitFor();
  await page.locator('#places [data-insight-open]').first().click();
  await page.waitForSelector('#place-detail-dialog[open]',{timeout:10000});
- const records=page.locator('#place-detail-dialog details');
- if(await records.count() && !await records.evaluate(el=>el.open))await records.locator('summary').click();
+ assert.equal(await page.locator('#place-detail-dialog details').count(),0);
  const record=page.locator('#place-detail-dialog [data-insight-event]').first();
  const title=await record.textContent();
  const visitDay=(await record.locator('xpath=preceding-sibling::time').textContent()).replaceAll('/','-');

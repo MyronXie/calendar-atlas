@@ -117,15 +117,17 @@ export function createEventRows({
  function eventDayHeading(day, selected) {
   const date = new Date(day + 'T00:00:00');
   const [year, month, number] = day.split('-');
+  const showYear =
+   date.getFullYear() !== new Date().getFullYear() || getAppliedCriteria().some((c) => c.scope === 'year');
   const time =
-   dateField(date, 'year', year) +
-   '/' +
-   dateField(date, 'month', month) +
-   '/' +
-   dateField(date, 'date', number) +
-   '（' +
-   dateField(date, 'weekday', '日一二三四五六'[date.getDay()]) +
-   '）';
+   (showYear ? dateField(date, 'year', year) + ' 年 ' : '') +
+   dateField(date, 'month', Number(month)) +
+   ' 月 ' +
+   dateField(date, 'date', Number(number)) +
+   ' 日' +
+   '<span class="event-weekday">' +
+   dateField(date, 'weekday', '周' + '日一二三四五六'[date.getDay()]) +
+   '</span>';
   return (
    '<h2 class="event-day' +
    (selected ? ' is-filtered' : '') +

@@ -3,6 +3,7 @@
 // importing the module never touches the DOM.
 export function createCommandPalette(deps) {
  const {
+  extraCommands,
   openAnnualReview,
   openTrips,
   openSettings,
@@ -20,6 +21,7 @@ export function createCommandPalette(deps) {
   focusSearch,
   notify,
  } = deps;
+ let pinyin;
  let root,
   input,
   listEl,
@@ -37,13 +39,18 @@ export function createCommandPalette(deps) {
  function build() {
   if (built) return;
   built = true;
-  root = document.createElement('div');
+  root = document.createElement('dialog');
+  root.setAttribute('aria-label', '命令面板');
+  root.oncancel = (event) => {
+   event.preventDefault();
+   close();
+  };
   root.className = 'command-palette';
   root.hidden = true;
   root.innerHTML =
    '<div class="cp-scrim" data-cp-close></div>' +
-   '<div class="cp-panel" role="dialog" aria-modal="true" aria-label="命令面板">' +
-   '<input class="cp-input" type="text" role="combobox" aria-expanded="true" aria-controls="cp-list" aria-autocomplete="list" placeholder="输入命令、年份或地点…">' +
+   '<div class="cp-panel">' +
+   '<input class="cp-input" type="text" role="combobox" aria-expanded="true" aria-controls="cp-list" aria-autocomplete="list" aria-label="命令、年月或地点" placeholder="命令、2025-03 或地点…">' +
    '<ul class="cp-list" id="cp-list" role="listbox" aria-label="命令列表"></ul>' +
    '<p class="cp-hint">↑↓ 选择 · Enter 执行 · Esc 关闭</p></div>';
   document.body.append(root);
@@ -52,6 +59,13 @@ export function createCommandPalette(deps) {
   input.addEventListener('input', () => {
    active = 0;
    renderList(input.value);
+   if (/[a-z]{2}/i.test(input.value) && !pinyin) {
+    import('./fuzzy.js').then(async (mod) => {
+     await mod.ensureFuzzy();
+     pinyin = mod.matchPinyin;
+     if (opened) renderList(input.value);
+    });
+   }
   });
   input.addEventListener('keydown', onKey);
   listEl.addEventListener('click', (event) => {
@@ -66,7 +80,7 @@ export function createCommandPalette(deps) {
  }
 
  function buildCommands() {
-  const list = [];
+  const list = [...(extraCommands?.() || [])];
   list.push({
    label: '打开年度回顾',
    hint: '回顾',
@@ -123,6 +137,7 @@ export function createCommandPalette(deps) {
     list.push({
      label: '筛选地点：' + place,
      hint: '地点',
+     place,
      keywords: 'place 地点 ' + place,
      run: () => setEntityFilter('places', place),
     });
@@ -135,9 +150,25 @@ export function createCommandPalette(deps) {
    .toLowerCase();
   filtered = (
    q
-    ? commands.filter((item) => (item.label + ' ' + (item.keywords || '')).toLowerCase().includes(q))
+    ? commands.filter(
+       (item) =>
+        (item.label + ' ' + (item.keywords || '')).toLowerCase().includes(q) ||
+        (item.place && pinyin?.(item.place, q)),
+      )
     : commands
   ).slice(0, 80);
+  const month = /^(\d{4})[年/.-](0?[1-9]|1[0-2])月?$/.exec(q);
+  if (month && Number(month[1]) >= 1000) {
+   const key = month[1] + '-' + month[2].padStart(2, '0');
+   filtered.unshift({
+    label: '跳到 ' + key,
+    hint: '时间范围',
+    run: () => {
+     expandTimeline?.();
+     setTimeRange(key + '-01', key + '-' + new Date(+month[1], +month[2], 0).getDate());
+    },
+   });
+  }
   if (active >= filtered.length) active = Math.max(0, filtered.length - 1);
   listEl.innerHTML = filtered.length
    ? filtered
@@ -175,6 +206,12 @@ export function createCommandPalette(deps) {
  }
 
  function onKey(event) {
+  if (event.isComposing) return;
+  if (event.key === 'Tab') {
+   event.preventDefault();
+   input.focus();
+   return;
+  }
   if (event.key === 'Escape') {
    event.preventDefault();
    close();
@@ -209,16 +246,21 @@ export function createCommandPalette(deps) {
   build();
   commands = buildCommands();
   root.hidden = false;
+  root.showModal?.();
   opened = true;
   input.value = '';
   active = 0;
   renderList('');
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => input.focus());
+  if (typeof requestAnimationFrame === 'function')
+   requestAnimationFrame(() => {
+    if (opened) input.focus();
+   });
   else input.focus();
  }
 
  function close() {
   if (!built) return;
+  root.close?.();
   root.hidden = true;
   opened = false;
  }
@@ -235,7 +277,7 @@ export function createCommandPalette(deps) {
    String(event.key).toLowerCase() === 'k'
   ) {
    event.preventDefault();
-   toggle();
+   if (opened || !document.querySelector('dialog[open]')) toggle();
    return;
   }
   if (opened && event.key === 'Escape') {

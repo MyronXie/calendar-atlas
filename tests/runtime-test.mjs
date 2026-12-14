@@ -2,7 +2,7 @@ import {runtimeCalendar} from './fixtures/runtime-calendar.mjs';
 import {fileURLToPath} from 'node:url';
 const fixtures=new URL('./fixtures/',import.meta.url);
 import fs from 'node:fs/promises';import assert from 'node:assert/strict';import {parseCSV} from '../server/csv-store.mjs';
-class Element{constructor(){this.value='';this.checked=true;this.style={setProperty(name,value){this[name]=value;}};this.classList={toggle(){},add(){},remove(){}};this.children=[];this.dataset={};this.elements={};this.min=0;this.max=0;}set innerHTML(s){this.html=s;this.queryCache={};}get innerHTML(){return this.html||'';}querySelectorAll(selector){if(!['[data-period]','[data-frequency-bucket]','[data-remove-date]','[data-event-day]','[data-clear-event-day]','[data-filter-place]','[data-filter-person]','[data-rank-name]','[data-edit-rank]','[data-rank-toggle]','[data-edit]','[data-event-detail]','[data-remove-filter]','[data-rule-toggle]','[data-rule-delete]','[data-rule-edit]','[data-theme-choice]'].includes(selector))return [];this.queryCache||={};if(this.queryCache[selector])return this.queryCache[selector];const attr=selector.slice(1,-1),key=attr.slice(5).replace(/-([a-z])/g,(_,x)=>x.toUpperCase());const decode=x=>x.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');return this.queryCache[selector]=[...this.innerHTML.matchAll(new RegExp(attr+'="([^"]*)"','g'))].map(m=>{const el=new Element();el.dataset[key]=decode(m[1]);return el;});}querySelector(){return null;}showModal(){this.open=true;}close(){this.open=false;}setAttribute(k,v){this.attributes||={};this.attributes[k]=v;}addEventListener(type,handler){this.listeners||={};this.listeners[type]=handler;}setPointerCapture(){}getBoundingClientRect(){return {width:900,height:490,left:0,top:0};}}
+class Element{constructor(){this.value='';this.checked=true;this.style={setProperty(name,value){this[name]=value;}};this.classList={toggle(){},add(){},remove(){}};this.children=[];this.dataset={};this.elements={};this.min=0;this.max=0;}set innerHTML(s){this.html=s;this.queryCache={};}get innerHTML(){return this.html||'';}querySelectorAll(selector){if(!['[data-period]','[data-frequency-bucket]','[data-remove-date]','[data-event-day]','[data-clear-event-day]','[data-filter-place]','[data-filter-person]','[data-rank-name]','[data-edit-rank]','[data-rank-toggle]','[data-edit]','[data-event-detail]','[data-remove-filter]','[data-rule-toggle]','[data-rule-delete]','[data-rule-edit]','[data-theme-choice]'].includes(selector))return [];this.queryCache||={};if(this.queryCache[selector])return this.queryCache[selector];const attr=selector.slice(1,-1),key=attr.slice(5).replace(/-([a-z])/g,(_,x)=>x.toUpperCase());const decode=x=>x.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');return this.queryCache[selector]=[...this.innerHTML.matchAll(new RegExp(attr+'="([^"]*)"','g'))].map(m=>{const el=new Element();el.dataset[key]=decode(m[1]);return el;});}querySelector(){return null;}showModal(){this.open=true;}close(){this.open=false;}removeAttribute(k){if(this.attributes)delete this.attributes[k];}setAttribute(k,v){this.attributes||={};this.attributes[k]=v;}addEventListener(type,handler){this.listeners||={};this.listeners[type]=handler;}setPointerCapture(){}getBoundingClientRect(){return {width:900,height:490,left:0,top:0};}}
 const shanghaiInputs=['metro','roads','boundaries','landmarks','aggregate'].map(name=>Object.assign(new Element(),{name}));
 const shanghaiControl=new Element();
 const placeInputs=['heatmap','aggregate'].map(name=>Object.assign(new Element(),{name}));
@@ -23,7 +23,7 @@ leafletControl.scale=()=>dummy();
 const reloadCalendarButton=Object.assign(new Element(),{dataset:{meta:'calendar'}});
 let calendarContent=runtimeCalendar();
 const reloadPlacesButton=Object.assign(new Element(),{dataset:{meta:'places'}});
-const rankTabs=['places','partners','groups'].map(tab=>{const e=new Element();e.dataset.tab=tab;return e;});const savedStorage=new Map();const mapClicks=[];const icons=[];const els=new Map();const dummy=()=>new Proxy({},{get:(t,p)=>p==='getBounds'?()=>({isValid:()=>true}):()=>dummy()});const mapViews=[],mapFits=[];const testMap=new Proxy(dummy(),{get(target,key){if(key==='setView')return (...args)=>{mapViews.push(args);return testMap;};if(key==='fitBounds')return (...args)=>{mapFits.push(args);return testMap;};if(key==='getSize')return ()=>({x:900,y:550});if(key==='options')return mapOptions;return target[key];}});globalThis.L={map:(id,options)=>{assert.equal(options.zoomAnimation,false);return testMap;},tileLayer:()=>dummy(),control:leafletControl,DomUtil:{create(tag,className){return className.includes('shanghai-layer-control')?shanghaiControl:className.includes('domestic-layer-control')?domesticControl:placeControl;}},DomEvent:{disableClickPropagation(){},disableScrollPropagation(){}},markerClusterGroup:()=>dummy(),layerGroup:()=>dummy(),marker:()=>{const m=dummy();return new Proxy(m,{get:(t,p)=>p==='on'?(event,cb)=>{if(event==='click')mapClicks.push(cb);return m;}:m[p]});},divIcon:o=>{icons.push(o.html);return dummy()},heatLayer:()=>dummy(),geoJSON:()=>dummy(),circleMarker:()=>dummy(),featureGroup:()=>dummy()};globalThis.document={getElementById(id){if(!els.has(id))els.set(id,new Element());if(id==='editform'&&!els.get(id).elements.address)for(const key of ['location','address','lat','lon','datum','country','province','city','type','labels','business_area','valid'])els.get(id).elements[key]=new Element();return els.get(id);},querySelectorAll(selector){return selector==='[data-panel]'?rankTabs:selector==='[data-meta]'?[reloadPlacesButton,reloadCalendarButton]:[];},querySelector(){return null;},elementFromPoint(){return null;},body:new Element()};globalThis.localStorage={getItem:key=>savedStorage.get(key)||null,setItem(key,value){savedStorage.set(key,value);},removeItem(key){savedStorage.delete(key);}};for(const [id,value] of [['datum','wgs84'],['level','place'],['placestate','all']]){els.set(id,new Element());els.get(id).value=value;}
+const rankTabs=['places','partners','groups'].map(tab=>{const e=new Element();e.dataset.tab=tab;return e;});const savedStorage=new Map();const mapClicks=[];const icons=[];const els=new Map();const dummy=()=>new Proxy({},{get:(t,p)=>p==='getBounds'?()=>({isValid:()=>true}):()=>dummy()});const mapViews=[],mapFits=[];const testMap=new Proxy(dummy(),{get(target,key){if(key==='setView')return (...args)=>{mapViews.push(args);return testMap;};if(key==='fitBounds')return (...args)=>{mapFits.push(args);return testMap;};if(key==='getSize')return ()=>({x:900,y:550});if(key==='getZoom')return ()=>9;if(key==='options')return mapOptions;return target[key];}});globalThis.L={map:(id,options)=>{assert.equal(options.zoomAnimation,false);return testMap;},tileLayer:()=>dummy(),control:leafletControl,DomUtil:{create(tag,className){return className.includes('shanghai-layer-control')?shanghaiControl:className.includes('domestic-layer-control')?domesticControl:placeControl;}},DomEvent:{disableClickPropagation(){},disableScrollPropagation(){}},markerClusterGroup:()=>dummy(),layerGroup:()=>dummy(),marker:()=>{const m=dummy();return new Proxy(m,{get:(t,p)=>p==='on'?(event,cb)=>{if(event==='click')mapClicks.push(cb);return m;}:m[p]});},divIcon:o=>{icons.push(o.html);return dummy()},heatLayer:()=>dummy(),geoJSON:()=>dummy(),circleMarker:()=>dummy(),featureGroup:()=>dummy()};globalThis.document={getElementById(id){if(!els.has(id))els.set(id,new Element());if(id==='editform'&&!els.get(id).elements.address)for(const key of ['location','address','lat','lon','datum','country','province','city','type','labels','business_area','valid'])els.get(id).elements[key]=new Element();return els.get(id);},querySelectorAll(selector){return selector==='[data-panel]'?rankTabs:selector==='[data-meta]'?[reloadPlacesButton,reloadCalendarButton]:[];},querySelector(){return null;},elementFromPoint(){return null;},body:new Element()};globalThis.localStorage={getItem:key=>savedStorage.get(key)||null,setItem(key,value){savedStorage.set(key,value);},removeItem(key){savedStorage.delete(key);}};const windowListeners={};globalThis.window={scrollY:0,scrollX:0,pageYOffset:0,pageXOffset:0,innerWidth:1200,innerHeight:800,devicePixelRatio:1,visualViewport:{offsetLeft:0,offsetTop:0,width:1200,height:800,addEventListener(){},removeEventListener(){}},addEventListener(type,handler){(windowListeners[type]||=[]).push(handler);},removeEventListener(type,handler){const list=windowListeners[type];if(!list)return;const i=list.indexOf(handler);if(i>=0)list.splice(i,1);},scrollTo(options){const top=typeof options==='number'?options:options?.top,left=typeof options==='number'?0:options?.left;if(Number.isFinite(top))this.scrollY=this.pageYOffset=top;if(Number.isFinite(left))this.scrollX=this.pageXOffset=left;},scrollBy(options){const top=typeof options==='number'?options:options?.top,left=typeof options==='number'?0:options?.left;if(Number.isFinite(top))this.scrollY=this.pageYOffset=Math.max(0,this.scrollY+top);if(Number.isFinite(left))this.scrollX=this.pageXOffset=this.scrollX+left;}};for(const [id,value] of [['datum','wgs84'],['level','place'],['placestate','all']]){els.set(id,new Element());els.get(id).value=value;}
 let mockConfig=null,mockSaveCount=0,chinaRequests=0;globalThis.fetch=async(input,options)=>{if(input==='data/china.topo.json')chinaRequests++;if(input==='api/config'){const {readConfig}=await import('../server/config-store.mjs');mockConfig||=await readConfig(fileURLToPath(fixtures));if(options?.method==='POST'){const body=JSON.parse(options.body);mockConfig={...mockConfig,blacklist:body.blacklist,eventRules:body.blacklist.filter(r=>r.type==='event'),placeRules:body.blacklist.filter(r=>r.type==='place'),version:'mock-'+(++mockSaveCount)};}return {ok:true,json:async()=>structuredClone(mockConfig)};}if(input==='api/places'){const text=await fs.readFile(new URL('place.csv',fixtures),'utf8');return {ok:true,json:async()=>({...parseCSV(text),version:'test-version',file:'place.csv'})};}if(input==='api/calendar')return {ok:true,text:async()=>calendarContent};const file=new URL('../'+input,import.meta.url);const text=await fs.readFile(file,'utf8');return {ok:true,text:async()=>text,json:async()=>JSON.parse(text)};};
 await import('../app.js');
 const el=id=>document.getElementById(id);
@@ -155,6 +155,7 @@ assert.deepEqual(placeInputs.map(input=>input.checked),[false,true]);placeInputs
 
 // Verify actual rank buttons in each tab without changing active criteria or frequencies.
 el('timeline-range').onclick();el('timeline-all').onclick();el('timeline-range-form').onsubmit({preventDefault(){}});assert.ok(el('timeline-range-indicator').hidden);els.get('unselect').onclick();
+el('rank-manage').onclick();
 for(const tab of rankTabs){
  tab.onclick();const pane=els.get('ranking'),before=pane.querySelectorAll('[data-rank-name]').map(e=>e.dataset.rankName);assert(before.length>0);const name=before[0],original=pane.innerHTML;
  const criteria=els.get('activefilters').innerHTML;
@@ -182,8 +183,8 @@ el('annual-months').querySelectorAll=selector=>selector==='[data-annual-month]'?
 await document.getElementById('annual').onclick();
 const annualBody=document.getElementById('annual-body').innerHTML;
 assert.ok(annualBody.includes('id="annual-shanghai-map"'));
-assert.equal((annualBody.match(/class="annual-stat\b/g)||[]).length,5);
-assert.match(annualBody,/<small[^>]*>\(\d+\)<\/small>/);
+assert.equal((annualBody.match(/class="annual-stat\b/g)||[]).length,4);
+assert.match(annualBody,/新地点 \d+ 个/);
 assert.ok(!/常同行同伴|地点类型|最长连续天数/.test(annualBody));
 assert.ok(annualBody.includes('<span>地点</span>'));
 assert.equal((annualBody.match(/class="annual-month-bar"[^>]+><strong[^>]*>\d+<\/strong>/g)||[]).length,12);
@@ -202,7 +203,7 @@ assert.equal(june.attributes['aria-pressed'],'true');
 assert.equal(annualMonthPlaces.innerHTML,annualRanking);
 june.onclick();
 assert.match(el('annual-top-heading').innerHTML,/全年常去地点 Top 5/);
-assert.ok(annualBody.includes('<span>地铁费用</span>'));
+assert.ok(annualBody.includes('id="annual-metro-edit"'));
 assert.ok(annualBody.includes('全国足迹：'));
 assert.match(annualBody,/上海足迹：<span><strong>\d+<\/strong> 个地点/);
 assert.match(annualBody,/全国足迹：<span>(?:<strong>\d+<\/strong> 个国家\/地区 · )?<strong>\d+<\/strong> 个省份 · <strong>\d+<\/strong> 个城市/);
@@ -212,13 +213,13 @@ assert.equal(document.getElementById('annual-export').disabled,false);
 const annualExpense=document.getElementById('annual-metro-expense');
 const editExpense=document.getElementById('annual-metro-edit');
 annualExpense.focus=()=>{};
-assert.equal(editExpense.textContent,'—');
+assert.equal(editExpense.textContent,'填写地铁费用');
 assert.equal(annualExpense.hidden,true);
 editExpense.onclick();
 assert.equal(annualExpense.hidden,false);
 annualExpense.value='38.50';annualExpense.onblur();
 assert.equal(annualExpense.hidden,true);
-assert.equal(editExpense.textContent,'38.50');
+assert.equal(editExpense.textContent,'地铁 38.50 元');
 const annualYear=document.getElementById('annual-year-select');
 const annualDialog=document.getElementById('annual-review');
 const startRange=document.getElementById('annual-range-from'),endRange=document.getElementById('annual-range-to');
@@ -274,7 +275,7 @@ selectMode(false);
 assert.ok(el('timeline-focus').hidden);
 annualDialog.close();
 await document.getElementById('annual').onclick();
-assert.equal(editExpense.textContent,'38.50');
+assert.equal(editExpense.textContent,'地铁 38.50 元');
 assert.match(annualYear.innerHTML,/^<option value="range">跨年统计<\/option><option value="2026">2026年<\/option>/);
 assert.equal(annualYear.value,'2026');
 annualYear.value='range';
@@ -294,7 +295,7 @@ endRange.value='2026-01-01';endRange.onchange();
 assert.equal(document.getElementById('annual-export').disabled,false);
 annualYear.value='2026';
 annualYear.onchange({target:annualYear});
-assert.equal(editExpense.textContent,'38.50');
+assert.equal(editExpense.textContent,'地铁 38.50 元');
 
 assert.match(html,/<option value="place">地点<\/option><option value="shanghai">上海<\/option><option value="domestic">全国<\/option>/);
 const metroColors=[];
@@ -313,11 +314,11 @@ assert.deepEqual(mapViews.at(-1)?.[0],[31.23,121.47]);
 assert.equal(mapViews.at(-1)?.[1],9);
 assert.equal(mapFits.length,beforeShanghaiFits);
 assert.equal(shanghaiControl.hidden,false);
-assert.deepEqual(shanghaiInputs.map(i=>i.checked),[false,true,true,false,false]);
+assert.deepEqual(shanghaiInputs.map(i=>i.checked),[false,true,true,false,true]);
 const metroInput=shanghaiInputs[0];
 metroInput.checked=true;
 shanghaiControl.listeners.change({target:metroInput});
-assert.deepEqual(JSON.parse(savedStorage.get('atlas-shanghai-layers')),{boundaries:true,roads:true,metro:true,landmarks:false,aggregate:false});
+assert.deepEqual(JSON.parse(savedStorage.get('atlas-shanghai-layers')),{boundaries:true,roads:true,metro:true,landmarks:false,aggregate:true});
 assert.equal(mapFits.length,beforeShanghaiFits);
 document.getElementById('reset').onclick();
 assert.ok(mapFits.length>beforeShanghaiFits);

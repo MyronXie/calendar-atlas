@@ -26,6 +26,8 @@ export function createTrips(deps) {
   pos,
   validCoord,
   showMapHint,
+  toast,
+  openPlace,
   isMapTouch,
   stopVisitEvent,
   createMapLayerMenu,
@@ -110,7 +112,7 @@ export function createTrips(deps) {
     iconSize: [width, 22],
     iconAnchor: [width / 2, 11],
    });
-   const marker = L.marker(coord, { icon, alt: names.join('、') });
+   const marker = L.marker(coord, { icon, title: names.join('、') });
    const hint = $('trip-point-hint'),
     container = $('trip-map');
    const show = (event) => {
@@ -151,18 +153,27 @@ export function createTrips(deps) {
   list.innerHTML = groups
    .map(({ day, label, color, locations }) => {
     const stops = locations
-     .map(({ name, located, hidden }) =>
-      located
-       ? '<li><button type="button" class="trip-place-toggle" title="切换地图显示" data-trip-place="' +
-         E(name) +
-         '" data-trip-day="' +
-         E(tripDayKey(day)) +
-         '" aria-pressed="' +
-         !hidden +
-         '"><span>' +
-         E(name) +
-         '</span><small aria-hidden="true">已隐藏</small></button></li>'
-       : '<li class="trip-place-unlocated">' + E(name) + ' <small>未定位</small></li>',
+     .map(
+      ({ name, located, hidden }) =>
+       '<li class="trip-stop"><button class="detail-text-action" type="button" data-trip-open="' +
+       E(name) +
+       '" aria-haspopup="dialog">' +
+       E(name) +
+       '</button>' +
+       (located
+        ? '<button type="button" class="trip-place-toggle round-control" data-trip-place="' +
+          E(name) +
+          '" data-trip-day="' +
+          E(tripDayKey(day)) +
+          '" aria-pressed="' +
+          !hidden +
+          '" aria-label="' +
+          E(name) +
+          ' 在地图和分享图中显示" title="切换地图和分享图显示">' +
+          entityIcon(hidden ? 'eye-off' : 'eye') +
+          '</button>'
+        : '<small>未定位</small>') +
+       '</li>',
      )
      .join('');
     return (
@@ -178,6 +189,16 @@ export function createTrips(deps) {
    .join('');
   list.scrollTop = 0;
   list.onclick = (event) => {
+   const stop = event.target.closest('[data-trip-open]');
+   if (stop) {
+    const name = stop.dataset.tripOpen;
+    const loc = groups
+     .flatMap((group) => group.locations)
+     .find((item) => item.name === name && item.located && !item.hidden);
+    if (loc && tripMap) tripMap.panTo?.([loc.position.lat, loc.position.lon], { animate: false });
+    openPlace?.(name, stop);
+    return;
+   }
    const button = event.target.closest('[data-trip-place]');
    if (!button) return;
    const { tripPlace: name, tripDay: dayKey } = button.dataset;
@@ -187,16 +208,27 @@ export function createTrips(deps) {
     hiddenByDay.set(dayKey, set);
    }
    const hidden = !set.has(name);
-   if (hidden) set.add(name);
-   else set.delete(name);
-   const group = groups.find((item) => tripDayKey(item.day) === dayKey);
-   const location = group?.locations.find((item) => item.name === name);
-   if (location) location.hidden = hidden;
-   for (const control of list.querySelectorAll('[data-trip-place]')) {
-    if (control.dataset.tripPlace === name && control.dataset.tripDay === dayKey)
-     control.setAttribute('aria-pressed', String(!hidden));
-   }
-   renderTripMap(groups, overview, false);
+   const apply = (hidden) => {
+    if (hidden) set.add(name);
+    else set.delete(name);
+    const group = groups.find((item) => tripDayKey(item.day) === dayKey);
+    const location = group?.locations.find((item) => item.name === name);
+    if (location) location.hidden = hidden;
+    for (const control of list.querySelectorAll('[data-trip-place]')) {
+     if (control.dataset.tripPlace === name && control.dataset.tripDay === dayKey) {
+      control.setAttribute('aria-pressed', String(!hidden));
+      control.innerHTML = entityIcon(hidden ? 'eye-off' : 'eye');
+     }
+    }
+    renderTripMap(groups, overview, false);
+   };
+   apply(hidden);
+   if (hidden)
+    toast?.show('已从地图和分享图隐藏', {
+     undo: () => {
+      if (button.isConnected) apply(false);
+     },
+    });
   };
   renderTripMap(groups, overview, true);
  }
@@ -231,7 +263,11 @@ export function createTrips(deps) {
     location.hidden ? [] : [{ ...location, number: index + 1 }],
    ),
   }));
-  tripShareData = { groups: shareGroups, points, lines, overview };
+  const hiddenCount = groups.reduce(
+   (sum, group) => sum + group.locations.filter((item) => item.hidden).length,
+   0,
+  );
+  tripShareData = { groups: shareGroups, points, lines, overview, hiddenCount };
   updateTripShareControls();
   const hasLocations = groups.some((group) => group.locations.length);
   const hasLocatedStops = groups.some((group) => group.locations.some((location) => location.located));
@@ -435,7 +471,9 @@ export function createTrips(deps) {
      canvas,
      filename: filename + (layout === 'card' ? '-分享卡' : ''),
      label: title + '行程分享图',
-     notice: showMap && !mapImage ? '底图暂不可用，已保留点位。' : '',
+     notice:
+      (data.hiddenCount ? '已隐藏 ' + data.hiddenCount + ' 站。' : '') +
+      (showMap && !mapImage ? '底图暂不可用，已保留点位。' : ''),
     };
    },
    () => {
@@ -494,7 +532,6 @@ export function createTrips(deps) {
  };
  for (const id of ['trip-share-places', 'trip-share-map', 'trip-share-lines', 'trip-share-people'])
   $(id).onchange = updateTripShareControls;
- $('trips').onclick = () => openTrips();
  $('trip-choice').onchange = () => renderTrip(tripEvents[Number($('trip-choice').value)]);
  $('trip-close').onclick = () => $('trip-dialog').close();
  $('trip-dialog').onclose = () => {

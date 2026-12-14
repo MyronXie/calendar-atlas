@@ -13,11 +13,13 @@ export function createDayHeatmap(deps) {
   setFocusedDay,
   dayGrid,
   timelineHintAttributes,
+  hintLabel,
   hideFloatingHint,
   getHintOwner,
   dateInputValue,
  } = deps;
 
+ let base, cells, years;
  function renderDailyOverview() {
   const { yearMin, yearMax } = getYearBounds();
   const timelineEvents = getTimelineEvents(),
@@ -44,7 +46,15 @@ export function createDayHeatmap(deps) {
   const { events, scoped, matched } = filteredView;
   const rangeStart = new Date(Math.max(+from, +filteredView.from)),
    rangeEnd = new Date(Math.min(+to, +filteredView.to));
-  count(timelineEvents, 'total');
+  if (base?.events !== timelineEvents || base.first !== yearMin || base.last !== lastYear) {
+   count(timelineEvents, 'total');
+   base = {
+    events: timelineEvents,
+    first: yearMin,
+    last: lastYear,
+    totals: new Map([...days].map(([date, value]) => [date, value.total])),
+   };
+  }
   count(events, 'inRange', rangeStart, rangeEnd);
   if (scoped) count(scoped, 'scoped', rangeStart, rangeEnd);
   if (matched) for (const row of eventRows) if (row.day >= from && row.day <= to) record(row.day, 'matched');
@@ -59,8 +69,9 @@ export function createDayHeatmap(deps) {
   const focusedDay = preferredDay < firstDay ? firstDay : preferredDay > lastDay ? lastDay : preferredDay;
   setFocusedDay(focusedDay);
   const atLatest = !grid.childElementCount || grid.scrollLeft >= grid.scrollWidth - grid.clientWidth - 1;
-  const cell = (date) => {
-   const { total = 0, inRange = 0, scoped: dateCount = 0, matched: matchCount = 0 } = days.get(date) || {};
+  const cell = (date, node) => {
+   const total = base.totals.get(date) || 0;
+   const { inRange = 0, scoped: dateCount = 0, matched: matchCount = 0 } = days.get(date) || {};
    const level = matchCount
     ? 'match'
     : dateCount
@@ -71,6 +82,22 @@ export function createDayHeatmap(deps) {
           : 'range'
         : 'base';
    const strength = Math.min(matchCount || dateCount || inRange || total, 4);
+   const hit = matched ? String(matchCount) : '',
+    scope = scoped ? String(dateCount) : '';
+   if (node) {
+    const data = node.dataset;
+    if (data.layer !== level) data.layer = level;
+    if (data.strength !== String(strength)) data.strength = String(strength);
+    if (data.total === String(total) && data.hintHit === hit && data.hintDates === scope) return;
+    data.total = String(total);
+    data.hintHit = hit;
+    data.hintDates = scope;
+    node.setAttribute(
+     'aria-label',
+     hintLabel(date.replaceAll('-', '/'), total, matched ? matchCount : null, scoped ? dateCount : null),
+    );
+    return;
+   }
    const counts = timelineHintAttributes(
     date.replaceAll('-', '/'),
     total,
@@ -93,9 +120,16 @@ export function createDayHeatmap(deps) {
     '></span>'
    );
   };
+  const selectedYear = (year) => year >= Number(range[0].slice(0, 4)) && year <= Number(range[1].slice(0, 4));
+  if (cells?.length && cells[0].dataset.day === firstDay && cells[cells.length - 1].dataset.day === lastDay) {
+   for (const title of years)
+    title.classList.toggle('selected-year', selectedYear(Number(title.textContent)));
+   for (const node of cells) cell(node.dataset.day, node);
+   return;
+  }
   grid.innerHTML = Array.from({ length: lastYear - yearMin + 1 }, (_, index) => {
    const year = yearMin + index;
-   const selected = year >= Number(range[0].slice(0, 4)) && year <= Number(range[1].slice(0, 4));
+   const selected = selectedYear(year);
    return (
     '<section class="timeline-heat-year" data-heat-year="' +
     year +
@@ -109,7 +143,7 @@ export function createDayHeatmap(deps) {
        '<div class="timeline-heat-month" data-heat-month="' +
        month +
        '">' +
-       calendarDays.map(cell).join('') +
+       calendarDays.map((date) => cell(date)).join('') +
        '</div>',
      )
      .join('') +
@@ -121,6 +155,8 @@ export function createDayHeatmap(deps) {
     '</h3></section>'
    );
   }).join('');
+  cells = grid.querySelectorAll('.timeline-day-cell');
+  years = grid.querySelectorAll('.timeline-heat-year h3');
   if (restoreFocus) grid.querySelector('[tabindex="0"]')?.focus({ preventScroll: true });
   else if (atLatest) grid.scrollLeft = grid.scrollWidth;
  }
