@@ -1,3 +1,4 @@
+import {gunzipSync} from 'node:zlib';
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -19,7 +20,7 @@ const calendar=path.join(dir,'calendar.ics');
 await fs.writeFile(places,'location,lat,lon\r\n');
 await fs.copyFile(new URL('./fixtures/fixture.ics',import.meta.url),calendar);
 const child=spawn(process.execPath,[fileURLToPath(new URL('../server/server.mjs',import.meta.url))],{
- env:{...process.env,PORT:String(port),PLACES_PATH:places,CALENDAR_PATH:calendar},
+ env:{...process.env,ATLAS_DATA_DIR:dir,PORT:String(port),PLACES_PATH:places,CALENDAR_PATH:calendar},
  stdio:['ignore','ignore','pipe'],
 });
 const stopped=once(child,'exit');
@@ -62,6 +63,15 @@ try{
   {method:'POST',headers:{...headers,Origin:'https://example.com'}}]){
   assert.equal((await request('/api/mobile-share',init)).status,403);
  }
+ assert.equal((await request('/api/mobile-package')).status,403);
+ const mobilePackage=await request('/api/mobile-package',{method:'POST',headers});
+ assert.equal(mobilePackage.status,200);
+ assert.equal(mobilePackage.headers.get('content-type'),'application/gzip');
+ assert.equal(mobilePackage.headers.get('content-encoding'),null);
+ assert.match(mobilePackage.headers.get('content-disposition'),/\.json\.gz"/);
+ const pack=JSON.parse(gunzipSync(Buffer.from(await mobilePackage.arrayBuffer())));
+ assert.equal(pack.files['calendar.ics'],await fs.readFile(calendar,'utf8'));
+ assert.equal(pack.files['place.csv'],await fs.readFile(places,'utf8'));
  const syncRoute='/api/calendar/outlook-sync';
  assert.equal((await request(syncRoute)).status,403);
  assert.equal((await request(syncRoute,{method:'POST',headers:{'X-Atlas-Write':'1'}})).status,403);

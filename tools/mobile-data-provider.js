@@ -159,12 +159,34 @@ function showImport(files={},storageUnavailable=false){
  };
 }
 if(importing)getStoredData().then(showImport,()=>showImport({},true));
+const packageLimit=32*1024*1024;
+async function readPackageFile(file){
+ if(file.size>packageLimit)throw Error('数据包超过 32 MiB。');
+ const [first,second]=new Uint8Array(await file.slice(0,2).arrayBuffer());
+ if(first!==31||second!==139)return file.text();
+ if(typeof DecompressionStream!=='function')throw Error('此浏览器无法解压 gzip 数据包，请更新系统或使用 JSON 数据包。');
+ const reader=file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+ const decoder=new TextDecoder('utf-8',{fatal:true});
+ let bytes=0,text='';
+ try{
+  while(true){
+   const {value,done}=await reader.read();
+   if(done)return text+decoder.decode();
+   bytes+=value.byteLength;
+   if(bytes>packageLimit){
+    await reader.cancel();
+    throw Error('解压后的数据包超过 32 MiB。');
+   }
+   text+=decoder.decode(value,{stream:true});
+  }
+ }finally{reader.releaseLock();}
+}
 function showPackageImport(){
  const dialog=document.createElement('dialog');
  dialog.className='atlas-dialog';
  dialog.setAttribute('aria-labelledby','atlas-package-title');
  dialog.innerHTML='<form><header class="atlas-dialog-head"><h2 id="atlas-package-title">导入数据包</h2></header>'
-  +'<label>数据包 <input type="file" accept=".json,application/json" required></label>'
+  +'<label>数据包 <input type="file" accept=".json,.gz,application/json,application/gzip,application/x-gzip" required></label>'
   +'<p class="package-generated" hidden></p><div class="package-sources"></div><p role="status">选择从电脑下载的数据包。</p>'
   +'<div class="dialog-actions"><button type="button">关闭</button><button class="primary" disabled>更新所选数据</button></div></form>';
  document.body.append(dialog);
@@ -190,8 +212,7 @@ function showPackageImport(){
   if(!file){status.textContent='选择从电脑下载的数据包。';return;}
   status.textContent='正在读取数据包…';
   try{
-   if(file.size>32*1024*1024)throw Error('数据包超过 32 MiB。');
-   const pack=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+   const pack=JSON.parse((await readPackageFile(file)).replace(/^\uFEFF/,''));
    if(pack?.format!=='calendar-atlas-transfer'||pack.version!==1||!pack.files||
      typeof pack.files['calendar.ics']!=='string'||
      Object.entries(pack.files).some(([name,text])=>!names.includes(name)||typeof text!=='string')){

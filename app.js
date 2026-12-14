@@ -3591,13 +3591,44 @@ if (!mobileSource) {
   dialog.innerHTML =
    '<header class="atlas-dialog-head"><h2 id="export-package-title">导出数据包</h2><button class="round-control dialog-action" type="button" aria-label="关闭">' +
    entityIcon('dialog-close') +
-   '</button></header><p>用同一可信 Wi-Fi 下的手机扫码，下载后在手机版的「设置 → 数据 → 导入数据包」中打开。</p><p role="status">正在生成二维码…</p><label hidden>局域网地址 <select></select></label><img hidden alt="手机取包二维码" width="240" height="240"><a hidden>打开取包页</a>';
+   '</button></header><p>用同一可信 Wi-Fi 下的手机扫码，下载后在手机版的「设置 → 数据 → 导入数据包」中打开。</p><p role="status">正在生成二维码…</p><label hidden>局域网地址 <select></select></label><img hidden alt="手机取包二维码" width="240" height="240"><a hidden>打开取包页</a><div class="dialog-actions"><button type="button" data-save-package>下载到电脑</button></div><p role="status" data-package-download-status></p>';
   const status = dialog.querySelector('[role="status"]');
   const select = dialog.querySelector('select');
   const image = dialog.querySelector('img');
   const link = dialog.querySelector('a');
   const controller = new AbortController();
   let expiry;
+  const save = dialog.querySelector('[data-save-package]');
+  const downloadStatus = dialog.querySelector('[data-package-download-status]');
+  save.onclick = async () => {
+   save.disabled = true;
+   downloadStatus.textContent = '正在生成压缩数据包…';
+   try {
+    const response = await fetch('api/mobile-package', {
+     method: 'POST',
+     headers: { 'X-Atlas-Write': '1' },
+     signal: controller.signal,
+    });
+    if (!response.ok) throw Error((await response.json()).error || '无法下载数据包。');
+    const blob = await response.blob();
+    if (!dialog.open) return;
+    const download = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    download.href = url;
+    download.download =
+     /filename="([^"]+)"/.exec(response.headers.get('content-disposition') || '')?.[1] ||
+     'calendar-atlas.json.gz';
+    dialog.append(download);
+    download.click();
+    download.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    downloadStatus.textContent = '已交给浏览器下载。可将文件保存到 iCloud Drive。';
+   } catch (error) {
+    if (dialog.open) downloadStatus.textContent = '下载失败：' + error.message;
+   } finally {
+    save.disabled = false;
+   }
+  };
   dialog.querySelector('button').onclick = () => dialog.close();
   dialog.onclose = () => {
    controller.abort();

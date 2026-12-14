@@ -43,9 +43,33 @@ function Get-PreviewProcess {
 }
 
 function Get-LanAddresses {
-  @(Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred -ErrorAction SilentlyContinue | Where-Object {
-    $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*'
-  })
+  $physical=@{}
+  foreach($adapter in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)){
+    $physical[[int]$adapter.ifIndex]=$true
+  }
+  $metrics=@{}
+  foreach($iface in @(Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue)){
+    $metrics[[int]$iface.InterfaceIndex]=[int]$iface.InterfaceMetric
+  }
+  $gateways=@{}
+  foreach($route in @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue)){
+    if($route.NextHop -eq '0.0.0.0'){continue}
+    $id=[int]$route.InterfaceIndex
+    $metric=[int]$route.RouteMetric
+    if(-not $gateways.ContainsKey($id) -or $metric -lt $gateways[$id]){$gateways[$id]=$metric}
+  }
+  Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred -ErrorAction SilentlyContinue |
+    Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and -not $_.SkipAsSource } |
+    Sort-Object @{Expression={
+      $id=[int]$_.InterfaceIndex
+      if($physical.ContainsKey($id)){
+        if($gateways.ContainsKey($id)){0}else{1}
+      }elseif($gateways.ContainsKey($id)){2}else{3}
+    }},@{Expression={
+      $id=[int]$_.InterfaceIndex
+      $metric=if($metrics.ContainsKey($id)){$metrics[$id]}else{65535}
+      $metric+[int]$gateways[$id]
+    }},InterfaceIndex,IPAddress
 }
 
 function Get-NodePath {
@@ -64,16 +88,14 @@ function Show-PreviewAddresses {
   foreach($address in $lan){
     Write-Host ('    http://{0}:{1}/  ({2})' -f $address.IPAddress,$atlasPreviewPort,$address.InterfaceAlias)
   }
-  if($Action -eq 'Menu'){return}
   $first=$lan[0]
   $url=('http://{0}:{1}/' -f $first.IPAddress,$atlasPreviewPort)
   Write-Host '  Scan with your phone camera:'
   $node=Get-NodePath
-  Push-Location $atlasRoot
-  try{
-    & $node (Join-Path $atlasRoot 'tools\preview-qr.mjs') $url
-  }finally{
-    Pop-Location
+  $qrJson=& $node (Join-Path $atlasRoot 'tools\preview-qr.mjs') $url
+  if($LASTEXITCODE -ne 0){throw 'Could not generate the LAN QR code.'}
+  foreach($line in ($qrJson | ConvertFrom-Json)){
+    Write-Host $line -ForegroundColor Black -BackgroundColor White
   }
 }
 
@@ -103,6 +125,7 @@ function Start-Desktop($atlasNode) {
 function Start-Preview($atlasNode) {
   if(Get-PreviewProcess){
     Write-Host "LAN preview is already running on port $atlasPreviewPort."
+    Show-PreviewAddresses
     return
   }
   if(Get-PreviewListener){throw "Port $atlasPreviewPort is occupied. Close that service before starting the LAN preview."}
@@ -192,7 +215,18 @@ if($Action -eq 'Menu'){
   }
   while($true){
     Show-AtlasMenu
-    $result | ForEach-Object { Write-Host $_ }
+    $result | ForEach-Object {
+      if($_ -is [System.Management.Automation.InformationRecord]){
+        $message=$_.MessageData
+        if($null -ne $message.ForegroundColor -and $null -ne $message.BackgroundColor){
+          Write-Host $message.Message -ForegroundColor $message.ForegroundColor -BackgroundColor $message.BackgroundColor
+        }else{
+          Write-Host $message.Message
+        }
+      }else{
+        Write-Host $_
+      }
+    }
     Write-Host ''
     $choice=Read-Host 'Choose an action'
     if($choice -eq '0'){return}

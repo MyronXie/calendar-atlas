@@ -1,3 +1,5 @@
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -26,11 +28,9 @@ function qrImage(url) {
  );
 }
 
-export async function startMobileShare(paths, addresses = Object.values(networkInterfaces()).flat()
- .filter(item => item.family === 'IPv4' && !item.internal && /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(item.address))
- .map(item => item.address)) {
- const hosts = [...new Set(addresses)];
- if (!hosts.length) throw Error('没有可用于分享的局域网 IPv4 地址。');
+const compress = promisify(gzip);
+
+export async function buildMobilePackage(paths) {
  const files = Object.create(null);
  const sourceModifiedAt = Object.create(null);
  for (const [name,file] of Object.entries(paths)) {
@@ -55,9 +55,18 @@ export async function startMobileShare(paths, addresses = Object.values(networkI
  if (!files['calendar.ics']?.trim()) throw Error('请先导入桌面日历。');
  const generatedAt = new Date().toISOString();
  const bundle = Buffer.from(JSON.stringify({ format: 'calendar-atlas-transfer', version: 1, generatedAt, sourceModifiedAt, files }));
- if (bundle.length > 32 * 1024 * 1024) throw Error('Update package exceeds 32 MiB.');
+ if (bundle.length > 32 * 1024 * 1024) throw Error('数据包超过 32 MiB。');
 
- const filename = 'calendar-atlas-update-' + generatedAt.slice(0, 10) + '.json';
+ const filename = 'calendar-atlas-update-' + generatedAt.slice(0, 10) + '.json.gz';
+ return { filename, bundle: await compress(bundle) };
+}
+
+export async function startMobileShare(paths, addresses = Object.values(networkInterfaces()).flat()
+ .filter(item => item.family === 'IPv4' && !item.internal && /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(item.address))
+ .map(item => item.address)) {
+ const hosts = [...new Set(addresses)];
+ if (!hosts.length) throw Error('没有可用于分享的局域网 IPv4 地址。');
+ const { filename, bundle } = await buildMobilePackage(paths);
  const entry = '/' + randomBytes(18).toString('base64url') + '/';
  const route = entry + filename;
  const landing = Buffer.from(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>日历足迹数据包</title><style>body{max-width:32rem;margin:12vh auto;padding:0 1.25rem;font:1rem/1.6 system-ui,sans-serif}a{display:inline-block;padding:.65em 1.2em;border:1px solid;border-radius:999px;color:inherit}</style><h1>日历足迹数据包</h1><p><a href="./${filename}">下载数据包</a></p><p>下载后，回到日历足迹的「设置 → 数据 → 导入数据包」。如果扫码预览无法下载，请在 Safari 打开此页面。</p></html>`);
@@ -80,7 +89,7 @@ export async function startMobileShare(paths, addresses = Object.values(networkI
    return;
   }
   response.writeHead(200, {
-   'Content-Type': 'application/octet-stream',
+   'Content-Type': 'application/gzip',
    'Content-Disposition': 'attachment; filename="' + filename + '"',
    'Content-Length': bundle.length,
   });

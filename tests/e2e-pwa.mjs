@@ -1,3 +1,4 @@
+import {gunzipSync,gzipSync} from 'node:zlib';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -92,13 +93,16 @@ try{
  assert.match(landingResponse.headers()['content-type'],/^text\/html/);
  assert.equal(landingResponse.headers()['content-disposition'],undefined);
  const link=await landing.getByRole('link',{name:'下载数据包'}).getAttribute('href');
- assert.match(link,/^\.\/calendar-atlas-update-.*\.json$/);
+ assert.match(link,/^\.\/calendar-atlas-update-.*\.json\.gz$/);
  const download=await fetch(new URL(link,shareUrl));
  await landing.close();
  assert.equal(download.status,200);
  assert.equal(download.headers.get('cache-control'),'no-store');
  assert.match(download.headers.get('content-disposition'),/^attachment;/);
- const packageText=await download.text();
+ assert.equal(download.headers.get('content-type'),'application/gzip');
+ assert.equal(download.headers.get('content-encoding'),null);
+ const compressed=Buffer.from(await download.arrayBuffer());
+ const packageText=gunzipSync(compressed).toString('utf8');
  const pack=JSON.parse(packageText);
  assert.deepEqual(Object.keys(pack.files).sort(),['calendar.ics','config.json','place.csv']);
  assert.ok(Number.isFinite(Date.parse(pack.generatedAt)));
@@ -112,14 +116,19 @@ try{
  assert.equal(await page.locator('#data-package-action').textContent(),'导入数据包');
  await page.evaluate(()=>document.querySelector('#data-package-action').click());
  const importDialog=page.getByRole('dialog',{name:'导入数据包'});
- const choose=async text=>importDialog.locator('input[type=file]').setInputFiles({
-  name:'calendar-atlas-update.json',mimeType:'application/json',buffer:Buffer.from(text),
+ const choose=async (data,gzip=false)=>importDialog.locator('input[type=file]').setInputFiles({
+  name:'calendar-atlas-update.json'+(gzip?'.gz':''),mimeType:gzip?'application/gzip':'application/json',buffer:Buffer.from(data),
  });
  await choose(JSON.stringify({...pack,files:{...pack.files,'place.csv':'invalid'}}));
  await importDialog.getByRole('button',{name:'更新所选数据'}).click();
  await importDialog.getByText('更新失败：',{exact:false}).waitFor();
  assert.equal(await page.evaluate(async()=>(await fetch('api/config')).status),404,'invalid package writes nothing');
- await choose(packageText);
+ await choose(compressed.subarray(0,16),true);
+ await importDialog.getByText('无法读取数据包：',{exact:false}).waitFor();
+ assert.equal(await importDialog.getByRole('button',{name:'更新所选数据'}).isDisabled(),true);
+ await choose(gzipSync(Buffer.alloc(32*1024*1024+1,65)),true);
+ await importDialog.getByText('解压后的数据包超过 32 MiB。',{exact:false}).waitFor();
+ await choose(compressed,true);
  await importDialog.getByText('确认要更新的数据。').waitFor();
  await importDialog.getByText('日历（无变化）').waitFor();
  await importDialog.getByText('数据包生成时间：',{exact:false}).waitFor();
