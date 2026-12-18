@@ -10,3 +10,6 @@ assert.deepEqual(r.places, [
  '主场馆；分馆', 'Record Shop', 'Vinyl', 'Museum of Art', '展馆',
  'Cafe（分店）', 'AQUA CiTY Odaiba AKB48剧场', '公园',
 ]);
+
+r = details({description:'Place：가게 "테스트 상점"\nPlace：가게2 “中文 店” 「韩文 店」'});
+assert.deepEqual(r.places, ['가게', '테스트 상점', '가게2', '中文 店', '韩文 店']);
