@@ -52,6 +52,24 @@ const newYear=tripDetails({
 assert.deepEqual(newYear.days.map(({label,number})=>[label,number]),[
  ['2025-12-31',1],['2026-01-01',2],['日期待确认',null],
 ]);
+// 日期标题行写成「【9/15】 + 说明文字」时应取括号内日期，忽略 】后的说明
+const spacedHeadingTrip={
+ title:'合成出差之旅',start:new Date(2025,8,15,12),end:new Date(2025,8,19),
+ places:['甲机场','乙机场','丙酒店','丁大厦','戊公园'],
+ note:'【9/15】 出差\nPlace：甲机场 乙机场 丙酒店 丁大厦\n【9/17】个人行程\nPlace：戊公园\n【9/18】展示日\nPlace：丁大厦',
+};
+assert.deepEqual(tripDetails(spacedHeadingTrip).days.map(({label,number})=>[label,number]),[
+ ['2025-09-15',1],['2025-09-17',3],['2025-09-18',4],
+]);
+assert.deepEqual(tripDetails(spacedHeadingTrip).days.map(d=>d.places),[
+ ['甲机场','乙机场','丙酒店','丁大厦'],['戊公园'],['丁大厦'],
+]);
+// 括号内含非日期说明（【9/16 临时安排】）仍归“日期待确认”，不继承前一天
+assert.deepEqual(tripDetails({
+ ...trip,start:new Date(2025,8,15),end:new Date(2025,8,17),
+ places:['地点甲','地点乙'],
+ note:'【9/15】\nPlace：地点甲\n【9/16 临时安排】\nPlace：地点乙',
+}).days.map(({label,number})=>[label,number]),[['2025-09-15',1],['日期待确认',null]]);
 assert.deepEqual(tripDetails({
  ...trip,start:new Date(2026,3,5),end:new Date(2026,3,6),allDay:true,
  places:['地点乙','地点甲'],
