@@ -2383,7 +2383,10 @@ function timelineBar({ total, inRange, scoped, matched, peak, label, shortLabel 
 }
 const overviewBars = $('yearbars');
 const dayGrid = $('timeline-day-grid');
+const overviewPeriod = $('overview-period');
+const monthAxis = $('timeline-month-axis');
 let focusedOverviewDay = '';
+let pickedPeriod = null;
 const dayHeatmap = createDayHeatmap({
  $,
  getTimelineEvents: () => timelineEvents,
@@ -2422,8 +2425,22 @@ const overviewChartUi = createOverviewChart({
  renderDailyOverview,
  getOverviewUnit: () => runtime.overviewUnit,
 });
-const renderOverviewChart = () => overviewChartUi.renderOverviewChart();
-const fitOverviewChart = () => overviewChartUi.fitOverviewChart();
+const renderOverviewChart = () => {
+ if (!overviewPeriod.hidden) inspectPeriod(null);
+ overviewChartUi.renderOverviewChart();
+};
+const fitOverviewChart = () => {
+ overviewChartUi.fitOverviewChart();
+ if (!pickedPeriod) return;
+ const container = pickedPeriod.kind === 'month' ? overviewBars : monthAxis;
+ const selector =
+  pickedPeriod.kind === 'month'
+   ? '[data-period="' + pickedPeriod.value + '"]'
+   : '[data-axis-year="' + pickedPeriod.value + '"]';
+ const next = container.querySelector(selector);
+ if (!next) inspectPeriod(null);
+ else if (next !== pickedPeriod.element) inspectPeriod(next);
+};
 if (typeof ResizeObserver === 'function') new ResizeObserver(fitOverviewChart).observe(overviewBars);
 function setTimeRange(start, end) {
  runtime.selectedRange = [start, end];
@@ -2432,6 +2449,7 @@ function setTimeRange(start, end) {
 const timeModes = ['overview', 'heatmap', 'focus'];
 function setTimeMode(mode) {
  if (runtime.timeMode === mode) return;
+ inspectPeriod(null);
  if (hintOwner?.dataset.timelineHint) hideFloatingHint();
  runtime.timeMode = mode;
  runtime.overviewUnit = mode === 'heatmap' ? 'day' : 'month';
@@ -2720,7 +2738,8 @@ document.addEventListener?.(
   if (
    event.key === 'Escape' &&
    hintOwner &&
-   !(!$('heat-day').hidden && $('timeline-day-chart').contains(event.target))
+   !(!$('heat-day').hidden && $('timeline-day-chart').contains(event.target)) &&
+   overviewPeriod.hidden
   ) {
    hideFloatingHint();
    event.stopImmediatePropagation();
@@ -2833,7 +2852,6 @@ function enableOverviewCountTap(chart, selector, scrub = false) {
   else showTimelineHint(item, true, false, event);
  });
 }
-enableOverviewCountTap(overviewBars, '.year-bar', 'horizontal');
 enableOverviewCountTap(dayGrid, '.timeline-day-cell', 'vertical');
 for (const chart of [overviewBars, frequencyBars, dayGrid]) {
  chart.addEventListener('pointermove', (event) => {
@@ -2901,6 +2919,146 @@ function inspectDay(cell) {
   hideFloatingHint();
  };
 }
+function overviewPeriodLabel(kind, value) {
+ if (kind === 'year') return value + '年';
+ const month = (value % 12) + 1;
+ return Math.floor(value / 12) + '/' + String(month).padStart(2, '0');
+}
+function overviewPeriodRange(kind, value) {
+ if (kind === 'year') return [value + '-01-01', value + '-12-31'];
+ const year = Math.floor(value / 12),
+  month = (value % 12) + 1,
+  last = new Date(year, month, 0).getDate(),
+  prefix = year + '-' + String(month).padStart(2, '0');
+ return [prefix + '-01', prefix + '-' + String(last).padStart(2, '0')];
+}
+function inspectPeriod(element) {
+ const previous = document.querySelector('[data-picked-period]');
+ if (previous && previous !== element) previous.removeAttribute('data-picked-period');
+ overviewPeriod.hidden = !element;
+ if (!element) {
+  pickedPeriod = null;
+  return;
+ }
+ const kind = element.hasAttribute('data-period') ? 'month' : 'year',
+  value = Number(kind === 'month' ? element.dataset.period : element.dataset.axisYear),
+  total = Number(kind === 'month' ? element.dataset.total : element.dataset.yearTotal) || 0;
+ element.setAttribute('data-picked-period', String(value));
+ pickedPeriod = { kind, value, element };
+ $('overview-current').textContent = overviewPeriodLabel(kind, value) + ' · ' + total + ' 件';
+ $('overview-view').textContent = kind === 'year' ? '查看当年' : '查看当月';
+ $('overview-view').setAttribute('aria-label', '查看' + overviewPeriodLabel(kind, value));
+ const items =
+  kind === 'month'
+   ? [...overviewBars.querySelectorAll('[data-period]')]
+   : [...monthAxis.querySelectorAll('[data-axis-year]')];
+ const index = items.indexOf(element),
+  prev = index > 0 ? items[index - 1] : null,
+  next = index >= 0 && index < items.length - 1 ? items[index + 1] : null;
+ $('overview-back').disabled = !prev;
+ $('overview-next').disabled = !next;
+ $('overview-back').setAttribute('aria-label', kind === 'year' ? '上一年' : '上一个月');
+ $('overview-next').setAttribute('aria-label', kind === 'year' ? '下一年' : '下一个月');
+ $('overview-back').onclick = () => {
+  if (!prev) return;
+  prev.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  inspectPeriod(prev);
+  if ($('overview-back').disabled) $('overview-view').focus({ preventScroll: true });
+ };
+ $('overview-next').onclick = () => {
+  if (!next) return;
+  next.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  inspectPeriod(next);
+  if ($('overview-next').disabled) $('overview-view').focus({ preventScroll: true });
+ };
+ $('overview-view').onclick = () => {
+  const [start, end] = overviewPeriodRange(kind, value);
+  inspectPeriod(null);
+  hideFloatingHint();
+  setSectionCollapsed('eventlist', false);
+  setTimeRange(start, end);
+  $('eventlist-body').scrollTop = 0;
+  $('collapse-eventlist').focus?.({ preventScroll: true });
+  setTimeout(() => $('events')?.scrollIntoView?.({ block: 'start', behavior: scrollBehavior() }), 80);
+ };
+ $('overview-close').onclick = () => {
+  const target = pickedPeriod?.element;
+  inspectPeriod(null);
+  hideFloatingHint();
+  target?.focus?.({ preventScroll: true });
+ };
+}
+function bindOverviewPeriod(container, kind) {
+ const selector = kind === 'month' ? '[data-period]' : '[data-axis-year]';
+ let gesture = null,
+  suppressClick = false;
+ const itemOf = (target) => target?.closest?.(selector) || null;
+ const scrollableOverview = () => Boolean($('timeline-track').classList?.contains?.('is-scrollable'));
+ container.addEventListener('pointerdown', (event) => {
+  suppressClick = false;
+  if (!event.isPrimary || event.button !== 0) return;
+  const item = itemOf(event.target);
+  gesture = item
+   ? { id: event.pointerId, item, x: event.clientX, y: event.clientY, type: event.pointerType }
+   : null;
+ });
+ container.addEventListener('pointermove', (event) => {
+  if (!gesture || gesture.id !== event.pointerId) return;
+  const dx = event.clientX - gesture.x,
+   dy = event.clientY - gesture.y;
+  if (Math.hypot(dx, dy) <= 8) return;
+  gesture.moved = true;
+  if (gesture.type !== 'touch' || kind !== 'month') return;
+  if (scrollableOverview()) {
+   if (gesture.scrubbed) hideFloatingHint();
+   return;
+  }
+  if (Math.abs(dx) <= Math.abs(dy)) return;
+  gesture.scrubbed = true;
+  const hit = itemOf(document.elementFromPoint(event.clientX, event.clientY));
+  if (hit && container.contains(hit)) showTimelineHint(hit, true, true, event);
+ });
+ const finish = (event, cancelled) => {
+  if (!gesture || gesture.id !== event.pointerId) return;
+  const current = gesture;
+  gesture = null;
+  suppressClick = true;
+  if (current.scrubbed) hideFloatingHint();
+  if (cancelled || current.moved || current.scrubbed) return;
+  hideFloatingHint();
+  inspectPeriod(current.item);
+ };
+ container.addEventListener('pointerup', (event) => finish(event, false));
+ container.addEventListener('pointercancel', (event) => finish(event, true));
+ container.addEventListener('click', (event) => {
+  if (suppressClick) {
+   suppressClick = false;
+   event.preventDefault();
+   event.stopPropagation();
+   return;
+  }
+  const item = itemOf(event.target);
+  if (item) inspectPeriod(item);
+ });
+ container.addEventListener('keydown', (event) => {
+  const item = itemOf(event.target);
+  if (!item || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  inspectPeriod(item);
+  hideFloatingHint();
+  $('overview-view').focus({ preventScroll: true });
+ });
+}
+bindOverviewPeriod(overviewBars, 'month');
+bindOverviewPeriod(monthAxis, 'year');
+$('timeline-chart').addEventListener?.('keydown', (event) => {
+ if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
+ if (event.key === 'Escape' && !overviewPeriod.hidden) {
+  event.preventDefault();
+  $('overview-close').click();
+ }
+});
 $('timeline-day-chart').addEventListener('keydown', (event) => {
  if (event.key === 'Escape' && !$('heat-day').hidden) {
   event.preventDefault();

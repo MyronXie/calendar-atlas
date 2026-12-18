@@ -2302,6 +2302,8 @@ dialog p {
 }
 .timeline-range-dialog.atlas-dialog {
  width: var(--dialog-width-sm);
+ /* 弹窗直接挂在 body 上后，窄屏桌面仍按视口收窄，避免溢出。 */
+ max-width: 94vw;
 }
 .timeline-range-dialog h2 {
  margin: 0 0 12px;
@@ -2562,7 +2564,8 @@ dialog p {
  gap: 4px;
  height: var(--timeline-chart-height, 150px);
 }
-#heat-day {
+#heat-day,
+#overview-period {
  display: flex;
  align-items: center;
  gap: 2px;
@@ -2570,26 +2573,30 @@ dialog p {
  padding-top: 4px;
  min-width: 0;
 }
-#heat-day button {
+#heat-day button,
+#overview-period button {
  border: none;
  background: none;
  padding: 0;
  color: var(--deep);
  white-space: nowrap;
 }
-#heat-day .round-control {
+#heat-day .round-control,
+#overview-period .round-control {
  font-size: 20px;
  width: var(--control-compact);
  height: var(--control-compact);
  min-width: var(--control-compact);
  min-height: var(--control-compact);
 }
-#heat-view {
+#heat-view,
+#overview-view {
  flex: none;
  font-weight: 600;
  font-size: var(--control-font);
 }
-#heat-current {
+#heat-current,
+#overview-current {
  flex: 0 1 auto;
  min-width: 0;
  overflow: hidden;
@@ -2724,6 +2731,10 @@ dialog p {
  touch-action: pan-y;
  user-select: none;
 }
+/* 年份跨度很长、列宽已到下限时允许原生横向滚动；其余情况保留滑动预览手势。 */
+#timeline-track.is-scrollable #yearbars {
+ touch-action: pan-x pan-y;
+}
 #day-frequency-bars {
  gap: var(--frequency-gap);
  align-self: start;
@@ -2754,7 +2765,12 @@ dialog p {
  outline-offset: -2px;
  z-index: 3;
 }
-.year-bar[data-timeline-peek] .bar-stack::after {
+/* 月柱与年份标签是可聚焦按钮，指针和焦点反馈与其它按钮一致。 */
+#yearbars .year-bar[role='button'],
+#timeline-month-axis span[role='button'] {
+ cursor: pointer;
+}
+.year-bar:is([data-timeline-peek], [data-picked-period]) .bar-stack::after {
  position: absolute;
  inset: -3px -2px -2px;
  z-index: 3;
@@ -2765,14 +2781,26 @@ dialog p {
  border-radius: 3px;
  content: '';
 }
-.year-bar[data-timeline-peek][data-total='0'] .bar-stack::after {
+.year-bar:is([data-timeline-peek], [data-picked-period])[data-total='0'] .bar-stack::after {
  top: -2px;
 }
-#yearbars .year-bar[data-timeline-peek] {
+#yearbars .year-bar:is([data-timeline-peek], [data-picked-period]) {
  z-index: 5;
 }
-.year-bar[data-timeline-peek]:focus-visible {
+.year-bar:is([data-timeline-peek], [data-picked-period]):focus-visible {
  outline: none;
+}
+/* 年份保留轻量文字；预览时叠主题底色和描边，选中态仍由 .selected-year 控制。 */
+#timeline-month-axis span[data-picked-period] {
+ background: var(--selection-track);
+ box-shadow: inset 0 0 0 2px var(--accent);
+ color: var(--deep);
+ font-weight: 700;
+}
+#timeline-month-axis span:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: -2px;
+ z-index: 2;
 }
 .year-bar.selected {
  color: var(--accent);
@@ -5108,6 +5136,11 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
 }
 .places-levels button[aria-pressed='true'] {
  color: var(--selected-ink, #fff);
+ font-weight: 600;
+}
+.places-levels button[aria-pressed='true']:focus-visible {
+ outline-color: var(--selected-ink, #fff);
+ outline-offset: -3px;
 }
 .places-icon-btn .entity-icon {
  width: 16px;
