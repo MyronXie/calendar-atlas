@@ -6,6 +6,7 @@ import { cityKey, shanghaiName, shanghaiMapPlaces } from '../lib/map-shared.js';
 import { occurrenceCounts, occurrenceDays } from '../lib/travel.js';
 import { reviewMapOptions } from './state.js';
 import { canonCountry } from '../lib/country-names.js';
+import { classifyActivity } from '../lib/activity.js';
 
 const provinceCities = new Set(['北京市', '上海市', '天津市', '重庆市', '香港特别行政区', '澳门特别行政区']);
 const reviewDateFormat = (date) =>
@@ -181,12 +182,21 @@ export function createAnnualData({
   const { start, end, custom } = period;
   const splitTrips = $('split-trip-days').checked;
   const candidates = reviewEvents(start, end, splitTrips);
-  const evs = candidates.filter((event) => event.start >= start);
   const rows = [...occurrenceDays(candidates, start, end, splitTrips)];
+  // Unique events are inferred from the occurrence rows that fall inside the
+  // period. A trip starting before `start` exposes only its valid in-range days,
+  // so it still counts as one event and is anchored to its first valid month; a
+  // cross-boundary non-trip yields no row and is therefore not counted.
+  const eventAnchors = new Map();
+  for (const row of rows) {
+   const anchor = eventAnchors.get(row.event);
+   if (anchor === undefined || row.day < anchor) eventAnchors.set(row.event, row.day);
+  }
+  const evs = [...eventAnchors.keys()];
   const mergeSameDay = $('merge-same-day').checked;
   const places = occurrenceCounts(rows, (row) => row.places, mergeSameDay);
   const months = Array(12).fill(0);
-  for (const { start } of evs) months[start.getMonth()]++;
+  for (const anchor of eventAnchors.values()) months[new Date(anchor).getUTCMonth()]++;
   const monthlyRows = Array.from({ length: 12 }, () => []);
   for (const row of rows) monthlyRows[new Date(row.day).getUTCMonth()].push(row);
   const monthDetails = monthlyRows.map((monthRows) => {
@@ -197,10 +207,17 @@ export function createAnnualData({
    };
   });
   const stats = activityStats(evs, rows, places);
+  // The four primary numbers are also backed by one structured breakdown each, so
+  // the live inline summary and a future PNG can share the same aggregation.
+  const categories = reviewCategories(evs);
+  const partners = reviewPartners(rows, mergeSameDay);
+  const activeDays = new Set(rows.map((row) => row.day)).size;
+  const dayMonths = monthDetails.map((detail) => detail.days);
   let delta = null,
    deltaBasis = null,
    newPlaces = [],
-   newPlaceFirst = new Map();
+   newPlaceFirst = new Map(),
+   newPlaceSamples = [];
   if (!custom) {
    ensureTimeline();
    const { yearMin } = getYearBounds();
@@ -216,18 +233,29 @@ export function createAnnualData({
      if (first === undefined || row.day < first) newPlaceFirst.set(name, row.day);
     }
    }
+   newPlaceSamples = newPlaces
+    .map((name) => ({ name, first: newPlaceFirst.get(name) }))
+    .sort((a, b) => b.first - a.first)
+    .slice(0, 3);
+   // The comparison period uses the same口径 as the current one: unique events
+   // that keep at least one valid occurrence row inside its window, so a trip
+   // crossing into it is still counted once.
+   const earlierEventCount = (from, to) =>
+    new Set(
+     [...occurrenceDays(reviewEvents(from, to, splitTrips), from, to, splitTrips)].map((row) => row.event),
+    ).size;
    const previousStart = previousReviewYear(start);
    if (getTimelineEvents().some((event) => event.start <= previousStart)) {
     const now = getNow();
     const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
     if (end <= now) {
      // A finished year compares with the whole previous year.
-     delta = evs.length - reviewEvents(previousStart, previousReviewYear(end)).length;
+     delta = evs.length - earlierEventCount(previousStart, previousReviewYear(end));
      deltaBasis = 'year';
     } else if (!evs.some((event) => event.start > todayEnd)) {
      // An unfinished current year without future events only compares with the
      // previous year up to the same day, never with a full year or future events.
-     delta = evs.length - reviewEvents(previousStart, previousReviewYear(todayEnd)).length;
+     delta = evs.length - earlierEventCount(previousStart, previousReviewYear(todayEnd));
      deltaBasis = 'same-period';
     }
    }
@@ -241,6 +269,12 @@ export function createAnnualData({
    months,
    monthDetails,
    stats,
+   details: {
+    categories,
+    days: { months: dayMonths, total: activeDays },
+    places: { top: reviewTopPlaces(places), newCount: newPlaces.length, newSamples: newPlaceSamples },
+    partners,
+   },
    monthTitle: start.getFullYear() !== end.getFullYear() ? '月度分布（按月份汇总）' : '月度分布',
    top: reviewTopPlaces(places),
   };
@@ -265,6 +299,22 @@ export function createAnnualData({
     visits.cities.size +
     ' 个城市',
   };
+ }
+ // Reuse the activity classifier and the place resolver so category ranking keeps
+ // the same note/title/place precedence as the rest of the app.
+ function reviewCategories(events) {
+  const counts = new Map();
+  for (const event of events) {
+   const activity = classifyActivity(event, (name) => getBaseCoords().get(normalizePlace(name)));
+   if (!activity) continue;
+   counts.set(activity.label, (counts.get(activity.label) || 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]);
+ }
+ // Partner tally reuses occurrence rows so multi-day/overlapping counting matches
+ // the shared place tally, including the merge-same-day option.
+ function reviewPartners(rows, mergeSameDay) {
+  return [...occurrenceCounts(rows, (row) => row.event.partners, mergeSameDay)].sort((a, b) => b[1] - a[1]);
  }
  function reviewTopPlaces(places) {
   return [...places].sort((a, b) => b[1] - a[1]).slice(0, 5);

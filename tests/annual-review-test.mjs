@@ -342,6 +342,56 @@ function annualHarness(events,{yearMin,yearMax,now,split=false,merge=false}){
  assert.equal(report.deltaBasis,null);
 }
 
+// Split-by-day: a cross-year trip is counted once from its valid in-range rows,
+// anchored to its first valid month, while a cross-boundary non-trip is ignored.
+const crossYearTrip={
+ title:'跨年之旅',start:day(2025,12,31),end:day(2026,1,3),
+ places:['丙地','甲地','乙地'],partners:['同伴'],
+ note:'【12/31】\nPlace：丙地\n【1/1】\nPlace：甲地\n【1/2】\nPlace：乙地',
+};
+const crossYearStray={
+ title:'跨界普通事件',start:day(2025,12,31),end:day(2026,1,3),places:['辛地'],partners:['路人'],
+};
+{
+ const now=day(2026,6,15);
+ const data=annualHarness([crossYearTrip,crossYearStray],{yearMin:2025,yearMax:2026,now,split:true});
+ const report=data.annualStats(data.reviewPeriod('2026-01-01','2026-12-31',false),false);
+ assert.equal(
+  report.stats.find(([label])=>label==='事件')[1],
+  1,
+  'the cross-year trip counts as one event and the non-trip is ignored',
+ );
+ assert.deepEqual(report.details.categories,[['旅行',1]],'the cross-in trip still ranks under its category');
+ assert.deepEqual(report.months.slice(0,3),[1,0,0],'the cross-in event is anchored to January');
+ assert.equal(report.stats.find(([label])=>label==='天数')[1],2,'only the two January days count');
+ assert.equal(report.stats.find(([label])=>label==='地点')[1],2,'the two January places count');
+ assert.equal(report.stats.find(([label])=>label==='同伴')[1],1);
+ const custom=data.annualStats(data.reviewPeriod('2026-01-01','2026-03-31',true),false);
+ assert.equal(custom.stats.find(([label])=>label==='事件')[1],1,'custom ranges use the same口径');
+ assert.deepEqual(custom.months.slice(0,3),[1,0,0]);
+ // Without splitting, the trip follows its start date and belongs to 2025.
+ const off=annualHarness([crossYearTrip,crossYearStray],{yearMin:2025,yearMax:2026,now,split:false});
+ const offReport=off.annualStats(off.reviewPeriod('2026-01-01','2026-12-31',false),false);
+ assert.equal(offReport.stats.find(([label])=>label==='事件')[1],0,'without splitting the trip is filed under its start year');
+}
+
+// Year-over-year uses the same rows-based口径, so a trip crossing into the
+// previous year is counted once there too.
+{
+ const now=day(2027,6,15);
+ const previousTrip={
+  title:'跨年之旅',start:day(2024,12,31),end:day(2025,1,3),places:['戊地'],partners:['同伴'],note:'',
+ };
+ const currentTrip={
+  title:'跨年之旅',start:day(2025,12,31),end:day(2026,1,3),places:['己地'],partners:['同伴'],note:'',
+ };
+ const data=annualHarness([previousTrip,currentTrip],{yearMin:2024,yearMax:2026,now,split:true});
+ const report=data.annualStats(data.reviewPeriod('2026-01-01','2026-12-31',false),false);
+ assert.equal(report.stats.find(([label])=>label==='事件')[1],1);
+ assert.equal(report.deltaBasis,'year');
+ assert.equal(report.delta,-1,'the previous year counts its own cross-in trip with the same口径');
+}
+
 // New-place first dates are derived from the same occurrence rows, so the
 // dialog does not need a second scan, and the counts stay unchanged.
 {
@@ -359,4 +409,53 @@ function annualHarness(events,{yearMin,yearMax,now,split=false,merge=false}){
  assert.equal(report.newPlaceFirst.get('丙'),Date.UTC(2025,1,1));
  assert.equal(report.newPlaceFirst.get('乙'),Date.UTC(2025,2,5));
  assert.ok(!report.newPlaceFirst.has('甲'),'existing place is not a new-place entry');
+}
+
+// ---------- Structured breakdown behind the inline summary (synthetic data) ----------
+const withNote=(event,note)=>({...event,note});
+{
+ const now=day(2025,12,31);
+ const events=[
+  mkEvent(2025,1,5,['甲','乙'],['小赵']),
+  withNote(mkEvent(2025,1,20,['甲'],['小赵']),'活动：桌游'),
+  withNote(mkEvent(2025,2,2,['丙'],['小钱']),'活动：桌游'),
+  withNote(mkEvent(2025,2,3,['甲'],['小赵','小钱']),'活动：看电影'),
+ ];
+ const data=annualHarness(events,{yearMin:2024,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ assert.deepEqual(report.details.categories,[['桌游',2],['电影',1]],'categories count events and reuse the activity classifier');
+ assert.equal(report.details.days.total,4,'active days are deduplicated across the period');
+ assert.deepEqual(report.details.days.months.slice(0,3),[2,2,0],'active days are grouped by calendar month');
+ assert.equal(report.details.places.top[0][0],'甲');
+ assert.equal(report.details.places.top[0][1],3);
+ assert.equal(report.details.places.newCount,3,'every place first recorded this year is new');
+ assert.deepEqual(report.details.places.newSamples.map(({name})=>name),['丙','甲','乙'],'new-place samples are newest first');
+ assert.equal(report.details.places.newSamples[0].first,Date.UTC(2025,1,2));
+ assert.deepEqual(report.details.partners,[['小赵',3],['小钱',2]],'partners are tallied per occurrence row');
+ assert.doesNotThrow(()=>JSON.stringify(report.details),'the structured summary is JSON serialisable for a future PNG');
+}
+
+// Custom periods keep the same breakdown but never compare or list new places.
+{
+ const now=day(2025,12,31);
+ const events=[mkEvent(2025,1,5,['甲'],['小赵']),mkEvent(2025,3,8,['乙'],['小钱'])];
+ const data=annualHarness(events,{yearMin:2024,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-03-31',true),false);
+ assert.equal(report.details.places.newCount,0);
+ assert.deepEqual(report.details.places.newSamples,[]);
+ assert.equal(report.details.days.total,2);
+ assert.deepEqual(report.details.days.months.slice(0,4),[1,0,1,0],'custom ranges map rows to calendar months');
+ assert.deepEqual(report.details.partners,[['小赵',1],['小钱',1]]);
+}
+
+// An empty period still exposes the same shape so the UI can render empty states.
+{
+ const data=annualHarness([],{yearMin:2024,yearMax:2025,now:day(2025,1,1)});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ assert.deepEqual(report.details.categories,[]);
+ assert.equal(report.details.days.total,0);
+ assert.deepEqual(report.details.places.top,[]);
+ assert.equal(report.details.places.newCount,0);
+ assert.deepEqual(report.details.places.newSamples,[]);
+ assert.deepEqual(report.details.partners,[]);
 }

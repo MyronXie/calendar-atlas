@@ -1,8 +1,10 @@
 // Shared helpers for place workflows (Amap + Baidu + matching).
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {atlasDataDirectory} from '../server/atlas-data.mjs';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {parseCSV, stringifyCSV} from '../server/csv-store.mjs';
 const root = new URL('../', import.meta.url);
 const gctx = {}; vm.runInNewContext(await fs.readFile(new URL('vendor/gcoord.global.prod.js', root), 'utf8'), gctx); const gc = gctx.gcoord;
@@ -42,15 +44,41 @@ export async function baiduText(keyword, cityCode = 289) {
     return raw.filter(p => p.name && p.geo && p.addr).map(p => { const m = p.geo.split('|').at(-1).match(/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/); if (!m) return null; const [lon, lat] = gc.transform([+m[1], +m[2]], gc.BD09MC, gc.GCJ02); const vis = JSON.stringify([p.name, p.show_tag, p.ext_display, p.title_status, p.business_status, p.shop_status]); const closed = vis.match(/永久关闭|已停业|已关闭|已歇业/); return { src: 'baidu', name: p.name, address: (p.area_name || '') + p.addr, lat: +lat.toFixed(7), lon: +lon.toFixed(7), closed: closed ? closed[0] : '' }; }).filter(Boolean);
   } catch { return []; }
 }
-const placesURL=async rel=>rel?new URL(rel,root):new URL('place.csv',atlasDataDirectory());
-export async function loadPlaces(rel) { return parseCSV(await fs.readFile(await placesURL(rel), 'utf8')); }
-export async function savePlaces(db, rel) {
-  const f = fileURLToPath(await placesURL(rel)); const raw = await fs.readFile(f, 'utf8'); const out = stringifyCSV(db);
+const placesURL = async rel => {
+  if (!rel) return new URL('place.csv', atlasDataDirectory());
+  return path.isAbsolute(rel) ? pathToFileURL(rel) : new URL(rel, root);
+};
+const textVersion = s => createHash('sha256').update(s).digest('hex');
+// Load both the parsed table and the exact text it came from. The text (and its
+// hash) is the concurrency token a later save must still match, so an external
+// edit made between load and save is detected instead of silently overwritten.
+export async function loadPlacesSnapshot(rel) {
+  const f = fileURLToPath(await placesURL(rel));
+  const raw = await fs.readFile(f, 'utf8');
+  return {db: parseCSV(raw), raw, version: textVersion(raw), file: f};
+}
+export async function loadPlaces(rel) { return (await loadPlacesSnapshot(rel)).db; }
+export async function savePlaces(db, rel, expectedVersion) {
+  const f = fileURLToPath(await placesURL(rel)); const out = stringifyCSV(db);
+  const conflict = () => {
+    const e = new Error('place.csv 已被其他窗口或程序修改，请重新载入后再保存');
+    e.code = 'PLACE_CONFLICT'; e.status = 409; e.path = f; return e;
+  };
+  const raw = await fs.readFile(f, 'utf8');
+  // 保存前校验：磁盘内容必须仍是调用方加载时的版本。
+  if (expectedVersion !== undefined && textVersion(raw) !== expectedVersion) throw conflict();
   if (out === raw) return false;
-  const path = await import('node:path'); const bakDir = path.join(path.dirname(f), '.backups'); await fs.mkdir(bakDir, { recursive: true }).catch(() => {});
+  const bakDir = path.join(path.dirname(f), '.backups'); await fs.mkdir(bakDir, { recursive: true }).catch(() => {});
   await fs.writeFile(path.join(bakDir, 'place.csv.' + Date.now() + '.bak'), raw, { flag: 'wx' });
   const temp = f + '.' + Date.now() + '.tmp'; await fs.writeFile(temp, out, { flag: 'wx' });
-  for (let i = 1; i <= 6; i++) { try { await fs.rename(temp, f); return true; } catch (e) { if (i === 6) { await fs.unlink(temp).catch(() => { }); throw e; } await new Promise(r => setTimeout(r, 400 * i)); } }
+  for (let i = 1; i <= 6; i++) {
+    // 每次 rename 尝试紧前比对原文：重试等待可能长达数秒，期间的外部修改
+    // 必须在这里被拦下，且冲突不重试、仅清理自己的临时文件，备份保留。
+    let currentRaw = null;
+    try { currentRaw = await fs.readFile(f, 'utf8'); } catch { currentRaw = null; }
+    if (currentRaw !== raw) { await fs.unlink(temp).catch(() => { }); throw conflict(); }
+    try { await fs.rename(temp, f); return true; } catch (e) { if (i === 6) { await fs.unlink(temp).catch(() => { }); throw e; } await new Promise(r => setTimeout(r, 400 * i)); }
+  }
 }
 export const todayStr = (d = new Date()) => `${String(d.getFullYear()).slice(-2)}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
 export const fmtKey = k => `${String(Math.floor(k / 10000)).slice(-2)}/${String(Math.floor((k % 10000) / 100)).padStart(2, '0')}/${String(k % 100).padStart(2, '0')}`;

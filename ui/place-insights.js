@@ -15,8 +15,7 @@ export function createPlaceInsights({
  entityIcon,
  emptyState,
  getPlaces,
- getSearchPlaces,
- getRangePlaces,
+ getLibraryPlaces,
  getTotalPlaces,
  hasActiveFilters,
  getHistory,
@@ -46,12 +45,17 @@ export function createPlaceInsights({
  const PAGE = 25;
  const EVENTS_PER_PAGE = 10;
  let level = 'place';
+ let view = 'overview';
+ let searchOpen = false;
  let state = 'all';
+ let scope = 'current';
+ let recordStateFilter = 'all';
  let typeFilter = 'all';
  let businessAreaFilter = '';
  let regionPath = [];
  let classification;
  let query = '';
+ let queryText = '';
  let sortOrder = 'count-desc';
  let modalDetailName = null;
  let detailPeriod;
@@ -59,29 +63,33 @@ export function createPlaceInsights({
  let detailTrigger;
  let detailReturnFocus;
  let placeLimit = PAGE;
+ let searchLimit = PAGE;
+ let searchScroll = null;
  let eventLimit = EVENTS_PER_PAGE;
  const cachedRows = new Map();
  let needsRender = true;
 
- const TAB_LEVELS = [
-  ['place', '总览', 'place'],
-  ['focus', '聚焦', 'search'],
-  ['category', '分类', 'group'],
- ];
  const CLASSIFICATIONS = {
   country: '国家',
   city: '所有城市',
   type: '地点类型',
+  recordState: '记录状态',
   state: '营业状态',
   businessArea: '商圈',
  };
  const SORT_OPTIONS = [
   ['count', '到访次数', '多到少', '少到多'],
   ['name', '地点名称', '倒序', '正序'],
-  ['first', '首次到访', '新到旧', '旧到新'],
-  ['last', '最近到访', '新到旧', '旧到新'],
+  ['first', '首次记录', '新到旧', '旧到新'],
+  ['last', '最近记录', '新到旧', '旧到新'],
  ];
  const STATE_LABELS = { open: '营业中', closed: '已停业', unlocated: '未定位' };
+ const RECORD_STATE_LABELS = {
+  recorded: '有记录',
+  history: '历史记录',
+  filtered: '已过滤',
+  none: '暂无记录',
+ };
  const TYPE_LABELS = {
   all: '全部类型',
   ...Object.fromEntries(Object.entries(placeTypes || {}).map(([key, value]) => [key, value])),
@@ -137,7 +145,8 @@ export function createPlaceInsights({
  function collect(places) {
   if (cachedRows.has(places)) return cachedRows.get(places);
   const rows = [];
-  for (const [name, { count, first, last }] of places) {
+  // first/last 来自日历逐日记录（placeSummaries），不使用地点主库的 firstShown/lastShown。
+  for (const [name, { count, first, last, recordState }] of places) {
    const raw = getBaseCoords().get(normalizePlace(name)) || {};
 
    const geo = pos(name) || {};
@@ -151,10 +160,13 @@ export function createPlaceInsights({
     count,
     first: occurrenceDate(first),
     last: occurrenceDate(last),
+    recordState,
     country: pick('country'),
     province: pick('province'),
     city: pick('city'),
     address: raw.address?.trim(),
+    aliases: raw.aliases || '',
+    labels: raw.labels || '',
     district: geo.district || '',
     provinceCode: geo.provinceCode,
     cityCode: geo.cityCode,
@@ -184,7 +196,9 @@ export function createPlaceInsights({
 
  // Occurrence days are stored as UTC calendar dates, independent of the local timezone.
  function occurrenceDate(day) {
+  if (day == null || day === '') return null;
   const date = new Date(day);
+  if (Number.isNaN(date.getTime())) return null;
   return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
  }
 
@@ -212,6 +226,25 @@ export function createPlaceInsights({
  function invalidate() {
   cachedRows.clear();
   needsRender = true;
+ }
+
+ // 范围切换只改变数据来源与分类，不触碰日历、地图和排行；同时收起下钻层级并重置分页，
+ // 以免当前范围独有的“记录状态”分类残留在切换后的列表里。
+ function applyScope(next) {
+  const value = next === 'all' ? 'all' : 'current';
+  if (value === scope) return;
+  scope = value;
+  placeLimit = PAGE;
+  regionPath = [];
+  recordStateFilter = 'all';
+  if (scope !== 'all' && classification === 'recordState') {
+   classification = undefined;
+   level = 'place';
+   view = 'overview';
+  } else if (classification) {
+   level = classification;
+  }
+  render();
  }
 
  function group(rows, key) {
@@ -243,17 +276,6 @@ export function createPlaceInsights({
   return text.normalize('NFKC').toLowerCase().includes(query) || Boolean(fuzzyMatch?.(text, query));
  }
 
- // Compact date for phone-width rows: keep the full day, use a two-digit year when it
- // crosses a year so "最近 24/12/05" still fits without dropping the month or day.
- function shortDate(date) {
-  if (!date) return '';
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return date.getFullYear() === new Date().getFullYear()
-   ? month + '/' + day
-   : String(date.getFullYear()).slice(-2) + '/' + month + '/' + day;
- }
-
  // Address text avoids repeating the province/city already contained in the raw address,
  // and keeps the natural province → city → district → street order.
  function joinedAddress(row, short) {
@@ -267,27 +289,68 @@ export function createPlaceInsights({
   return region.slice(0, first < 0 ? region.length : first).join('') + address || short;
  }
 
- function placeMeta(row, focused) {
-  const short = row.city || row.province || row.country || '';
-  const full = joinedAddress(row, short);
-  const stamp = row.last ? formatFullDate(row.last) : '';
-  const recent = shortDate(row.last);
-  const inRange = !focused || getPlaces().has(row.name);
-  const mismatch = !inRange && getRangePlaces && getRangePlaces().has(row.name) ? '其他条件未命中' : '';
-  const message = inRange ? '' : mismatch || '范围外';
-  // Short visible wording for the phone list; the full sentence stays in title + sr-only.
-  const briefHint = !message ? '' : message === '范围外' ? '范围外' : '条件不符';
-  const brief = [briefHint || short, recent && '最近 ' + recent].filter(Boolean).join(' · ');
-  const expanded = [message, full, recent && '最近 ' + stamp].filter(Boolean).join(' · ');
+ // 第二行：城市 · 次数 · 首次到访图标 + 两位年份日期 · 最近到访图标 + 两位年份日期。
+ // 片段按当前排序键加粗；零记录（仅全部范围）显示记录状态而不是编造日期。
+ function compactStamp(date) {
+  if (!date) return '';
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return "'" + String(date.getFullYear()).slice(-2) + '/' + month + '/' + day;
+ }
+
+ function placeMeta(row) {
+  const city = row.city || row.province || row.country || '';
+  const count = row.count || 0;
+  const sortKey = sortOrder.split('-')[0];
+  const mark = (key) => (sortKey === key ? ' is-active' : '');
+  const recordState = row.recordState || (count > 0 ? 'recorded' : 'none');
+  const zeroLabel = RECORD_STATE_LABELS[recordState] || '暂无记录';
+  const firstStamp = row.first ? compactStamp(row.first) : '';
+  const lastStamp = row.last ? compactStamp(row.last) : '';
+  const icon = (kind) =>
+   '<svg class="place-meta-icon" width="12" height="12" aria-hidden="true"><use href="#icon-' +
+   kind +
+   '"/></svg>';
+  const sep = '<span class="place-meta-sep" aria-hidden="true">·</span>';
+  const segments =
+   count > 0
+    ? [
+       city ? '<span class="place-meta-city">' + E(city) + '</span>' : '',
+       '<span class="place-meta-count' + mark('count') + '">' + count + '次</span>',
+       firstStamp
+        ? '<span class="place-meta-date' +
+          mark('first') +
+          '">' +
+          icon('calendar-day') +
+          firstStamp +
+          '</span>'
+        : '',
+       lastStamp
+        ? '<span class="place-meta-date' + mark('last') + '">' + icon('history') + lastStamp + '</span>'
+        : '',
+      ]
+    : [
+       city ? '<span class="place-meta-city">' + E(city) + '</span>' : '',
+       '<span class="place-meta-none">' + E(zeroLabel) + '</span>',
+      ];
+  const visible = segments.filter(Boolean).join(sep);
+  const address = row.address ? joinedAddress(row, city) : '';
+  const fullText = [
+   city,
+   count > 0 ? count + ' 次' : zeroLabel,
+   firstStamp ? '首次 ' + formatFullDate(row.first) : '',
+   lastStamp ? '最近 ' + formatFullDate(row.last) : '',
+   address,
+  ]
+   .filter(Boolean)
+   .join(' · ');
   return (
    '<small class="place-meta" title="' +
-   E(expanded) +
-   '"><span class="place-meta-brief" aria-hidden="true">' +
-   E(brief) +
-   '</span><span class="place-meta-full" aria-hidden="true">' +
-   E(expanded) +
+   E(fullText) +
+   '"><span class="place-meta-line" aria-hidden="true">' +
+   visible +
    '</span><span class="sr-only">' +
-   E(expanded) +
+   E(fullText) +
    '</span></small>'
   );
  }
@@ -331,11 +394,12 @@ export function createPlaceInsights({
     (button.onclick = () => {
      const key = button.dataset.insightRegionLevel;
      const value = button.dataset.insightRegionDrill;
-     if (key === 'type' || key === 'state' || key === 'businessArea') {
+     if (key === 'type' || key === 'state' || key === 'businessArea' || key === 'recordState') {
       level = 'place';
       typeFilter = key === 'type' ? value : 'all';
       state = key === 'state' ? value : 'all';
       businessAreaFilter = key === 'businessArea' ? value : '';
+      recordStateFilter = key === 'recordState' ? value : 'all';
      } else {
       const row = groups.get(value);
       const name = key === 'city' && classification === 'city' ? regionLabel(key, row, row.name) : row.name;
@@ -344,6 +408,7 @@ export function createPlaceInsights({
       level = nextRegionLevel(segment);
      }
      query = '';
+     queryText = '';
      placeLimit = PAGE;
      render();
     }),
@@ -363,30 +428,137 @@ export function createPlaceInsights({
   root.querySelectorAll('[data-insight-more-events]').forEach(
    (button) =>
     (button.onclick = () => {
-     const scroller = root.querySelector('.places-scroll');
-     const top = scroller?.scrollTop || 0;
+     const target = $('place-detail-body');
+     const list = target.querySelector('.places-events');
+     const rows = target.querySelectorAll('.places-events .places-event');
+     const anchorIndex = rows.length - 1;
+     const anchorTop = rows[anchorIndex] ? rows[anchorIndex].getBoundingClientRect().top : null;
+     const scrollTop = list ? list.scrollTop : 0;
      eventLimit += EVENTS_PER_PAGE;
      if (!$('place-detail-dialog')?.open || !modalDetailName) return;
+     const muted = new Map();
+     const mute = (el) => {
+      if (!el?.style || muted.has(el)) return;
+      muted.set(el, el.style.overflowAnchor);
+      el.style.overflowAnchor = 'none';
+     };
+     const unmute = () => {
+      for (const [el, value] of muted) el.style.overflowAnchor = value;
+      muted.clear();
+     };
+     mute(scrollableAncestor(rows[anchorIndex] || list));
      renderDetail(modalDetailName);
-     requestAnimationFrame(() => {
-      const next = root.querySelector('.places-scroll') || $('place-detail-body');
-      if (next) next.scrollTop = top;
-     });
+     const settleScroll = () => {
+      const next = $('place-detail-body').querySelector('.places-events');
+      if (!next) return;
+      mute(next);
+      const anchor = $('place-detail-body').querySelectorAll('.places-events .places-event')[anchorIndex];
+      const delta = anchor && anchorTop != null ? anchor.getBoundingClientRect().top - anchorTop : 0;
+      if (Math.abs(delta) >= 0.5) next.scrollTop += delta;
+      else if (anchorTop == null) next.scrollTop = scrollTop;
+     };
+     // Focus is only recovered when it was actually lost; delayed frames never re-focus.
+     const wasLost = focusWasLost();
+     settleScroll();
+     if (wasLost) {
+      const more = $('place-detail-body').querySelector('[data-insight-more-events]');
+      const current = $('place-detail-body').querySelectorAll('.places-events .places-event');
+      if (more && !more.hidden) more.focus?.({ preventScroll: true });
+      else {
+       const fresh = current[anchorIndex + 1];
+       (fresh?.querySelector('[data-insight-event]') || fresh)?.focus?.({ preventScroll: true });
+      }
+     }
+     if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+       settleScroll();
+       requestAnimationFrame(() => {
+        settleScroll();
+        unmute();
+       });
+      });
+     } else {
+      unmute();
+     }
     }),
   );
   root.querySelectorAll('[data-insight-more-places]').forEach(
    (button) =>
     (button.onclick = () => {
-     const scroller = root.querySelector('.places-scroll');
-     const top = scroller?.scrollTop || 0;
+     const body = $('places-body');
+     const rows = body.querySelectorAll('.places-list .places-item');
+     const anchorIndex = rows.length - 1;
+     const scroller = rows[anchorIndex] ? scrollableAncestor(rows[anchorIndex]) : null;
+     const scrollStart = scroller ? scroller.scrollTop : window.scrollY;
+     const muted = new Map();
+     const mute = (el) => {
+      if (!el?.style || muted.has(el)) return;
+      muted.set(el, el.style.overflowAnchor);
+      el.style.overflowAnchor = 'none';
+     };
+     const unmute = () => {
+      for (const [el, value] of muted) el.style.overflowAnchor = value;
+      muted.clear();
+     };
+     mute(scroller || document.documentElement);
      placeLimit += PAGE;
      render();
-     requestAnimationFrame(() => {
-      const next = $('places-body').querySelector('.places-scroll');
-      if (next) next.scrollTop = top;
-     });
+     const settleScroll = () => {
+      const anchor = $('places-body').querySelectorAll('.places-list .places-item')[anchorIndex];
+      const host = scroller && scroller.isConnected ? scroller : anchor ? scrollableAncestor(anchor) : null;
+      mute(host || document.documentElement);
+      if (host) host.scrollTop = scrollStart;
+      else window.scrollTo(0, scrollStart);
+     };
+     // Focus is only recovered when it was actually lost; delayed frames never re-focus.
+     const wasLost = focusWasLost();
+     settleScroll();
+     if (wasLost) {
+      const more = $('places-body').querySelector('[data-insight-more-places]');
+      const current = $('places-body').querySelectorAll('.places-list .places-item');
+      if (more && !more.hidden) more.focus?.({ preventScroll: true });
+      else {
+       const fresh = current[anchorIndex + 1];
+       (fresh?.querySelector('.places-main') || fresh)?.focus?.({ preventScroll: true });
+      }
+     }
+     if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+       settleScroll();
+       requestAnimationFrame(() => {
+        settleScroll();
+        unmute();
+       });
+      });
+     } else {
+      unmute();
+     }
     }),
   );
+  root.querySelectorAll('[data-insight-more-search]').forEach(
+   (button) =>
+    (button.onclick = () => {
+     searchLimit += PAGE;
+     render({ resultsOnly: true, preserveScroll: true });
+    }),
+  );
+ }
+
+ // Nearest ancestor that really scrolls (the places pane, an inner .places-scroll,
+ // the detail event list or the window), so pagination can restore the right one.
+ function scrollableAncestor(el) {
+  for (let node = el; node && node !== document.body; node = node.parentElement) {
+   const style = getComputedStyle(node);
+   if (node.scrollHeight > node.clientHeight + 1 && /(auto|scroll)/.test(style.overflowY)) return node;
+  }
+  return null;
+ }
+
+ // True only when nothing meaningful still holds focus (e.g. the old "加载更多" node
+ // was replaced), so pagination restores focus without ever stealing it.
+ function focusWasLost() {
+  const active = document.activeElement;
+  return !active || active === document.body || active === document.documentElement || !active.isConnected;
  }
 
  function bindScroller(root) {
@@ -527,7 +699,9 @@ export function createPlaceInsights({
        ? TYPE_LABELS[row.name] || row.name
        : key === 'state'
          ? STATE_LABELS[row.name]
-         : row.name;
+         : key === 'recordState'
+           ? RECORD_STATE_LABELS[row.name]
+           : row.name;
      let title =
       '<span class="places-region-title">' +
       (key === 'country' ? countryFlag?.(row.name) + ' ' : '') +
@@ -548,7 +722,7 @@ export function createPlaceInsights({
       '<small>' +
       detail +
       '</small></span></button>' +
-      (key === 'state' || !row.id
+      (key === 'state' || key === 'recordState' || !row.id
        ? ''
        : '<div class="places-actions">' +
          (key === 'type' || key === 'businessArea'
@@ -563,72 +737,339 @@ export function createPlaceInsights({
   );
  }
 
+ // 四个标题工具按钮只改自身属性或内部 span 文本，图标由 HTML 提供。范围按钮 aria-pressed
+ // 表示「全部范围」，视图按钮 aria-pressed 表示「聚焦（旧分类）」，搜索按钮 aria-expanded 表示
+ // 独立搜索框是否展开。
+ function setButtonLabel(button, text) {
+  if (!button) return;
+  const span = button.querySelector('span');
+  if (span) span.textContent = text;
+  else button.textContent = text;
+ }
+
+ // 范围与视图按钮在两种状态间切换各自的线绘图标：只改 <use href> 与 aria，不动布局。
+ function setButtonIcon(button, icon) {
+  const use = button?.querySelector('use');
+  if (!use) return;
+  const href = '#icon-' + icon;
+  if (use.getAttribute('href') === href) return;
+  use.setAttribute('href', href);
+  if (use.hasAttribute('xlink:href')) use.setAttribute('xlink:href', href);
+ }
+
+ function updateScopeButton() {
+  const button = $('places-scope');
+  if (!button) return;
+  const isAllScope = scope === 'all';
+  const desc = '地点范围：' + (isAllScope ? '全部范围' : '当前范围');
+  setButtonLabel(button, isAllScope ? '全部' : '当前');
+  setButtonIcon(button, isAllScope ? 'place' : 'target');
+  button.setAttribute('aria-pressed', String(isAllScope));
+  button.setAttribute('aria-label', desc);
+  button.title = desc;
+  button.onclick = () => applyScope(isAllScope ? 'current' : 'all');
+ }
+
+ function updateViewButton() {
+  const button = $('places-view');
+  if (!button) return;
+  const focused = view === 'focus';
+  const desc = '地点视图：' + (focused ? '聚焦' : '总览');
+  setButtonLabel(button, focused ? '聚焦' : '总览');
+  setButtonIcon(button, focused ? 'activity-compass' : 'eye');
+  button.setAttribute('aria-pressed', String(focused));
+  button.setAttribute('aria-label', desc);
+  button.title = desc;
+  button.onclick = () => setView(focused ? 'overview' : 'focus');
+ }
+
+ function updateSearchButton() {
+  const button = $('places-search');
+  if (!button) return;
+  button.setAttribute('aria-expanded', String(searchOpen));
+  const desc = searchOpen ? '关闭地点搜索' : '搜索地点';
+  button.setAttribute('aria-label', desc);
+  button.title = desc;
+  button.onclick = () => setSearchOpen(!searchOpen);
+ }
+
+ // 总览显示地点明细，聚焦进入原分类；两者都在各自范围内保留分页与下钻。
+ function setView(next) {
+  const value = next === 'focus' ? 'focus' : 'overview';
+  if (value === view) return;
+  view = value;
+  if (!searchOpen) {
+   query = '';
+   queryText = '';
+  }
+  placeLimit = PAGE;
+  regionPath = [];
+  typeFilter = 'all';
+  state = 'all';
+  businessAreaFilter = '';
+  recordStateFilter = 'all';
+  if (view === 'focus') {
+   classification = classification || 'country';
+   level = classification;
+  } else {
+   classification = undefined;
+   level = 'place';
+  }
+  render();
+  animateResults?.($('places-body')?.querySelector('.places-list'), value === 'focus' ? 10 : -10);
+ }
+
+ // 搜索独立于范围与分类：展开只在原列表上方插入搜索栏，命中直接复用唯一的 .places-list
+ // 展示，不重建原视图状态；关闭时清空关键词并回到原视图的下钻、排序、分页与滚动。
+ function setSearchOpen(next) {
+  const value = Boolean(next);
+  if (value === searchOpen) return;
+  const hadQuery = Boolean(query);
+  searchOpen = value;
+  if (searchOpen) searchLimit = PAGE;
+  else {
+   query = '';
+   queryText = '';
+  }
+  updateSearchButton();
+  const body = $('places-body');
+  if (!body?.querySelector('.places-search-slot')) render();
+  else if (!searchOpen && hadQuery) render({ resultsOnly: true });
+  else syncSearchUI();
+  if (!searchOpen && hadQuery) restoreSearchScroll();
+  if (searchOpen) $('insight-search')?.focus?.({ preventScroll: true });
+  else $('places-search')?.focus?.({ preventScroll: true });
+ }
+
+ function searchBarHtml() {
+  return (
+   '<div class="places-search-bar">' +
+   '<input id="insight-search" type="search" aria-label="搜索地点" placeholder="搜索名称、地址或别名" value="' +
+   E(queryText) +
+   '" autocomplete="off">' +
+   '<button type="button" id="insight-search-clear" class="round-control places-search-clear" aria-label="清空搜索" title="清空搜索">' +
+   entityIcon('dialog-close') +
+   '</button>' +
+   '</div>'
+  );
+ }
+
+ // 结果行可用于高亮与命中说明的字段；别名/标签/地址/商圈/类型/地区都能定位到具体字段。
+ function searchFields(row) {
+  return [
+   { label: '名称', value: row.name },
+   { label: '别名', value: row.aliases },
+   { label: '标签', value: row.labels },
+   { label: '地址', value: row.address },
+   { label: '商圈', value: row.businessArea },
+   { label: '类型', value: placeTypes?.[row.type] || '' },
+   { label: '地区', value: [row.country, row.province, row.city, row.district].filter(Boolean).join('') },
+  ].filter((field) => field.value);
+ }
+
+ // 只标记真正命中的片段（不会把整个主名一起标）；中文在 NFKC 下长度不变，按原文不区分大小写匹配。
+ function highlightFragment(text, needle) {
+  const raw = String(text ?? '');
+  if (!needle) return E(raw);
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let pattern;
+  try {
+   pattern = new RegExp(escaped, 'gi');
+  } catch {
+   return E(raw);
+  }
+  let out = '';
+  let last = 0;
+  let hit = false;
+  let found;
+  while ((found = pattern.exec(raw))) {
+   if (!found[0].length) {
+    pattern.lastIndex += 1;
+    continue;
+   }
+   hit = true;
+   out += E(raw.slice(last, found.index)) + '<mark class="place-search-hit">' + E(found[0]) + '</mark>';
+   last = found.index + found[0].length;
+  }
+  return hit ? out + E(raw.slice(last)) : E(raw);
+ }
+
+ function searchResultItem(row) {
+  const fields = searchFields(row)
+   .filter((field) => field.label !== '名称' && match(field.value))
+   .map(
+    (field) =>
+     '<small class="place-search-field"><span class="place-search-field-label">' +
+     E(field.label) +
+     '：</span>' +
+     highlightFragment(field.value, query) +
+     '</small>',
+   )
+   .join('');
+  return (
+   '<div class="places-item"><button type="button" class="places-main" data-insight-open="' +
+   E(row.name) +
+   '"><span class="places-text"><b>' +
+   glyph(row.name, row.type) +
+   highlightFragment(row.name, query) +
+   lockIcon(row) +
+   '</b>' +
+   placeMeta(row) +
+   fields +
+   '</span></button>' +
+   iconButton('filter', row.name, 'filter', '筛选地点') +
+   '</div>'
+  );
+ }
+
+ // 跨全库搜索直接复用唯一的 .places-list 展示命中；空词时由 render 显示原总览／聚焦。
+ function searchListHtml() {
+  const library = collect(getLibraryPlaces?.() ?? new Map());
+  const matched = library.filter((row) => !row.excluded && row.searchTerms.some(match));
+  if (!matched.length) {
+   const hidden =
+    library.some((row) => row.excluded && row.searchTerms.some(match)) || hasExcludedMatch?.(match);
+   return emptyState({
+    icon: 'place',
+    text: hidden ? '匹配的地点已被排除规则隐藏' : '没有符合搜索词的地点',
+    role: 'status',
+   });
+  }
+  const visible = sortRows(matched).slice(0, searchLimit);
+  return (
+   '<div class="place-search-scope" role="status">全部地点库 · ' +
+   matched.length +
+   ' 个地点</div>' +
+   visible.map(searchResultItem).join('') +
+   (matched.length > searchLimit
+    ? '<button type="button" class="places-more" data-insight-more-search>加载更多搜索结果（剩余 ' +
+      (matched.length - searchLimit) +
+      '）</button>'
+    : '')
+  );
+ }
+
+ // 进入搜索前记住原列表的滚动位置，清空或关闭搜索后回到原视图的滚动位置。
+ function captureSearchScroll() {
+  const scroller = $('places-body')?.querySelector('.places-scroll');
+  if (scroller) searchScroll = scroller.scrollTop;
+ }
+ function restoreSearchScroll() {
+  const scroller = $('places-body')?.querySelector('.places-scroll');
+  if (scroller && searchScroll != null) scroller.scrollTop = searchScroll;
+  searchScroll = null;
+ }
+
+ function attachSearchInput() {
+  const input = $('insight-search');
+  if (!input) return;
+  const update = () => {
+   const hadQuery = Boolean(query);
+   queryText = input.value;
+   query = queryText.normalize('NFKC').trim().toLowerCase();
+   searchLimit = PAGE;
+   if (!hadQuery && query) captureSearchScroll();
+   render({ resultsOnly: true });
+   if (hadQuery && !query) restoreSearchScroll();
+  };
+  input.addEventListener('input', (event) => {
+   if (!event.isComposing) update();
+  });
+  input.addEventListener('compositionend', update);
+  input.addEventListener('keydown', (event) => {
+   if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    setSearchOpen(false);
+   }
+  });
+  const clear = $('insight-search-clear');
+  if (clear)
+   clear.onclick = () => {
+    const hadQuery = Boolean(query);
+    input.value = '';
+    queryText = '';
+    query = '';
+    searchLimit = PAGE;
+    render({ resultsOnly: true });
+    if (hadQuery) restoreSearchScroll();
+    input.focus({ preventScroll: true });
+   };
+ }
+
+ // 仅管理原列表上方的搜索栏，不触碰 .places-scroll。
+ function syncSearchUI() {
+  const body = $('places-body');
+  const slot = body?.querySelector('.places-search-slot');
+  if (!slot) return;
+  if (!searchOpen) {
+   slot.innerHTML = '';
+   slot.hidden = true;
+   return;
+  }
+  slot.hidden = false;
+  if (!slot.querySelector('.places-search-bar')) {
+   slot.innerHTML = searchBarHtml();
+   attachSearchInput();
+  } else {
+   // 重绘时保留用户输入的原文；正在输入（含中文组合）时以输入框自身为准，避免打断。
+   const existing = slot.querySelector('#insight-search');
+   if (existing && document.activeElement !== existing && existing.value !== queryText)
+    existing.value = queryText;
+  }
+ }
+
+ // 分组列表只允许按名称/次数排序，实际使用分组聚合后的次数；具体地点沿用完整排序。
+ function sortGroups(groups) {
+  const [sort, dir] = sortOrder.split('-');
+  const label = (row) =>
+   STATE_LABELS[row.name] || RECORD_STATE_LABELS[row.name] || TYPE_LABELS[row.name] || row.name;
+  const list = [...groups];
+  list.sort((a, b) =>
+   sort === 'name' ? String(label(a)).localeCompare(String(label(b)), 'zh-CN') : a.count - b.count,
+  );
+  return dir === 'asc' ? list : list.reverse();
+ }
+
  function render({ resultsOnly = false, preserveScroll = false } = {}) {
+  updateScopeButton();
+  updateViewButton();
+  updateSearchButton();
   const body = $('places-body');
   const top = preserveScroll ? (body.querySelector('.places-scroll')?.scrollTop ?? 0) : 0;
-  const candidates = collect(getPlaces());
-  const rows = candidates.filter((row) => !row.excluded);
+  const allScope = scope === 'all';
+  const candidates = collect(allScope ? (getLibraryPlaces?.() ?? new Map()) : getPlaces());
+  const rows = allScope ? candidates : candidates.filter((row) => !row.excluded);
   needsRender = false;
 
+  const focusMode = view === 'focus';
   const pathRows = regionPath.reduce(
    (result, { key, id }) => result.filter((row) => matchesRegion(key, id, row)),
    rows,
   );
   const typeLabel =
    businessAreaFilter ||
+   (recordStateFilter !== 'all' ? RECORD_STATE_LABELS[recordStateFilter] : '') ||
    STATE_LABELS[state] ||
    (typeFilter !== 'all' ? TYPE_LABELS[typeFilter] || typeFilter : '');
-  const selectedTab = classification ? 'category' : level;
-  const focused = level === 'focus';
-  const showPlaces = level === 'place' || (focused && Boolean(query));
-  const searchable = focused && query ? collect(getSearchPlaces()) : candidates;
-  const placeFilteredRows = showPlaces
-   ? (focused ? searchable.filter((row) => !row.excluded) : pathRows)
-      .filter((row) => matchesState(row))
-      .filter((row) => typeFilter === 'all' || row.type === typeFilter)
-      .filter((row) => !businessAreaFilter || row.businessArea === businessAreaFilter)
-      .filter((row) => !query || row.searchTerms.some(match))
-   : [];
-  const totalPlaces = getTotalPlaces?.() || rows.length;
-  $('places-count').innerHTML = hasActiveFilters()
-   ? '<span class="count-hit">' +
-     rows.length +
-     '</span> / <span class="count-total">' +
-     totalPlaces +
-     '</span> 个'
-   : totalPlaces + ' 个';
+  const showGroups = focusMode && level !== 'place';
+  if (showGroups) {
+   const sortKey = sortOrder.split('-')[0];
+   if (sortKey !== 'count' && sortKey !== 'name') sortOrder = 'count-desc';
+  }
+  const showPlaces = !showGroups;
+  const totalPlaces = allScope ? rows.length : getTotalPlaces?.() || rows.length;
+  $('places-count').innerHTML =
+   !allScope && hasActiveFilters()
+    ? '<span class="count-hit">' +
+      rows.length +
+      '</span> / <span class="count-total">' +
+      totalPlaces +
+      '</span> 个'
+    : totalPlaces + ' 个';
   let content = '';
   let renderedGroups = new Map();
-  if (showPlaces) {
-   const visible = sortRows(placeFilteredRows);
-   content = visible
-    .slice(0, placeLimit)
-    .map(
-     (row) =>
-      '<div class="places-item"><button type="button" class="places-main" data-insight-open="' +
-      E(row.name) +
-      '"><span class="places-text"><b>' +
-      glyph(row.name, row.type) +
-      (focused ? '<mark class="place-search-hit">' + E(row.name) + '</mark>' : E(row.name)) +
-      lockIcon(row) +
-      '</b>' +
-      placeMeta(row, focused) +
-      '</span><span class="place-visits">' +
-      row.count +
-      '<em>次</em></span></button>' +
-      (focused ? iconButton('filter', row.name, 'filter', '筛选地点') : '') +
-      '</div>',
-    )
-    .join('');
-   if (focused && visible.length)
-    content =
-     '<div class="place-search-scope" role="status">全部历史 · ' + visible.length + ' 个地点</div>' + content;
-   if (visible.length > placeLimit)
-    content +=
-     '<button type="button" class="places-more" data-insight-more-places>加载更多地点（剩余 ' +
-     (visible.length - placeLimit) +
-     '）</button>';
-  } else if (!focused) {
+  if (showGroups) {
    const groups =
     level === 'state'
      ? Object.keys(STATE_LABELS).map((id) => {
@@ -640,157 +1081,134 @@ export function createPlaceInsights({
          count: places.reduce((sum, row) => sum + row.count, 0),
         };
        })
-     : group(pathRows, level);
-   renderedGroups = new Map(groups.map((row) => [row.id, row]));
-   content = renderRegionRows(groups, level);
+     : level === 'recordState'
+       ? Object.keys(RECORD_STATE_LABELS).map((id) => {
+          const places = rows.filter((row) => row.recordState === id);
+          return {
+           id,
+           name: id,
+           places: places.length,
+           count: places.reduce((sum, row) => sum + row.count, 0),
+          };
+         })
+       : group(pathRows, level);
+   const ordered = sortGroups(groups);
+   renderedGroups = new Map(ordered.map((row) => [row.id, row]));
+   content = renderRegionRows(ordered, level);
+  } else if (showPlaces) {
+   const source = pathRows
+    .filter((row) => matchesState(row))
+    .filter((row) => typeFilter === 'all' || row.type === typeFilter)
+    .filter((row) => !businessAreaFilter || row.businessArea === businessAreaFilter)
+    .filter((row) => recordStateFilter === 'all' || row.recordState === recordStateFilter);
+   const visible = sortRows(source);
+   content = visible
+    .slice(0, placeLimit)
+    .map(
+     (row) =>
+      '<div class="places-item"><button type="button" class="places-main" data-insight-open="' +
+      E(row.name) +
+      '"><span class="places-text"><b>' +
+      glyph(row.name, row.type) +
+      E(row.name) +
+      lockIcon(row) +
+      '</b>' +
+      placeMeta(row) +
+      '</span></button>' +
+      '</div>',
+    )
+    .join('');
+   if (visible.length > placeLimit)
+    content +=
+     '<button type="button" class="places-more" data-insight-more-places>加载更多地点（剩余 ' +
+     (visible.length - placeLimit) +
+     '）</button>';
   }
-  const breadcrumb = classification
-   ? '<div class="places-category-bar" aria-label="分类路径">' +
-     '<span class="places-category-picker">' +
-     entityIcon('chevron') +
-     '<select class="places-category" aria-label="分类方式">' +
-     Object.entries(CLASSIFICATIONS)
-      .map(
-       ([key, label]) =>
-        '<option value="' +
-        key +
-        '"' +
-        (key === classification ? ' selected' : '') +
-        '>' +
-        label +
-        '</option>',
-      )
-      .join('') +
-     '</select></span><div class="places-breadcrumb">' +
-     '<button type="button" class="places-category-root">' +
-     CLASSIFICATIONS[classification] +
-     '</button>' +
-     regionPath
-      .map(
-       ({ name }, index) =>
-        '<span aria-hidden="true">›</span><button type="button" data-region-crumb="' +
-        index +
-        '">' +
-        E(name) +
-        '</button>',
-      )
-      .join('') +
-     (typeLabel
-      ? '<span aria-hidden="true">›</span><span class="places-crumb-current">' + E(typeLabel) + '</span>'
-      : '') +
-     '</div></div>'
-   : '';
-  const empty = () => {
-   if (focused && !query) return '';
-   const text = isLoading?.()
-    ? '正在读取地点资料…'
-    : query
-      ? searchable.some((row) => row.excluded && row.searchTerms.some(match)) || hasExcludedMatch?.(match)
-        ? '匹配的地点已被排除规则隐藏'
-        : '没有符合搜索词的地点'
-      : '没有匹配地点';
-   return emptyState({ icon: 'place', text, role: 'status' });
-  };
+  const breadcrumb =
+   focusMode && classification
+    ? '<div class="places-category-bar" aria-label="分类路径">' +
+      '<span class="places-category-picker">' +
+      entityIcon('chevron') +
+      '<select class="places-category" aria-label="分类方式">' +
+      Object.entries(CLASSIFICATIONS)
+       .filter(([key]) => key !== 'recordState' || allScope)
+       .map(
+        ([key, label]) =>
+         '<option value="' +
+         key +
+         '"' +
+         (key === classification ? ' selected' : '') +
+         '>' +
+         label +
+         '</option>',
+       )
+       .join('') +
+      '</select></span><div class="places-breadcrumb">' +
+      '<button type="button" class="places-category-root">' +
+      CLASSIFICATIONS[classification] +
+      '</button>' +
+      regionPath
+       .map(
+        ({ name }, index) =>
+         '<span aria-hidden="true">›</span><button type="button" data-region-crumb="' +
+         index +
+         '">' +
+         E(name) +
+         '</button>',
+       )
+       .join('') +
+      (typeLabel
+       ? '<span aria-hidden="true">›</span><span class="places-crumb-current">' + E(typeLabel) + '</span>'
+       : '') +
+      '</div></div>'
+    : '';
+  const empty = () =>
+   emptyState({
+    icon: 'place',
+    text: isLoading?.() ? '正在读取地点资料…' : '没有匹配地点',
+    role: 'status',
+   });
   const list = body.querySelector('.places-list');
-  if ((resultsOnly || (preserveScroll && focused && $('insight-search'))) && list) {
-   list.innerHTML = content || empty();
+  const searchActive = Boolean(searchOpen && query);
+  if (resultsOnly && list) {
+   list.innerHTML = searchActive ? searchListHtml() : content || empty();
    list.parentElement.scrollTop = top;
-   bindResults(list.parentElement, renderedGroups);
+   bindResults(list, searchActive ? new Map() : renderedGroups, { search: searchActive });
+   syncSearchUI();
    onFiltersChanged?.();
    return;
   }
-  const tabStrip = $('places-levels');
-  if (!tabStrip.firstElementChild) {
-   tabStrip.innerHTML = TAB_LEVELS.map(
-    ([key, label, icon]) =>
-     '<button type="button" data-insight-level="' +
-     key +
-     '" aria-label="' +
-     label +
-     '" title="' +
-     label +
-     '">' +
-     entityIcon(icon) +
-     '<span>' +
-     label +
-     '</span></button>',
-   ).join('');
-  }
-  tabStrip.style.setProperty('--active-tab', String(TAB_LEVELS.findIndex(([key]) => key === selectedTab)));
   const sortPicker = $('places-sort-picker');
-  sortPicker.querySelector('select')?.remove();
-  sortPicker.insertAdjacentHTML('beforeend', sortControl());
-  sortPicker.classList.toggle('is-unavailable', !showPlaces);
-  body.innerHTML =
-   (focused || breadcrumb
-    ? '<div class="places-toolbar">' +
-      (focused
-       ? '<input id="insight-search" type="search" aria-label="搜索地点" placeholder="搜索名称、地址或别名" value="' +
-         E(query) +
-         '">'
-       : breadcrumb) +
-      '</div>'
-    : '') +
-   '<div class="places-scroll"><div class="places-list">' +
-   (content || empty()) +
-   '</div></div>';
-  const search = $('insight-search');
-  if (search) {
-   const updateSearch = () => {
-    query = search.value.normalize('NFKC').trim().toLowerCase();
-    sortPicker.classList.toggle('is-unavailable', !query);
-    placeLimit = PAGE;
-    render({ resultsOnly: true });
-   };
-   search.addEventListener('input', (event) => {
-    if (!event.isComposing) updateSearch();
-   });
-   search.addEventListener('compositionend', updateSearch);
+  if (sortPicker) {
+   sortPicker.querySelector('select')?.remove();
+   sortPicker.insertAdjacentHTML('beforeend', sortControl(showGroups));
+   sortPicker.classList.toggle('is-unavailable', !showPlaces && !showGroups);
   }
+  const toolbarParts = [];
+  if (breadcrumb) toolbarParts.push(breadcrumb);
+  body.innerHTML =
+   (toolbarParts.length ? '<div class="places-toolbar">' + toolbarParts.join('') + '</div>' : '') +
+   '<div class="places-search-slot"></div>' +
+   '<div class="places-scroll"><div class="places-list">' +
+   (searchActive ? searchListHtml() : content || empty()) +
+   '</div></div>';
   $('insight-sort')?.addEventListener('change', (event) => {
    sortOrder = event.target.value;
    render({ resultsOnly: true });
   });
-  const tabButtons = [...tabStrip.querySelectorAll('[data-insight-level]')];
-  tabButtons.forEach((button, index) => {
-   button.setAttribute('aria-pressed', String(button.dataset.insightLevel === selectedTab));
-   button.onclick = (event) => {
-    const tab = button.dataset.insightLevel;
-    if (tab === selectedTab) return;
-    classification = tab === 'category' ? 'country' : undefined;
-    level = classification || tab;
-    regionPath = [];
-    typeFilter = state = 'all';
-    businessAreaFilter = '';
-    query = '';
-    placeLimit = PAGE;
-    render();
-    const next = tabButtons[index];
-    if (event.detail === 0 || event.pointerType !== 'touch') next?.focus({ preventScroll: true });
-    animateResults?.(
-     body.querySelector('.places-list'),
-     Math.sign(index - TAB_LEVELS.findIndex(([key]) => key === selectedTab)) * 10,
-    );
-   };
-   button.onkeydown = (event) => {
-    const destination = {
-     ArrowLeft: (index + tabButtons.length - 1) % tabButtons.length,
-     ArrowRight: (index + 1) % tabButtons.length,
-     Home: 0,
-     End: tabButtons.length - 1,
-    }[event.key];
-    if (destination === undefined) return;
+  body.onkeydown = (event) => {
+   if (event.key === 'Escape' && searchOpen) {
     event.preventDefault();
-    event.stopPropagation();
-    tabButtons[destination]?.click();
-   };
-  });
+    setSearchOpen(false);
+   }
+  };
   const category = body.querySelector('.places-category');
   if (category) {
    const resetCategory = (root) => {
     classification = level = root;
     regionPath = [];
     typeFilter = state = 'all';
+    recordStateFilter = 'all';
     businessAreaFilter = '';
     placeLimit = PAGE;
     render();
@@ -814,49 +1232,58 @@ export function createPlaceInsights({
     body.querySelector('[data-region-crumb="' + index + '"]')?.focus({ preventScroll: true });
    };
   }
-  bindResults(body, renderedGroups);
+  // 只绑定原列表，避免搜索面板的结果按钮被默认列表逻辑重复绑定或覆盖。
+  bindResults(body.querySelector('.places-list') || body, searchActive ? new Map() : renderedGroups, {
+   search: searchActive,
+  });
   bindScroller(body);
   if (top) body.querySelector('.places-scroll').scrollTop = top;
+  syncSearchUI();
   onFiltersChanged?.();
  }
 
- function bindResults(root, groups) {
+ function bindResults(root, groups, { search = false } = {}) {
   root
    .querySelectorAll('[data-insight-open]')
    .forEach(
     (element) =>
      (element.onclick = () =>
-      showPlace(element.dataset.insightOpen, { trigger: element, history: level === 'focus' })),
+      showPlace(element.dataset.insightOpen, { trigger: element, history: scope === 'all' || search })),
    );
   bindActions(root, groups);
  }
 
- function sortControl() {
+ function sortControl(groupsOnly = false) {
+  const options = groupsOnly
+   ? SORT_OPTIONS.filter(([key]) => key === 'count' || key === 'name')
+   : SORT_OPTIONS;
   return (
    '<select id="insight-sort" aria-label="地点排序">' +
-   SORT_OPTIONS.map(
-    ([key, label, descending, ascending]) =>
-     '<optgroup label="' +
-     label +
-     '">' +
-     ['desc', 'asc']
-      .map((direction, index) => {
-       const value = key + '-' + direction;
-       return (
-        '<option value="' +
-        value +
-        '"' +
-        (sortOrder === value ? ' selected' : '') +
-        '>' +
-        label +
-        ' · ' +
-        (index ? ascending : descending) +
-        '</option>'
-       );
-      })
-      .join('') +
-     '</optgroup>',
-   ).join('') +
+   options
+    .map(
+     ([key, label, descending, ascending]) =>
+      '<optgroup label="' +
+      label +
+      '">' +
+      ['desc', 'asc']
+       .map((direction, index) => {
+        const value = key + '-' + direction;
+        return (
+         '<option value="' +
+         value +
+         '"' +
+         (sortOrder === value ? ' selected' : '') +
+         '>' +
+         label +
+         ' · ' +
+         (index ? ascending : descending) +
+         '</option>'
+        );
+       })
+       .join('') +
+      '</optgroup>',
+    )
+    .join('') +
    '</select>'
   );
  }

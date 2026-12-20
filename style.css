@@ -557,8 +557,7 @@ body.drawer-modal {
  padding: 0 var(--drawer-padding) var(--drawer-padding);
 }
 .drawer-tabs,
-.settings-tabs,
-.places-levels {
+.settings-tabs {
  --tab-count: 3;
  --tab-columns: var(--tab-count);
  --tab-gap: var(--space-1);
@@ -573,7 +572,7 @@ body.drawer-modal {
 .settings-tabs {
  --tab-count: 2;
 }
-:is(.drawer-tabs, .settings-tabs, .unit-toggle, .trip-day-tabs, .places-levels)::before {
+:is(.drawer-tabs, .settings-tabs, .unit-toggle, .trip-day-tabs)::before {
  content: '';
  position: absolute;
  z-index: -1;
@@ -585,7 +584,7 @@ body.drawer-modal {
  pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
- :is(.drawer-tabs, .settings-tabs, .unit-toggle, .trip-day-tabs, .places-levels)::before {
+ :is(.drawer-tabs, .settings-tabs, .unit-toggle, .trip-day-tabs)::before {
   transition: transform var(--motion-indicator) ease-out;
  }
  button:not(.year-bar, [data-range-day]) {
@@ -1590,10 +1589,57 @@ body.settings-open #settings-drawer {
  width: 90px;
  flex-shrink: 0;
 }
+.event-search-bar .event-search-field {
+ position: relative;
+ display: flex;
+ align-items: center;
+ flex: 1 1 auto;
+ min-width: 0;
+}
 .event-search-bar .event-search {
- flex: 1;
+ flex: 1 1 auto;
  min-width: 0;
  margin: 0;
+ width: 100%;
+ padding-inline-end: calc(var(--control-compact) + var(--space-2));
+}
+/* 事件搜索框右侧单一清除 X 与地点搜索同风格：隐藏原生取消按钮，避免出现第二个 X。 */
+#search::-webkit-search-cancel-button,
+#search::-webkit-search-decoration {
+ -webkit-appearance: none;
+ appearance: none;
+}
+#event-search-clear {
+ position: absolute;
+ inset-inline-end: 2px;
+ top: 50%;
+ display: inline-grid;
+ place-items: center;
+ width: var(--control-compact);
+ height: var(--control-compact);
+ padding: 0;
+ border: 0;
+ border-radius: var(--radius-pill);
+ background: transparent;
+ color: var(--muted);
+ line-height: 0;
+ transform: translateY(-50%);
+ cursor: pointer;
+}
+#event-search-clear:hover {
+ background: var(--soft);
+ color: var(--deep);
+}
+#event-search-clear:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
+}
+#event-search-clear .entity-icon {
+ width: 16px;
+ height: 16px;
+}
+#event-search-clear[hidden] {
+ display: none;
 }
 .event-search-bar button {
  white-space: nowrap;
@@ -3203,35 +3249,326 @@ dialog p {
 .annual-stats {
  display: grid;
  grid-template-columns: repeat(4, minmax(0, 1fr));
- margin: 14px 0 8px;
- background: var(--selection-track);
- border-radius: var(--panel-radius);
- padding: 14px 0;
+ align-items: stretch;
+ margin: 16px 0 10px;
+ padding: 0;
+ background: transparent;
+ border-top: 1px solid var(--divider);
+ border-bottom: 1px solid var(--divider);
 }
 .annual-stat {
+ position: relative;
  text-align: center;
  display: grid;
  align-items: center;
  grid-template-rows: 1fr auto;
-}
-.annual-stat + .annual-stat {
- border-left: 1px solid var(--divider);
+ min-width: 0;
 }
 .annual-stat b {
- font-size: calc(var(--app-font-size) + 7px);
- font-weight: 650;
- line-height: 1.3;
+ font-size: clamp(17px, calc(var(--app-font-size) + 8px), 30px);
+ font-weight: 640;
+ line-height: 1.15;
+ font-variant-numeric: tabular-nums;
+ color: var(--deep);
 }
 .annual-stats.large {
  grid-template-columns: repeat(2, minmax(0, 1fr));
- row-gap: 10px;
-}
-.annual-stats.large .annual-stat:nth-child(3) {
- border-left: none;
+ row-gap: 2px;
 }
 .annual-stat span {
  font-size: var(--annotation-font);
  color: var(--muted, #666);
+ font-weight: 500;
+ letter-spacing: 0.02em;
+}
+button.annual-stat {
+ position: relative;
+ width: 100%;
+ min-height: 66px;
+ padding: 13px 4px 12px;
+ border: 0;
+ border-radius: 0;
+ background: transparent;
+ color: inherit;
+ font: inherit;
+ cursor: pointer;
+ touch-action: manipulation;
+ transition:
+  background-color var(--motion-feedback) var(--ease-out),
+  color var(--motion-feedback) var(--ease-out);
+}
+button.annual-stat + .annual-stat::before {
+ content: '';
+ position: absolute;
+ left: 0;
+ top: 50%;
+ width: 1px;
+ height: 42%;
+ transform: translateY(-50%);
+ background: var(--divider);
+}
+.annual-stats.large .annual-stat:nth-child(3)::before {
+ display: none;
+}
+button.annual-stat:hover {
+ background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+button.annual-stat:is(:hover, :focus-visible) b {
+ color: var(--accent);
+}
+button.annual-stat:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: -3px;
+}
+button.annual-stat[aria-expanded='true'] b,
+button.annual-stat[aria-expanded='true'] span {
+ color: var(--accent);
+}
+button.annual-stat[aria-expanded='true'] span {
+ font-weight: 600;
+}
+button.annual-stat[aria-expanded='true']::after {
+ content: '';
+ position: absolute;
+ left: 22%;
+ right: 22%;
+ bottom: 0;
+ height: 2px;
+ border-radius: 2px;
+ background: var(--accent);
+}
+@media (max-width: 380px) {
+ button.annual-stat {
+  min-height: 58px;
+  padding: 10px 2px;
+ }
+ .annual-stat b {
+  font-size: calc(var(--app-font-size) + 5px);
+ }
+ .annual-stat span {
+  font-size: 11px;
+ }
+}
+.annual-detail {
+ margin: 2px 0 10px;
+ padding: 10px 12px;
+ border: 1px solid var(--line);
+ border-radius: var(--panel-radius);
+ background: var(--surface);
+}
+.annual-detail-head {
+ display: flex;
+ align-items: center;
+ gap: var(--space-2);
+}
+.annual-detail-head h3 {
+ flex: 0 1 auto;
+ min-width: 0;
+ margin: 0;
+ overflow: hidden;
+ font-size: var(--heading-font);
+ text-overflow: ellipsis;
+ white-space: nowrap;
+}
+.annual-detail-collapse {
+ flex: none;
+ min-height: var(--control-compact);
+ margin-inline-start: auto;
+ padding: 4px;
+ border: 0;
+ background: transparent;
+ color: var(--accent);
+ font-size: var(--annotation-font);
+ font-weight: 600;
+}
+.annual-detail-collapse:hover {
+ text-decoration: underline;
+}
+.annual-detail-body {
+ margin-top: 6px;
+}
+.annual-detail-section + .annual-detail-section {
+ margin-top: 10px;
+}
+.annual-detail-section h4 {
+ margin: 0 0 4px;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ font-weight: 600;
+}
+.annual-detail-note {
+ margin: 2px 0 6px;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.annual-detail-change {
+ flex: 0 1 auto;
+ min-width: 0;
+ margin: 0;
+ overflow: hidden;
+ color: var(--deep);
+ font-size: var(--annotation-font);
+ font-weight: 600;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+}
+.annual-detail-more {
+ min-height: var(--control-compact);
+ margin-top: 4px;
+ padding: 0;
+ border: 0;
+ border-radius: 0;
+ background: transparent;
+ color: var(--accent);
+ font-size: var(--annotation-font);
+ font-weight: 600;
+ text-align: start;
+}
+.annual-detail-more:is(:hover, :focus-visible) {
+ text-decoration: underline;
+ text-underline-offset: 2px;
+}
+.annual-detail-more:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
+}
+.annual-detail-rows {
+ display: grid;
+ gap: 4px;
+ margin: 0;
+ padding: 0;
+ list-style: none;
+}
+.annual-detail-row {
+ display: grid;
+ grid-template-columns: minmax(0, 1fr) max-content;
+ grid-template-areas:
+  'name value'
+  'track track';
+ align-items: center;
+ column-gap: 8px;
+ row-gap: 4px;
+ padding: 3px 0;
+ font-size: var(--app-font-size);
+ font-weight: 400;
+}
+.annual-detail-row.is-empty {
+ color: var(--muted);
+}
+.annual-detail-name {
+ grid-area: name;
+ display: block;
+ min-width: 0;
+ max-width: none;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+}
+.annual-detail-icon {
+ margin-inline-end: 4px;
+ vertical-align: middle;
+ width: 14px;
+ height: 14px;
+}
+.annual-detail-row b {
+ grid-area: value;
+ min-width: 2ch;
+ font-weight: 700;
+ font-variant-numeric: tabular-nums;
+ text-align: end;
+}
+.annual-detail-track {
+ grid-area: track;
+ display: block;
+ height: 3px;
+ overflow: hidden;
+ border-radius: 4px;
+ background: var(--selection-track);
+}
+.annual-detail-track > span {
+ display: block;
+ height: 100%;
+ border-radius: 4px;
+ background: var(--mid);
+}
+.annual-detail-row.is-leading .annual-detail-track > span {
+ background: var(--accent);
+}
+.annual-detail-link {
+ width: 100%;
+ padding: 3px 0;
+ border: 0;
+ background: transparent;
+ color: inherit;
+ font-family: inherit;
+ line-height: inherit;
+ text-align: start;
+ cursor: pointer;
+}
+.annual-detail-link:is(:hover, :focus-visible) .annual-detail-name {
+ color: var(--accent);
+ text-decoration: underline;
+ text-underline-offset: 2px;
+}
+.annual-detail-link:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
+}
+.annual-detail-body .empty {
+ min-height: 0;
+ padding: var(--space-2) 0;
+}
+/* Monthly-distribution style vertical bars used by the review detail views
+   (event categories, active days and partners); places keep the row bars above. */
+.annual-bars {
+ display: grid;
+ grid-template-columns: repeat(var(--bar-cols, 8), minmax(0, 1fr));
+ align-items: end;
+ gap: 4px;
+ margin: 4px 0 2px;
+ padding: 0;
+ list-style: none;
+}
+.annual-bar {
+ display: flex;
+ flex-direction: column;
+ align-items: center;
+ justify-content: flex-end;
+ gap: 2px;
+ width: 100%;
+ min-width: 0;
+ height: calc(var(--annual-plot-height, 96px) + 2.8em + 8px);
+ padding: 2px 0;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ line-height: 1.3;
+ font-variant-numeric: tabular-nums;
+}
+.annual-bar-value {
+ flex: none;
+ max-width: 100%;
+ overflow: hidden;
+ color: var(--deep);
+ font-weight: 700;
+}
+.annual-bar-stem {
+ flex: none;
+ width: 62%;
+ min-height: 1px;
+ height: calc(var(--annual-plot-height, 96px) * var(--bar-ratio));
+ border-radius: 4px 4px 0 0;
+ background: var(--mid);
+}
+.annual-bar.is-empty .annual-bar-stem {
+ background: none;
+}
+.annual-bar-label {
+ flex: none;
+ max-width: 100%;
+ overflow: hidden;
+ color: var(--muted);
+ text-overflow: ellipsis;
+ white-space: nowrap;
 }
 .annual-note {
  color: var(--muted, #666);
@@ -3301,9 +3638,10 @@ button:is(.detail-text-action, .annual-row):active {
  color: var(--deep);
 }
 .place-search-hit {
- color: var(--match-ink);
- background: var(--match-surface);
+ color: color-mix(in srgb, var(--accent) 42%, var(--deep));
+ background: color-mix(in srgb, var(--accent) 16%, var(--surface, #fff));
  border-radius: 2px;
+ padding: 0 1px;
 }
 .annual-name {
  overflow: hidden;
@@ -3385,6 +3723,9 @@ button:is(.detail-text-action, .annual-row):active {
 @media (max-width: 480px) {
  .annual-card.atlas-dialog {
   padding: 12px;
+ }
+ .annual-detail {
+  padding: 8px;
  }
  .annual-map-head {
   flex-wrap: wrap;
@@ -3815,11 +4156,6 @@ button:is(.detail-text-action, .annual-row):active {
  color: var(--deep);
 }
 @media (max-width: 480px) {
- .annual-stat:nth-child(3) span {
-  max-width: 4.8em;
-  margin: auto;
-  overflow-wrap: anywhere;
- }
  .annual-summary h3 {
   line-height: 1.3;
  }
@@ -3963,12 +4299,16 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
 }
 .header-count {
  color: inherit;
- font: inherit;
- font-weight: inherit;
+ font-family: inherit;
+ font-size: var(--app-font-size);
+ font-weight: 500;
+ line-height: inherit;
+ font-variant-numeric: tabular-nums;
  white-space: nowrap;
 }
 .count-hit {
  color: var(--highlight, var(--accent));
+ font-weight: 600;
 }
 .count-total {
  color: var(--deep);
@@ -3997,6 +4337,7 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
  font-size: var(--annotation-font);
  color: var(--muted);
  padding: var(--space-2) 0;
+ text-align: center;
 }
 .places-detail-events .places-events {
  max-height: min(42vh, 320px);
@@ -4324,15 +4665,24 @@ body:has(.trip-dialog[open], .annual-card[open]) {
  border-radius: 50%;
  font-weight: 600;
 }
+/* 多日行程：每天标题贴住 #trip-locations 这个真实滚动容器顶部；滚进下一天时
+   下个日期把它顶走，不依赖窗口滚动，也不会被对话框顶栏遮住。 */
 .trip-group {
  margin: 0 0 6px;
- padding: 5px 0;
+ padding: 0;
  border-bottom: 1px solid var(--line);
 }
-.trip-group summary {
+.trip-group > summary {
+ position: sticky;
+ top: 0;
+ z-index: 2;
+ padding: 5px 0;
+ background: var(--surface, #fff);
+ box-shadow: inset 0 -1px 0 var(--line);
  font-size: calc(var(--app-font-size) + 1px);
  font-weight: 600;
  line-height: 1.5;
+ cursor: pointer;
 }
 .trip-group summary i {
  display: inline-block;
@@ -4354,6 +4704,16 @@ body:has(.trip-dialog[open], .annual-card[open]) {
 }
 .trip-stop:has([aria-pressed='false']) .detail-text-action {
  color: var(--quiet-ink);
+}
+.trip-place-toggle {
+ border-color: transparent;
+}
+.trip-place-toggle:hover {
+ border-color: transparent;
+}
+.trip-place-toggle:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 2px;
 }
 .trip-place-toggle[aria-pressed='false'] {
  color: var(--muted);
@@ -5104,8 +5464,7 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
 }
 
 /* Place insights */
-#timeline-mode,
-.places .places-levels {
+#timeline-mode {
  background: var(--selection-track);
  box-shadow: none;
 }
@@ -5113,34 +5472,6 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
  .timeline-mode button {
   min-width: 48px;
  }
-}
-.places-levels {
- --tab-gap: 0px;
- box-shadow: inset 0 0 0 1px var(--line);
- border-radius: var(--control-radius);
- background: var(--surface);
-}
-.places-levels button {
- min-height: var(--control-compact);
- padding-inline: var(--space-2);
- font-size: var(--control-font);
- white-space: nowrap;
- display: inline-flex;
- align-items: center;
- justify-content: center;
- background: transparent;
- border: 0;
-}
-.places-levels button:focus-visible {
- outline-offset: -2px;
-}
-.places-levels button[aria-pressed='true'] {
- color: var(--selected-ink, #fff);
- font-weight: 600;
-}
-.places-levels button[aria-pressed='true']:focus-visible {
- outline-color: var(--selected-ink, #fff);
- outline-offset: -3px;
 }
 .places-icon-btn .entity-icon {
  width: 16px;
@@ -5202,6 +5533,193 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
  gap: var(--space-1);
  margin-inline-start: auto;
 }
+/* 地点标题右侧工具：范围 / 排序 / 视图 / 搜索。复用事件区无边框文字按钮样式，
+   默认透明；范围切到全部、视图切到聚焦或搜索展开时为主题实色 + 反色图标。 */
+.places-header-controls > :is(#places-scope, #places-view, #places-search) {
+ flex: none;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ gap: 4px;
+ min-height: var(--control-compact);
+ height: var(--control-compact);
+ padding: 0 8px;
+ margin: 0;
+ border: 0;
+ border-radius: var(--control-radius);
+ background: transparent;
+ color: var(--deep);
+ font: inherit;
+ font-size: var(--annotation-font);
+ font-variant-numeric: tabular-nums;
+ line-height: 1;
+ white-space: nowrap;
+ cursor: pointer;
+}
+.places-header-controls > :is(#places-scope, #places-view, #places-search) .entity-icon {
+ display: block;
+ flex: none;
+ width: 16px;
+ height: 16px;
+}
+.places-header-controls > :is(#places-scope, #places-view, #places-search):enabled:hover {
+ background: var(--soft);
+ color: var(--deep);
+}
+.places-header-controls > #places-scope[aria-pressed='true'],
+.places-header-controls > #places-view[aria-pressed='true'],
+.places-header-controls > #places-search[aria-expanded='true'] {
+ background: var(--accent);
+ color: var(--selected-ink, #fff);
+ font-weight: 600;
+}
+.places-header-controls > #places-scope[aria-pressed='true']:enabled:hover,
+.places-header-controls > #places-view[aria-pressed='true']:enabled:hover,
+.places-header-controls > #places-search[aria-expanded='true']:enabled:hover {
+ background: var(--accent);
+ color: var(--selected-ink, #fff);
+}
+.places-header-controls > :is(#places-scope, #places-view, #places-search):focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 2px;
+}
+/* 独立搜索框：脚本展开时渲染进 .places-toolbar，跨范围查全库，关闭即恢复原视图。 */
+#insight-search {
+ width: 100%;
+ min-height: var(--control-height);
+ padding: 0 var(--space-2);
+ border: 1px solid var(--line);
+ border-radius: var(--control-radius);
+ background: var(--surface, #fff);
+ color: var(--deep);
+ font: inherit;
+ font-size: var(--annotation-font);
+}
+#insight-search:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
+}
+/* 搜索栏：#insight-search 与右侧单一清除 X 同处一行，隐藏原生取消按钮，避免出现第二个 X。 */
+.places-search-bar {
+ position: relative;
+ display: flex;
+ align-items: center;
+ width: 100%;
+ min-width: 0;
+}
+.places-search-bar #insight-search {
+ flex: 1 1 auto;
+ padding-inline-end: calc(var(--control-compact) + var(--space-2));
+}
+#insight-search::-webkit-search-cancel-button,
+#insight-search::-webkit-search-decoration {
+ -webkit-appearance: none;
+ appearance: none;
+}
+#insight-search-clear {
+ position: absolute;
+ inset-inline-end: 2px;
+ top: 50%;
+ display: inline-grid;
+ place-items: center;
+ width: var(--control-compact);
+ height: var(--control-compact);
+ padding: 0;
+ border: 0;
+ border-radius: var(--radius-pill);
+ background: transparent;
+ color: var(--muted);
+ line-height: 0;
+ transform: translateY(-50%);
+ cursor: pointer;
+}
+#insight-search-clear:hover {
+ background: var(--soft);
+ color: var(--deep);
+}
+#insight-search-clear:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
+}
+#insight-search-clear .entity-icon {
+ width: 16px;
+ height: 16px;
+}
+#insight-search-clear[hidden] {
+ display: none;
+}
+/* 窄屏时地点标题始终单行 44px，并保留「地点」二字：筛选按钮移到右侧后标题仍需可读，
+   数量沿用原字号，范围/视图/搜索保持图标按钮，排序沿用图标选择器。 */
+@media (max-width: 650px) {
+ .places-head {
+  align-items: center;
+  height: 44px;
+  min-height: 44px;
+  padding-block: 0;
+  gap: var(--space-1);
+ }
+ .places-head .event-heading {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+ }
+ .places-head .section-heading {
+  gap: 4px;
+  min-width: 0;
+  min-height: var(--control-compact);
+ }
+ .places-head .heading-summary {
+  min-width: 0;
+ }
+ /* 移动端也保留「地点」与分隔点，避免筛选移动后标题消失。 */
+ .places-head :is(#places-title, .heading-summary > span[aria-hidden='true']) {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: nowrap;
+ }
+ .places-head .header-count {
+  white-space: nowrap;
+ }
+ .places-header-controls {
+  flex: none;
+  flex-wrap: nowrap;
+  margin-inline-start: auto;
+  gap: var(--space-1);
+ }
+ /* 移动端范围 / 视图 / 搜索只保留线绘图标，文字留给桌面。 */
+ .places-header-controls > :is(#places-scope, #places-view, #places-search) {
+  width: var(--control-compact);
+  padding: 0;
+ }
+ .places-header-controls > :is(#places-scope, #places-view, #places-search) .control-text {
+  display: none;
+ }
+}
+@media (max-width: 374px) {
+ /* 320px：四位数数量优先保住原字号和「·」「/」分隔符，用紧凑间距与更窄的图标按钮换空间，始终单行不重叠。 */
+ .places-head {
+  padding-inline: 0;
+  gap: 2px;
+ }
+ .places-head .places-sort-picker,
+ .places-header-controls > :is(#places-scope, #places-view, #places-search) {
+  width: 24px;
+ }
+ .places-head :is(.event-heading, .section-heading, .places-header-controls) {
+  gap: 1px;
+ }
+ .places-head .heading-summary {
+  gap: 1px;
+ }
+ .places-head .section-chevron {
+  width: 8px;
+  font-size: 10px;
+ }
+}
 .map-title-group {
  display: flex;
  align-items: center;
@@ -5244,23 +5762,6 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
  margin: 0;
  opacity: 0;
  cursor: pointer;
-}
-.places-levels button .entity-icon {
- display: none;
-}
-@media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
- .places-levels button {
-  width: var(--control-compact);
-  padding-inline: 0;
- }
- .places-levels button .entity-icon {
-  display: block;
-  width: 16px;
-  height: 16px;
- }
- .places-levels button span {
-  display: none;
- }
 }
 .places.is-collapsed {
  flex: none;
@@ -5395,55 +5896,58 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
 .places-item:last-child {
  border-bottom: 0;
 }
-.place-visits {
- font-size: var(--heading-font);
- font-weight: 600;
- color: var(--deep);
- font-variant-numeric: tabular-nums;
- white-space: nowrap;
- flex: none;
-}
-.place-visits em {
- font-style: normal;
- font-size: var(--text-2xs);
- color: var(--muted);
- font-weight: 400;
- padding-left: 3px;
-}
 .place-search-scope {
  font-size: var(--annotation-font);
  padding: 4px;
 }
 .place-meta {
+ display: block;
  margin-inline-start: 24px;
- white-space: nowrap;
- overflow: hidden;
- text-overflow: ellipsis;
  min-width: 0;
 }
-.place-meta-full {
- display: none;
+.place-meta-line {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ column-gap: 3px;
+ row-gap: 1px;
+ min-width: 0;
 }
-@container place-list (min-width:440px) {
- .place-meta-brief {
-  display: none;
- }
- .place-meta-full {
-  display: inline;
- }
- .place-meta {
-  white-space: normal;
-  overflow-wrap: anywhere;
- }
+.place-meta-city,
+.place-meta-count,
+.place-meta-none {
+ white-space: nowrap;
 }
-/* Phone widths: shrink the right-aligned count and indent so a cross-year "最近" date
-   still fits on the single meta line even when the count reaches four digits. */
+.place-meta-date {
+ display: inline-flex;
+ align-items: center;
+ gap: 2px;
+ white-space: nowrap;
+ font-variant-numeric: tabular-nums;
+}
+.place-meta-icon {
+ flex: none;
+ width: 12px;
+ height: 12px;
+ color: var(--muted);
+}
+.place-meta-sep {
+ flex: none;
+ color: var(--muted);
+}
+.place-meta .is-active {
+ color: var(--deep);
+ font-weight: 700;
+}
+.place-meta-none {
+ color: var(--muted);
+}
 @container place-list (max-width:439px) {
  .place-meta {
-  margin-inline-start: 12px;
+  margin-inline-start: 0;
  }
- .place-visits {
-  font-size: var(--control-font);
+ .place-meta-line {
+  column-gap: 1px;
  }
 }
 .places-events {
@@ -5752,7 +6256,7 @@ button.places-main:hover b {
  height: var(--control-compact);
  min-height: var(--control-compact);
 }
-:is(.unit-toggle, .drawer-tabs, .settings-tabs, .trip-day-tabs, .places-levels) > button {
+:is(.unit-toggle, .drawer-tabs, .settings-tabs, .trip-day-tabs) > button {
  min-height: var(--control-compact);
  padding-block: 0;
  border-color: transparent;
@@ -5882,7 +6386,13 @@ button.places-main:hover b {
   width: 20px;
   height: 20px;
  }
- :is(.places-levels button, .places-item .places-icon-btn, .source-button, .timeline-action) .entity-icon {
+ :is(
+   .places-header-controls > :is(#places-scope, #places-view, #places-search),
+   .places-item .places-icon-btn,
+   .source-button,
+   .timeline-action
+  )
+  .entity-icon {
   width: 18px;
   height: 18px;
  }

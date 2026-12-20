@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {compareCalendars} from '../lib/calendar-import.js';
-import {eventListDays,isTrip,occurrenceCounts,occurrenceDays,tripDateRange,tripDetails,tripSelectLabel,tripShareFilename} from '../lib/travel.js';
+import {eventListDays,isTrip,occurrenceCounts,occurrenceDays,tripDateRange,tripDayPlaces,tripDetails,tripItinerary,tripSelectLabel,tripShareFilename} from '../lib/travel.js';
 
 const calendar=(...records)=>['BEGIN:VCALENDAR','VERSION:2.0',...records,'END:VCALENDAR'].join('\r\n');
 const entry=(uid,title,location,note='',stamp='20260401T100000Z')=>[
@@ -107,3 +107,37 @@ assert.deepEqual(eventListDays(crossDay,localDate(5),localDate(5,23,59)).map(row
 assert.deepEqual(eventListDays({...crossDay,end:localDate(6)},localDate(4),localDate(7)).map(row=>row.day.getDate()),[4,5]);
 assert.deepEqual(eventListDays({start:localDate(4),end:localDate(6),allDay:true},localDate(4),localDate(7))
  .map(({day,allDay})=>[day.getDate(),allDay]),[[4,true],[5,true]]);
+
+// Shared first-day fill rule: places that only come from the LOCATION field or
+// 「日期待确认」 are attached to the trip's first day for both the calendar rows
+// and the occurrence tally.
+const fmtLabel=date=>date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
+const locationTrip={
+ title:'合成首日之旅',start:new Date(2026,3,4),end:new Date(2026,3,7),
+ places:['旧地','甲地','乙地'],
+ note:'【4/5】\nPlace：甲地\n【4/6】\nPlace：乙地',
+};
+const locationItinerary=tripItinerary(locationTrip);
+assert.deepEqual(tripDayPlaces(locationItinerary,'2026-04-04'),['旧地'],'LOCATION-only place fills the first day');
+assert.deepEqual(tripDayPlaces(locationItinerary,'2026-04-05'),['甲地']);
+assert.deepEqual(tripDayPlaces(locationItinerary,'2026-04-06'),['乙地']);
+assert.deepEqual(tripDayPlaces(locationItinerary,'2026-04-07'),[],'empty day stays empty');
+const aliasTrip={...locationTrip,places:['旧地','旧 地','甲地','乙地']};
+assert.deepEqual(tripDayPlaces(tripItinerary(aliasTrip),'2026-04-04'),['旧地'],'alias-normalised duplicates collapse to one');
+const calendarRows=(from,to)=>eventListDays(locationTrip,from,to)
+ .map(row=>({...row,places:tripDayPlaces(locationItinerary,fmtLabel(row.day))}));
+const fullRows=calendarRows(new Date(2026,3,4),new Date(2026,3,6,23,59));
+assert.deepEqual(fullRows.map(row=>[fmtLabel(row.day),row.places]),[
+ ['2026-04-04',['旧地']],['2026-04-05',['甲地']],['2026-04-06',['乙地']],
+]);
+// A range that starts after the first day must not backfill the LOCATION place.
+const tailRows=calendarRows(new Date(2026,3,5),new Date(2026,3,6,23,59));
+assert.ok(tailRows.every(row=>!row.places.includes('旧地')),'no first-day fill when the range excludes it');
+// matchedDays built from those rows keeps keyword/location filters and the
+// unfiltered view on the same place set, so no place silently drops out.
+const firstDayMatched=new Map([[locationTrip,fullRows.filter(row=>row.places.includes('旧地'))]]);
+const firstDayRows=[...occurrenceDays([locationTrip],new Date(2026,3,4),new Date(2026,3,6,23,59),true,false,firstDayMatched)];
+assert.equal(occurrenceCounts(firstDayRows,row=>row.places,false).get('旧地'),1,'the first-day filter still counts the LOCATION place');
+const lastDayMatched=new Map([[locationTrip,tailRows.filter(row=>fmtLabel(row.day)==='2026-04-06')]]);
+const lastDayRows=[...occurrenceDays([locationTrip],new Date(2026,3,5),new Date(2026,3,6,23,59),true,false,lastDayMatched)];
+assert.equal(occurrenceCounts(lastDayRows,row=>row.places,false).has('旧地'),false,'the last-day filter does not backfill the LOCATION place');

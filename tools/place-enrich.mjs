@@ -1,6 +1,8 @@
 // 给地点的 address / adcode 补全：
 // - 缺 address：用百度检索补（免费）
 // - 缺 adcode：用高德「逆地理编码」补（省额度；不调用关键字/周边搜索）
+// 只处理候选行；列头按输入文件原样保留（含 business_area 等元数据），
+// 不新增或重算 firstShown/lastShown，候选表已有的临时日期原样保留。
 // 用法：node tools/place-enrich.mjs --rows temps/新增地点_最终_xxxx.csv [--write] [--no-baidu] [--no-amap]
 // 需要高德时先设置环境变量 AMAP_KEY。
 import fs from 'node:fs/promises';
@@ -18,8 +20,9 @@ const write = argv.includes('--write');
 const useBaidu = !argv.includes('--no-baidu');
 const useAmap = !argv.includes('--no-amap');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const headers = ['location','address','adcode','lat','lon','firstShown','lastShown','valid','type','labels','aliases'];
-const rows = parseCSV(await fs.readFile(rowsFile, 'utf8')).places;
+const parsed = parseCSV(await fs.readFile(rowsFile, 'utf8'));
+const headers = parsed.headers;
+const rows = parsed.places;
 let addrBaidu = 0, addrAmap = 0, adcode = 0, fail = 0;
 
 if (useBaidu) for (const r of rows) {

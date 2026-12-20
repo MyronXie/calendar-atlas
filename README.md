@@ -16,4 +16,6 @@
 - [地点维护流程](docs/地点维护流程.md) · 地点匹配、核验与写回
 - [AGENTS.md](AGENTS.md) · 接手检查和改动约定
 
+地点主库 `place.csv` 采用 10 列格式，`firstShown`/`lastShown` 已移除，界面上的首次记录与最近记录由应用按当前导入日历计算；旧的 12 列文件仍可读取，迁移前先备份 `atlas-data/place.csv`。
+
 私人数据留在 `atlas-data/`，临时报告留在 `temps/`，移动构建输出到 `mobile/`。公开发布使用 `--data-less`。

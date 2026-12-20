@@ -54,6 +54,7 @@ export function createEventsView(deps) {
     .filter((c) => c.kind === 'eventDay')
     .map((c) => c.value),
   ),
+  options = {},
  ) {
   const rows = getEventRows(),
    container = $('events'),
@@ -78,117 +79,127 @@ export function createEventsView(deps) {
   const suggestion = !rows.length && appliedCriteria.length ? suggestFilters() : null;
   container.classList.toggle('hide-places', !showPlaces);
   container.classList.toggle('hide-people', !showPeople);
-  let previousDay = '';
-  container.innerHTML =
-   rows
-    .slice(0, limit)
-    .map(({ event, start, end, allDay, places }, i) => {
-     const key = eventRowKey(rows[i]);
-     const day = dateInputValue(start);
-     const heading = day === previousDay ? '' : eventDayHeading(day, selectedDays.has(day));
-     previousDay = day;
-     const startClock = eventClock(start);
-     const hasEnd = !allDay && end > start;
-     const endClock = hasEnd ? eventClock(end) : '';
-     const time = allDay ? '全天' : dateField(start, 'hour', startClock, allDay);
-     const timeLabel = allDay ? day + ' 全天' : day + ' ' + startClock + (hasEnd ? ' 至 ' + endClock : '');
-     const endTime = hasEnd
-      ? '<time class="event-time-end" datetime="' + end.toISOString() + '">' + endClock + '</time>'
-      : '';
-     const endDay = dateInputValue(end);
-     const spanDays =
-      !allDay && endDay !== day
-       ? Math.round((Date.parse(endDay + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / 86400000) + 1
-       : 1;
-     const spanLabel = spanDays > 1 ? '<small class="event-span">共 ' + spanDays + ' 天</small>' : '';
-     const activity = eventActivity(event);
-     const icon = activityIcon(activity?.label);
-     const activitySelected =
-      activity && activeCriteria.some((c) => c.id === criterion('activity', activity.label).id);
-     const activityMarker = icon
-      ? '<button type="button" class="event-activity-marker' +
-        (filterHighlights('activity', activity.label) ? ' filter-highlight' : '') +
-        '" data-filter-activity="' +
-        E(activity.label) +
-        '" title="' +
-        E(activity.label) +
-        '" aria-label="' +
-        E('筛选活动：' + activity.label) +
-        '" aria-pressed="' +
-        activitySelected +
-        '">' +
-        entityIcon(icon, 'event-activity-icon') +
-        '</button>'
-      : '';
-     const noteText = displayEventNote(event.note);
-     const noteMatches = noteText
-      ? appliedCriteria.filter((c) => c.kind === 'keyword' && matchesCriterionText(c, 'note', noteText))
-      : [];
-     let noteHtml = '';
-     if (noteMatches.length) {
-      const note = highlightNote(
-       noteText,
-       noteMatches.map((c) => c.value),
-      );
-      noteHtml =
-       '<div class="event-note">' +
-       entityIcon('note', 'event-entity-icon') +
-       '<span>' +
-       note +
-       '</span></div>';
-     }
-     const matchedPlaces = new Set(
-      places.filter((name) =>
-       appliedCriteria.some(
-        (c) =>
-         ((c.kind === 'place' || c.kind === 'placeGroup') && matchesCriterionText(c, 'place', name)) ||
-         (c.kind === 'placeType' && placeType(name) === c.value) ||
-         (c.kind === 'businessArea' && searchName(businessArea(name)) === searchName(c.value)) ||
-         (c.kind === 'keyword' && matchesCriterionText(c, 'place', name)),
-       ),
+  const appendFrom = options.appendFrom;
+  const sliceFrom = appendFrom == null ? 0 : appendFrom;
+  let previousDay = options.previousDay != null ? options.previousDay : '';
+  const rowsHtml = rows
+   .slice(sliceFrom, limit)
+   .map(({ event, start, end, allDay, places }, offset) => {
+    const i = sliceFrom + offset;
+    const key = eventRowKey(rows[i]);
+    const day = dateInputValue(start);
+    const heading = day === previousDay ? '' : eventDayHeading(day, selectedDays.has(day));
+    previousDay = day;
+    const startClock = eventClock(start);
+    const hasEnd = !allDay && end > start;
+    const endClock = hasEnd ? eventClock(end) : '';
+    const time = allDay ? '全天' : dateField(start, 'hour', startClock, allDay);
+    const timeLabel = allDay ? day + ' 全天' : day + ' ' + startClock + (hasEnd ? ' 至 ' + endClock : '');
+    const endTime = hasEnd
+     ? '<time class="event-time-end" datetime="' + end.toISOString() + '">' + endClock + '</time>'
+     : '';
+    const endDay = dateInputValue(end);
+    const spanDays =
+     !allDay && endDay !== day
+      ? Math.round((Date.parse(endDay + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / 86400000) + 1
+      : 1;
+    const spanLabel = spanDays > 1 ? '<small class="event-span">共 ' + spanDays + ' 天</small>' : '';
+    const activity = eventActivity(event);
+    const icon = activityIcon(activity?.label);
+    const activitySelected =
+     activity && activeCriteria.some((c) => c.id === criterion('activity', activity.label).id);
+    const activityMarker = icon
+     ? '<button type="button" class="event-activity-marker' +
+       (filterHighlights('activity', activity.label) ? ' filter-highlight' : '') +
+       '" data-filter-activity="' +
+       E(activity.label) +
+       '" title="' +
+       E(activity.label) +
+       '" aria-label="' +
+       E('筛选活动：' + activity.label) +
+       '" aria-pressed="' +
+       activitySelected +
+       '">' +
+       entityIcon(icon, 'event-activity-icon') +
+       '</button>'
+     : '';
+    const noteText = displayEventNote(event.note);
+    const noteMatches = noteText
+     ? appliedCriteria.filter((c) => c.kind === 'keyword' && matchesCriterionText(c, 'note', noteText))
+     : [];
+    let noteHtml = '';
+    if (noteMatches.length) {
+     const note = highlightNote(
+      noteText,
+      noteMatches.map((c) => c.value),
+     );
+     noteHtml =
+      '<div class="event-note">' +
+      entityIcon('note', 'event-entity-icon') +
+      '<span>' +
+      note +
+      '</span></div>';
+    }
+    const matchedPlaces = new Set(
+     places.filter((name) =>
+      appliedCriteria.some(
+       (c) =>
+        ((c.kind === 'place' || c.kind === 'placeGroup') && matchesCriterionText(c, 'place', name)) ||
+        (c.kind === 'placeType' && placeType(name) === c.value) ||
+        (c.kind === 'businessArea' && searchName(businessArea(name)) === searchName(c.value)) ||
+        (c.kind === 'keyword' && matchesCriterionText(c, 'place', name)),
       ),
-     );
-     return (
-      heading +
-      '<article class="event"><div class="event-row"><div class="event-time" title="' +
-      E(timeLabel) +
-      '"><time datetime="' +
-      (allDay ? day : start.toISOString()) +
-      '">' +
-      time +
-      '</time>' +
-      endTime +
-      spanLabel +
-      '</div>' +
-      '<div class="event-details"><div class="event-name">' +
-      activityMarker +
-      '<button type="button" class="event-row-title" data-event-detail="' +
-      i +
-      '" aria-haspopup="dialog" aria-controls="event-detail-dialog">' +
-      eventTitleText(event.title) +
-      '</button></div>' +
-      eventEntities(places, 'place', i, showPlaces, expandedEventPlaces.has(key), matchedPlaces) +
-      eventEntities(event.partners, 'person', i, showPeople) +
-      noteHtml +
-      '</div></div></article>'
-     );
-    })
-    .join('') ||
-   [...selectedDays].map((day) => eventDayHeading(day, true)).join('') +
-    (appliedCriteria.length
-     ? emptyState({
-        icon: 'event',
-        text: E(suggestion?.message || '当前筛选无事件'),
-        action:
-         (suggestion
-          ? '<button type="button" class="primary" data-suggest-filter>' + E(suggestion.label) + '</button>'
-          : '') + '<button type="button" data-reset-event-filters>清除全部筛选</button>',
-       })
-     : emptyState({
-        icon: 'event',
-        text: '这个时段无事件',
-        action: '<button type="button" data-change-event-range>修改时间范围</button>',
-       }));
+     ),
+    );
+    return (
+     heading +
+     '<article class="event"><div class="event-row"><div class="event-time" title="' +
+     E(timeLabel) +
+     '"><time datetime="' +
+     (allDay ? day : start.toISOString()) +
+     '">' +
+     time +
+     '</time>' +
+     endTime +
+     spanLabel +
+     '</div>' +
+     '<div class="event-details"><div class="event-name">' +
+     activityMarker +
+     '<button type="button" class="event-row-title" data-event-detail="' +
+     i +
+     '" aria-haspopup="dialog" aria-controls="event-detail-dialog">' +
+     eventTitleText(event.title) +
+     '</button></div>' +
+     eventEntities(places, 'place', i, showPlaces, expandedEventPlaces.has(key), matchedPlaces) +
+     eventEntities(event.partners, 'person', i, showPeople) +
+     noteHtml +
+     '</div></div></article>'
+    );
+   })
+   .join('');
+  if (appendFrom != null) {
+   // Keep the already-rendered rows (and their layout state) untouched; only add the
+   // new page below them so the visible rows cannot shift.
+   if (rowsHtml) container.insertAdjacentHTML('beforeend', rowsHtml);
+  } else {
+   container.innerHTML =
+    rowsHtml ||
+    [...selectedDays].map((day) => eventDayHeading(day, true)).join('') +
+     (appliedCriteria.length
+      ? emptyState({
+         icon: 'event',
+         text: E(suggestion?.message || '当前筛选无事件'),
+         action:
+          (suggestion
+           ? '<button type="button" class="primary" data-suggest-filter>' + E(suggestion.label) + '</button>'
+           : '') + '<button type="button" data-reset-event-filters>清除全部筛选</button>',
+        })
+      : emptyState({
+         icon: 'event',
+         text: '这个时段无事件',
+         action: '<button type="button" data-change-event-range>修改时间范围</button>',
+        }));
+  }
   $('more').hidden = rows.length <= limit;
   $('more').textContent = '加载更多事件（剩余 ' + Math.max(0, rows.length - limit) + '）';
   container.querySelectorAll('[data-place-toggle]').forEach(

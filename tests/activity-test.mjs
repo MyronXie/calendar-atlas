@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import {activityIcon,classifyActivity} from '../lib/activity.js';
+import {activityIcon,activityIconNames,classifyActivity} from '../lib/activity.js';
 import {expand,parseCalendar,setPlaceResolver} from '../lib/core.js';
 import {createEventMatcher,criterion} from '../lib/filters.js';
 
@@ -90,3 +90,15 @@ const changed=expand(source,start,end).events.flatMap(event=>event.places);
 assert(changed.includes('地点乙'));
 assert(!changed.includes('地点甲'));
 setPlaceResolver(null);
+
+// 合成回归：活动映射里的每个图标名都必须在 index.html 符号区有对应 <symbol id="icon-activity-...">，
+// 否则事件列表、活动筛选 chip 与活动排行会缺少标志（婚礼、打麻将、卡丁车、电竞此前正因此缺失）。
+const html=await fs.readFile(new URL('../index.html',import.meta.url),'utf8');
+const symbolIds=new Set([...html.matchAll(/<symbol id="([^"]+)"/g)].map(match=>match[1]));
+for(const name of activityIconNames){
+ assert.ok(symbolIds.has('icon-activity-'+name),'缺少活动图标 SVG 符号：#icon-activity-'+name);
+}
+assert.equal(activityIcon('婚礼'),'activity-wedding');
+assert.equal(activityIcon('打麻将'),'activity-mahjong');
+assert.equal(activityIcon('卡丁车'),'activity-wheel');
+assert.equal(activityIcon('电竞'),'activity-esports');

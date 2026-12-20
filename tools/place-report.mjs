@@ -20,13 +20,13 @@ if (manualArg) for (const p of manualArg.split(',').map(s => s.trim()).filter(Bo
 const md = [`# 地点匹配报告（${new Date().toISOString().slice(0, 10)}）`, ''];
 md.push(`候选 ${cands.length}（需逐条确认 confirmed=yes 后才能合并）；待人工 ${manuals.length}。`, '');
 md.push('## 一、候选项（confirmed 默认 no）', '');
-md.push('| 状态 | 来源 | 置信 | 最终名称 | 别名 | 地址 | 经纬度 | 首末次 |');
+md.push('| 状态 | 来源 | 置信 | 最终名称 | 别名 | 地址 | 经纬度 | 临时首末次 |');
 md.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
-for (const c of cands) md.push(`| ${c.confirmed || 'no'} | ${c.source || ''} | ${c.confidence || ''} | ${c.location} | ${c.aliases || ''} | ${c.address || ''} | ${c.lat},${c.lon} | ${c.firstShown}~${c.lastShown} |`);
+for (const c of cands) md.push(`| ${c.confirmed || 'no'} | ${c.source || ''} | ${c.confidence || ''} | ${c.location} | ${c.aliases || ''} | ${c.address || ''} | ${c.lat},${c.lon} | ${[c.firstShown, c.lastShown].filter(Boolean).join('~') || '—'} |`);
 md.push('', '## 二、待人工匹配（低置信/未匹配）', '');
 md.push('| 日历名称 | 原因 | 最佳候选 | 地址 | 经纬度 |');
 md.push('| --- | --- | --- | --- | --- |');
 for (const m of manuals) md.push(`| ${m.calendar_name} | ${m.reason || ''} | ${m.best_name || ''} | ${m.address || ''} | ${m.lat ?? ''},${m.lon ?? ''} |`);
-md.push('', '> 候选确认方式：在候选 CSV 的 `confirmed` 列填 `yes`（或告诉我保留哪些），再运行 `npm run merge -- --rows <候选csv> --sort firstShown --write`。');
+md.push('', '> 候选确认方式：在候选 CSV 的 `confirmed` 列填 `yes`（或告诉我保留哪些），再运行 `npm run place:merge -- --rows "候选文件.csv" --write`。首末次仅为候选临时参考，合并时不会写入主库。');
 await fs.writeFile(out, md.join('\n'), 'utf8');
 console.log(JSON.stringify({candidates: cands.length, manual: manuals.length, out: path.relative(root, out)}, null, 2));

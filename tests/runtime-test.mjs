@@ -2,7 +2,7 @@ import {runtimeCalendar} from './fixtures/runtime-calendar.mjs';
 import {fileURLToPath} from 'node:url';
 const fixtures=new URL('./fixtures/',import.meta.url);
 import fs from 'node:fs/promises';import assert from 'node:assert/strict';import {parseCSV} from '../server/csv-store.mjs';
-class Element{constructor(){this.value='';this.checked=true;this.style={setProperty(name,value){this[name]=value;}};this.classList={toggle(){},add(){},remove(){}};this.children=[];this.dataset={};this.elements={};this.min=0;this.max=0;}set innerHTML(s){this.html=s;this.queryCache={};}get innerHTML(){return this.html||'';}querySelectorAll(selector){if(!['[data-period]','[data-frequency-bucket]','[data-remove-date]','[data-event-day]','[data-clear-event-day]','[data-filter-place]','[data-filter-person]','[data-rank-name]','[data-edit-rank]','[data-rank-toggle]','[data-edit]','[data-event-detail]','[data-remove-filter]','[data-rule-toggle]','[data-rule-delete]','[data-rule-edit]','[data-theme-choice]'].includes(selector))return [];this.queryCache||={};if(this.queryCache[selector])return this.queryCache[selector];const attr=selector.slice(1,-1),key=attr.slice(5).replace(/-([a-z])/g,(_,x)=>x.toUpperCase());const decode=x=>x.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');return this.queryCache[selector]=[...this.innerHTML.matchAll(new RegExp(attr+'="([^"]*)"','g'))].map(m=>{const el=new Element();el.dataset[key]=decode(m[1]);return el;});}querySelector(){return null;}showModal(){this.open=true;}close(){this.open=false;}removeAttribute(k){if(this.attributes)delete this.attributes[k];}setAttribute(k,v){this.attributes||={};this.attributes[k]=v;}addEventListener(type,handler){this.listeners||={};this.listeners[type]=handler;}setPointerCapture(){}getBoundingClientRect(){return {width:900,height:490,left:0,top:0};}}
+class Element{constructor(){this.value='';this.checked=true;this.style={setProperty(name,value){this[name]=value;}};this.classList={toggle(){},add(){},remove(){}};this.children=[];this.dataset={};this.elements={};this.min=0;this.max=0;}set innerHTML(s){this.html=s;this.queryCache={};}get innerHTML(){return this.html||'';}querySelectorAll(selector){if(!['[data-period]','[data-frequency-bucket]','[data-remove-date]','[data-event-day]','[data-clear-event-day]','[data-filter-place]','[data-filter-person]','[data-rank-name]','[data-edit-rank]','[data-rank-toggle]','[data-edit]','[data-event-detail]','[data-remove-filter]','[data-rule-toggle]','[data-rule-delete]','[data-rule-edit]','[data-theme-choice]'].includes(selector))return [];this.queryCache||={};if(this.queryCache[selector])return this.queryCache[selector];const attr=selector.slice(1,-1),key=attr.slice(5).replace(/-([a-z])/g,(_,x)=>x.toUpperCase());const decode=x=>x.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');return this.queryCache[selector]=[...this.innerHTML.matchAll(new RegExp(attr+'="([^"]*)"','g'))].map(m=>{const el=new Element();el.dataset[key]=decode(m[1]);return el;});}querySelector(){return null;}showModal(){this.open=true;}close(){this.open=false;}removeAttribute(k){if(this.attributes)delete this.attributes[k];}setAttribute(k,v){this.attributes||={};this.attributes[k]=v;}getAttribute(k){return this.attributes&&Object.hasOwn(this.attributes,k)?this.attributes[k]:(this[k]??null);}addEventListener(type,handler){this.listeners||={};this.listeners[type]=handler;}setPointerCapture(){}getBoundingClientRect(){return {width:900,height:490,left:0,top:0};}}
 const shanghaiInputs=['metro','roads','boundaries','landmarks','aggregate'].map(name=>Object.assign(new Element(),{name}));
 const shanghaiControl=new Element();
 const placeInputs=['heatmap','aggregate'].map(name=>Object.assign(new Element(),{name}));
@@ -25,7 +25,7 @@ let calendarContent=runtimeCalendar();
 const reloadPlacesButton=Object.assign(new Element(),{dataset:{meta:'places'}});
 const rankTabs=['places','partners','groups'].map(tab=>{const e=new Element();e.dataset.tab=tab;return e;});const savedStorage=new Map();const mapClicks=[];const icons=[];const els=new Map();const dummy=()=>new Proxy({},{get:(t,p)=>p==='getBounds'?()=>({isValid:()=>true}):()=>dummy()});const mapViews=[],mapFits=[];const testMap=new Proxy(dummy(),{get(target,key){if(key==='setView')return (...args)=>{mapViews.push(args);return testMap;};if(key==='fitBounds')return (...args)=>{mapFits.push(args);return testMap;};if(key==='getSize')return ()=>({x:900,y:550});if(key==='getZoom')return ()=>9;if(key==='options')return mapOptions;return target[key];}});globalThis.L={map:(id,options)=>{assert.equal(options.zoomAnimation,false);return testMap;},tileLayer:()=>dummy(),control:leafletControl,DomUtil:{create(tag,className){return className.includes('shanghai-layer-control')?shanghaiControl:className.includes('domestic-layer-control')?domesticControl:placeControl;}},DomEvent:{disableClickPropagation(){},disableScrollPropagation(){}},markerClusterGroup:()=>dummy(),layerGroup:()=>dummy(),marker:()=>{const m=dummy();return new Proxy(m,{get:(t,p)=>p==='on'?(event,cb)=>{if(event==='click')mapClicks.push(cb);return m;}:m[p]});},divIcon:o=>{icons.push(o.html);return dummy()},heatLayer:()=>dummy(),geoJSON:()=>dummy(),circleMarker:()=>dummy(),featureGroup:()=>dummy()};globalThis.document={getElementById(id){if(!els.has(id))els.set(id,new Element());if(id==='editform'&&!els.get(id).elements.address)for(const key of ['location','address','lat','lon','datum','country','province','city','type','labels','business_area','valid'])els.get(id).elements[key]=new Element();return els.get(id);},querySelectorAll(selector){return selector==='[data-panel]'?rankTabs:selector==='[data-meta]'?[reloadPlacesButton,reloadCalendarButton]:[];},querySelector(){return null;},elementFromPoint(){return null;},body:new Element()};globalThis.localStorage={getItem:key=>savedStorage.get(key)||null,setItem(key,value){savedStorage.set(key,value);},removeItem(key){savedStorage.delete(key);}};const windowListeners={};globalThis.window={scrollY:0,scrollX:0,pageYOffset:0,pageXOffset:0,innerWidth:1200,innerHeight:800,devicePixelRatio:1,visualViewport:{offsetLeft:0,offsetTop:0,width:1200,height:800,addEventListener(){},removeEventListener(){}},addEventListener(type,handler){(windowListeners[type]||=[]).push(handler);},removeEventListener(type,handler){const list=windowListeners[type];if(!list)return;const i=list.indexOf(handler);if(i>=0)list.splice(i,1);},scrollTo(options){const top=typeof options==='number'?options:options?.top,left=typeof options==='number'?0:options?.left;if(Number.isFinite(top))this.scrollY=this.pageYOffset=top;if(Number.isFinite(left))this.scrollX=this.pageXOffset=left;},scrollBy(options){const top=typeof options==='number'?options:options?.top,left=typeof options==='number'?0:options?.left;if(Number.isFinite(top))this.scrollY=this.pageYOffset=Math.max(0,this.scrollY+top);if(Number.isFinite(left))this.scrollX=this.pageXOffset=this.scrollX+left;}};for(const [id,value] of [['datum','wgs84'],['level','place'],['placestate','all']]){els.set(id,new Element());els.get(id).value=value;}
 let mockConfig=null,mockSaveCount=0,chinaRequests=0;globalThis.fetch=async(input,options)=>{if(input==='data/china.topo.json')chinaRequests++;if(input==='api/config'){const {readConfig}=await import('../server/config-store.mjs');mockConfig||=await readConfig(fileURLToPath(fixtures));if(options?.method==='POST'){const body=JSON.parse(options.body);mockConfig={...mockConfig,blacklist:body.blacklist,eventRules:body.blacklist.filter(r=>r.type==='event'),placeRules:body.blacklist.filter(r=>r.type==='place'),version:'mock-'+(++mockSaveCount)};}return {ok:true,json:async()=>structuredClone(mockConfig)};}if(input==='api/places'){const text=await fs.readFile(new URL('place.csv',fixtures),'utf8');return {ok:true,json:async()=>({...parseCSV(text),version:'test-version',file:'place.csv'})};}if(input==='api/calendar')return {ok:true,text:async()=>calendarContent};const file=new URL('../'+input,import.meta.url);const text=await fs.readFile(file,'utf8');return {ok:true,text:async()=>text,json:async()=>JSON.parse(text)};};
-await import('../app.js');
+const appApi = await import('../app.js');
 const el=id=>document.getElementById(id);
 const readFixture=globalThis.fetch;
 try{
@@ -184,7 +184,8 @@ await document.getElementById('annual').onclick();
 const annualBody=document.getElementById('annual-body').innerHTML;
 assert.ok(annualBody.includes('id="annual-shanghai-map"'));
 assert.equal((annualBody.match(/class="annual-stat\b/g)||[]).length,4);
-assert.match(annualBody,/新地点 \d+ 个/);
+assert.ok(annualBody.includes('id="annual-detail"'));
+assert.ok(!/新地点 \d+ 个/.test(annualBody),'新地点入口移入地点详情，不再作为孤立提示');
 assert.ok(!/常同行同伴|地点类型|最长连续天数/.test(annualBody));
 assert.ok(annualBody.includes('<span>地点</span>'));
 assert.equal((annualBody.match(/class="annual-month-bar"[^>]+><strong[^>]*>\d+<\/strong>/g)||[]).length,12);
@@ -357,7 +358,7 @@ calendarContent=tripCalendar;
 await reloadCalendarButton.onclick();
 editTimeRange('2026-04-04','2026-04-06');
 const tripList=el('events');
-assert.deepEqual(tripList.querySelectorAll('[data-filter-place]').map(el=>el.dataset.filterPlace),['测试博物馆乙','测试公园甲']);
+assert.deepEqual(tripList.querySelectorAll('[data-filter-place]').map(el=>el.dataset.filterPlace),['测试博物馆乙','测试公园甲','未分配测试地点']);
 assert.equal(tripList.querySelectorAll('[data-event-detail]').length,3);
 tripList.querySelectorAll('[data-filter-place]')[1].onclick();
 assert.equal(el('place-detail-dialog').open,true);
@@ -369,6 +370,222 @@ assert.match(el('event-count').innerHTML,/count-hit">1<\/span> \/ <span class="c
 assert.equal(tripList.querySelectorAll('[data-filter-place]')[0].dataset.filterPlace,'测试博物馆乙');
 assert.match(el('activefilters').innerHTML,/2026\/04\/05/);
 el('unselect').onclick();
+// First-day filter keeps the LOCATION-only place; the last day must not backfill it.
+tripList.querySelectorAll('[data-event-day]').find(button=>button.dataset.eventDay==='2026-04-04').onclick();
+assert.ok([...tripList.querySelectorAll('[data-filter-place]')].some(el=>el.dataset.filterPlace==='未分配测试地点'),'first-day filter counts the LOCATION-only place');
+el('unselect').onclick();
+tripList.querySelectorAll('[data-event-day]').find(button=>button.dataset.eventDay==='2026-04-06').onclick();
+assert.ok(![...tripList.querySelectorAll('[data-filter-place]')].some(el=>el.dataset.filterPlace==='未分配测试地点'),'last-day filter must not backfill the LOCATION-only place');
+el('unselect').onclick();
+// The LOCATION-only place now shows on the first day, so place and keyword search
+// find it consistently with the unfiltered list instead of dropping the row.
+el('searchscope').value='place';
 el('search').value='未分配测试地点';
 el('search').oninput();
-assert.equal(tripList.querySelectorAll('[data-event-detail]').length,0);
+assert.equal(tripList.querySelectorAll('[data-event-detail]').length,1,'place search finds the first-day LOCATION place');
+el('unselect').onclick();
+el('searchscope').value='all';
+el('search').value='未分配测试地点';
+el('search').oninput();
+assert.equal(tripList.querySelectorAll('[data-event-detail]').length,1,'keyword search finds the first-day LOCATION place');
+el('unselect').onclick();
+el('searchscope').value='event';
+
+// --- Regression: place dates must come only from the imported calendar ---
+// A 10-column place table (no date columns) and a legacy 12-column table whose
+// firstShown/lastShown hold deliberately wrong dates must yield identical
+// calendar-derived first/last; removing or replacing calendar events must recompute.
+const placeHeaders10 = ['location','address','adcode','lat','lon','valid','type','labels','aliases','business_area'];
+const placeRow = (location,address,lat,lon,type,labels) =>
+ [location,address,'',lat,lon,'',type,labels,'',''].join(',');
+const placesCsv10 = '\uFEFF' + [
+ placeHeaders10.join(','),
+ placeRow('合成公园','合成地址一号','31.20','121.40','out','户外'),
+ placeRow('合成博物馆','合成地址二号','39.90','116.40','art','文化'),
+].join('\r\n') + '\r\n';
+const placesCsv12 = '\uFEFF' + [
+ [...placeHeaders10,'firstShown','lastShown'].join(','),
+ placeRow('合成公园','合成地址一号','31.20','121.40','out','户外') + ',90/01/01,91/12/31',
+ placeRow('合成博物馆','合成地址二号','39.90','116.40','art','文化') + ',90/01/01,91/12/31',
+].join('\r\n') + '\r\n';
+const syntheticCalendar = (parkDays, museumDay = '20191102') => {
+ const events = [];
+ parkDays.forEach((day,index)=>events.push(['UID:synth-park-'+index,'DTSTART:'+day+'T100000Z','SUMMARY:合成公园到访','LOCATION:合成公园']));
+ if (museumDay) events.push(['UID:synth-museum','DTSTART:'+museumDay+'T100000Z','SUMMARY:合成博物馆到访','LOCATION:合成博物馆']);
+ return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas synthetic regression//EN',
+  ...events.flatMap(([uid,start,summary,location])=>['BEGIN:VEVENT',uid,'DTSTAMP:20260101T000000Z',start,summary,location,'END:VEVENT']),
+  'END:VCALENDAR',''].join('\r\n');
+};
+async function loadPlacesCsv(csv) {
+ const savedFetch = globalThis.fetch;
+ globalThis.fetch = (input,options) => input==='api/places'
+  ? Promise.resolve({ok:true,json:async()=>({...parseCSV(csv),version:'synthetic-'+csv.length,file:'place.csv'})})
+  : savedFetch(input,options);
+ try { await reloadPlacesButton.onclick(); } finally { globalThis.fetch = savedFetch; }
+}
+const placeRange = (name) => {
+ const chip = [...el('events').querySelectorAll('[data-filter-place]')].find(button=>button.dataset.filterPlace===name);
+ assert.ok(chip, 'expected a place chip for '+name);
+ chip.onclick();
+ assert.equal(el('place-detail-dialog').open,true);
+ const html = el('place-detail-body').innerHTML;
+ el('place-detail-dialog').close();
+ const match = /(\d{4}\/\d{2}\/\d{2})(?:~(\d{4}\/\d{2}\/\d{2}))?/.exec(html);
+ assert.ok(match, 'expected a date range in place detail, got: '+html.slice(0,160));
+ return [match[1], match[2] || match[1]];
+};
+el('search').value='';
+el('search').oninput();
+el('unselect').onclick();
+calendarContent = syntheticCalendar(['20200315','20210620']);
+await reloadCalendarButton.onclick();
+editTimeRange('2019-01-01','2022-12-31');
+await loadPlacesCsv(placesCsv10);
+const range10 = placeRange('合成公园');
+assert.deepEqual(range10,['2020/03/15','2021/06/20'],'10-column place table uses calendar dates');
+await loadPlacesCsv(placesCsv12);
+assert.deepEqual(placeRange('合成公园'),range10,'legacy 12-column table with bogus firstShown/lastShown must match');
+assert.deepEqual(placeRange('合成博物馆'),['2019/11/02','2019/11/02'],'second place dates come from calendar');
+calendarContent = syntheticCalendar(['20200315']);
+await reloadCalendarButton.onclick();
+assert.deepEqual(placeRange('合成公园'),['2020/03/15','2020/03/15'],'removing the latest event updates last date');
+calendarContent = syntheticCalendar(['20200315','20221107']);
+await reloadCalendarButton.onclick();
+assert.deepEqual(placeRange('合成公园'),['2020/03/15','2022/11/07'],'replacing calendar events updates dates');
+assert.deepEqual(placeRange('合成博物馆'),['2019/11/02','2019/11/02'],'other place dates unaffected by another place');
+console.log(JSON.stringify({placeDatesFromCalendar:'passed',tenVsTwelveColumns:'passed',eventRemovalRecompute:'passed',eventReplaceRecompute:'passed',testDataOnly:true}));
+
+// --- 地点范围：当前范围 / 全部范围，以及记录状态四态与别名 ---
+// app.js 通过 getLibraryPlaces() 给地点面板「全部范围」提供数据：Map<主名,{count,first,last,recordState}>。
+// 记录状态按“当前日期范围（忽略临时关键词）+ 完整日历 + 排除规则前后”判定，次数和首次/最近日期
+// 取完整日历（与 getPlaces 的日期格式一致）。rangePlaceCounts() 是「当前范围」数据，只含范围内
+// 且符合事件筛选与规则的地点。两者对比即验证范围切换：当前范围窄，全部范围含整库与库外记录。
+const scopeHeaders = ['location','address','adcode','lat','lon','valid','type','labels','aliases','business_area'];
+const scopeCsv = '\uFEFF' + [
+ scopeHeaders.join(','),
+ ['有记录地点甲','合成地址A','','31.10','121.10','no','out','户外','记录别名子',''].join(','),
+ ['历史地点乙','合成地址B','','31.20','121.20','','art','文化','',''].join(','),
+ ['Synthetic excluded place','合成地址C','','31.30','121.30','','other','','',''].join(','),
+ ['空白地点丁','合成地址D','','31.40','121.40','','other','','',''].join(','),
+].join('\r\n') + '\r\n';
+const scopeCalendar = (events) => ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas place scope//EN',
+ ...events.flatMap(([uid,start,summary,location])=>['BEGIN:VEVENT','UID:'+uid,'DTSTAMP:20260101T000000Z','DTSTART:'+start,'SUMMARY:'+summary,'LOCATION:'+location,'END:VEVENT']),
+ 'END:VCALENDAR',''].join('\r\n');
+const scopeEvents = [
+ ['scope-recorded','20210501T100000Z','记录访问','记录别名子'],
+ ['scope-history','20180303T100000Z','历史访问','历史地点乙'],
+ ['scope-filtered','20210502T100000Z','过滤访问','Synthetic excluded place'],
+];
+// first/last 与 getPlaces 一致，是以 UTC 毫秒表示的一天；按 UTC 取年月日格式化。
+const fmtDay = (day) => {
+ if (day == null) return null;
+ const date = new Date(day);
+ return date.getUTCFullYear() + '/' + String(date.getUTCMonth() + 1).padStart(2, '0') + '/' + String(date.getUTCDate()).padStart(2, '0');
+};
+el('search').value='';
+el('search').oninput();
+el('unselect').onclick();
+el('exclude').checked = true;
+calendarContent = scopeCalendar(scopeEvents);
+await reloadCalendarButton.onclick();
+editTimeRange('2019-01-01','2022-12-31');
+await loadPlacesCsv(scopeCsv);
+const library = appApi.getLibraryPlaces();
+const recordStates = Object.fromEntries([...library].map(([name,info])=>[name,info.recordState]));
+assert.deepEqual(recordStates, {
+ '有记录地点甲':'recorded',
+ '历史地点乙':'history',
+ 'Synthetic excluded place':'filtered',
+ '空白地点丁':'none',
+}, 'all scope resolves each library place to exactly one record state');
+// 当前范围只保留当前日期范围内有记录的地点；全部范围保留整库和无记录地点。
+assert.deepEqual([...appApi.rangePlaceCounts().keys()].sort(), ['有记录地点甲'], 'current scope only has in-range places');
+assert.ok(library.has('空白地点丁'), 'all scope keeps library places that have no records');
+assert.ok(!library.has('记录别名子'), 'calendar alias is folded into the primary place name');
+// 当前范围内有记录：次数与首次/最近日期取完整日历；营业状态（停业）与记录状态彼此独立。
+assert.equal(library.get('有记录地点甲').count, 1);
+assert.equal(fmtDay(library.get('有记录地点甲').first), '2021/05/01');
+assert.equal(fmtDay(library.get('有记录地点甲').last), '2021/05/01');
+// 历史记录：完整日历中有记录但全部落在当前范围外，仍给出真实次数与日期。
+assert.equal(library.get('历史地点乙').count, 1);
+assert.equal(fmtDay(library.get('历史地点乙').last), '2018/03/03');
+// 已过滤 / 暂无记录：没有记录次数，也不编造日期。
+assert.equal(library.get('Synthetic excluded place').count, 0);
+assert.equal(library.get('Synthetic excluded place').first, null);
+assert.equal(library.get('空白地点丁').last, null);
+// 空日历（没有任何地点记录）时仍返回整库，记录状态全部为 none，保证空日历也能看地点。
+calendarContent = scopeCalendar([['scope-noplace','20210601T100000Z','无地点事件','']]);
+await reloadCalendarButton.onclick();
+const emptyStates = [...appApi.getLibraryPlaces().values()].map((info)=>info.recordState);
+assert.ok(emptyStates.length >= 4 && emptyStates.every((state)=>state==='none'), 'empty calendar still lists library places as none');
+calendarContent = scopeCalendar(scopeEvents);
+await reloadCalendarButton.onclick();
+console.log(JSON.stringify({placeScopeCurrentVsAll:'passed',recordStatesFour:'passed',aliasToPrimary:'passed',emptyCalendarLibrary:'passed',testDataOnly:true}));
+
+// --- 并行 UI 对接：index.html 的地点工具栏与设置列表移除 ---
+// #places-header-controls 直接子元素依次为 button#places-scope、label#places-sort-picker、
+// button#places-view、button#places-search；#places-levels 已移除；#places-filter 留在标题数量旁。
+const indexHtml = await fs.readFile(new URL('../index.html', import.meta.url), 'utf8');
+{
+ const controlsOpen = indexHtml.indexOf('id="places-header-controls"');
+ assert.ok(controlsOpen > 0, 'index.html must contain #places-header-controls');
+ const controlsHtml = indexHtml.slice(controlsOpen, indexHtml.indexOf('</header>', controlsOpen));
+ const order = [...controlsHtml.matchAll(/id="(places-scope|places-sort-picker|places-view|places-search)"/g)].map(m => m[1]);
+ assert.deepEqual(order, ['places-scope', 'places-sort-picker', 'places-view', 'places-search'], 'header controls render in order');
+ assert.ok(!indexHtml.includes('id="places-levels"'), 'place level tabs are removed');
+ const innerOf = (id) => {
+  const m = new RegExp('<button[^>]*id="' + id + '"[^>]*>([\\s\\S]*?)</button>').exec(indexHtml);
+  return m ? m[1] : '';
+ };
+ const tagOf = (id) => {
+  const m = new RegExp('<button[^>]*id="' + id + '"[^>]*>').exec(indexHtml);
+  return m ? m[0] : '';
+ };
+ const hrefOf = (id) => {
+  const m = /<use[^>]*href="([^"]+)"/.exec(innerOf(id));
+  return m ? m[1] : '';
+ };
+ const scopeTag = tagOf('places-scope');
+ assert.match(scopeTag, /type="button"/, 'places scope is a native button');
+ assert.match(scopeTag, /aria-pressed="false"/, 'scope starts in the current (unpressed) state');
+ assert.ok(/<use[^>]*href="#icon-[^"]+"/.test(innerOf('places-scope')), 'scope icon is a swappable sprite reference');
+ assert.equal(innerOf('places-scope').replace(/<[^>]*>/g, '').trim(), '当前', 'scope shows the current state text');
+ const viewTag = tagOf('places-view');
+ assert.match(viewTag, /type="button"/, 'places view is a native button');
+ assert.match(viewTag, /aria-pressed="false"/, 'view starts in overview (unpressed)');
+ assert.ok(/<use[^>]*href="#icon-[^"]+"/.test(innerOf('places-view')), 'view icon is a swappable sprite reference');
+ assert.equal(innerOf('places-view').replace(/<[^>]*>/g, '').trim(), '总览', 'view shows overview text');
+ assert.ok(hrefOf('places-scope') && hrefOf('places-view') && hrefOf('places-scope') !== hrefOf('places-view'), 'scope and view start on different state icons');
+ assert.ok(/<use[^>]*href="#icon-[^"]+"/.test(innerOf('places-search')), 'search carries its own sprite icon');
+ const searchTag = tagOf('places-search');
+ assert.match(searchTag, /type="button"/, 'places search is a native button');
+ assert.match(searchTag, /aria-expanded="false"/, 'search starts collapsed');
+ assert.match(indexHtml, /<label[^>]*id="places-sort-picker"[^>]*>/, 'sort picker is a label');
+ const countIndex = indexHtml.indexOf('id="places-count"');
+ const filterIndex = indexHtml.indexOf('id="places-filter"');
+ assert.ok(countIndex > 0 && filterIndex > countIndex && filterIndex < controlsOpen, 'filter hint stays beside the title count, left of the toolbar');
+ assert.match(indexHtml, /<button[^>]*id="places-filter"[^>]*hidden/, 'filter hint starts hidden');
+ const styleCss = await fs.readFile(new URL('../style.css', import.meta.url), 'utf8');
+ assert.ok(styleCss.includes('#search::-webkit-search-cancel-button'), 'event search hides the native cancel glyph');
+ assert.match(indexHtml, /<span class="event-search-field"><input id="search"[^>]*><button[^>]*type="button"[^>]*id="event-search-clear"[^>]*hidden/, 'event search × is a native hidden button inside the search field');
+ console.log(JSON.stringify({placesToolbarContract:'passed',settingsPlaceListPresent:indexHtml.includes('place-list-details')}));
+ assert.ok(!indexHtml.includes('place-list-details'));
+}
+
+// 事件搜索框右侧单一清除按钮：只清空当前输入并回焦，保留已叠加条件。
+{
+ el('searchscope').value='event';
+ el('search').value='stacked-clear-fixture';
+ el('search').oninput();
+ el('searchform').onsubmit({preventDefault(){},isComposing:false});
+ const stacked=el('activefilters').innerHTML;
+ assert.ok(stacked.length>0,'stacked criterion is applied before testing clear');
+ el('search').value='draft-only';
+ el('search').oninput();
+ assert.ok(el('activefilters').innerHTML.includes('data-remove-draft'),'typing shows the draft preview');
+ el('event-search-clear').onclick();
+ assert.equal(el('search').value,'','clear empties the event search input');
+ assert.equal(el('activefilters').innerHTML,stacked,'clear keeps the stacked criterion and drops only the draft');
+ assert.equal(el('event-search-clear').hidden,true,'clear hides the clear button');
+ console.log(JSON.stringify({eventSearchClear:'passed',testDataOnly:true}));
+}

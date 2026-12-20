@@ -44,7 +44,15 @@ import {
  regionLabel,
  regionPathKey,
 } from './lib/admin-regions.js';
-import { eventListDays, isTrip, occurrenceCounts, occurrenceDays, tripDetails } from './lib/travel.js';
+import {
+ eventListDays,
+ isTrip,
+ occurrenceCounts,
+ occurrenceDays,
+ tripDetails,
+ tripDayPlaces,
+ tripItinerary,
+} from './lib/travel.js';
 import { compact as normalize, search as searchName } from './lib/place-name.js';
 import { activityIcon, classifyActivity } from './lib/activity.js';
 import { createRangePicker } from './ui/range-picker.js';
@@ -412,10 +420,10 @@ function refresh({ timeline = true, deferPanels = false } = {}) {
    if (dayFilter && rows.length) matchedDays.set(event, rows);
    return rows;
   }
-  const itinerary = new Map(tripDetails(event).days.map((day) => [day.label, day.places]));
+  const itinerary = tripItinerary(event);
   const rows = eventListDays(event, from, to).map((row) => ({
    ...row,
-   places: itinerary.get(dateInputValue(row.day)) || [],
+   places: tripDayPlaces(itinerary, dateInputValue(row.day)),
   }));
   if (!matches && !dayFilter) return rows;
   const matching = rows.filter((row) => matchesDay(row) && (!matches || matches(event, row.places)));
@@ -998,7 +1006,7 @@ const eventsView = createEventsView({
  getDraftCriterion: () => runtime.draftCriterion,
  getExpandedEventPlaces: () => expandedEventPlaces,
 });
-const renderEvents = (selectedDays) => eventsView.renderEvents(selectedDays);
+const renderEvents = (selectedDays, options) => eventsView.renderEvents(selectedDays, options);
 const renderFilterChips = (addedIds) => eventsView.renderFilterChips(addedIds);
 
 let regionAuto = {};
@@ -1045,19 +1053,13 @@ const placeInsights = createPlaceInsights({
  entityIcon,
  emptyState,
  getPlaces: rangePlaceCounts,
- getSearchPlaces: allPlaceHistory,
- getRangePlaces: () => {
-  const view = runtime.filteredView;
-  if (!view?.matched) return rangePlaceCounts();
-  return (view.unfilteredPlaces ??= placeSummaries([
-   ...occurrenceDays(view.events, view.from, view.to, $('split-trip-days').checked, true),
-  ]));
- },
+ getLibraryPlaces,
  getTotalPlaces: () => totalRangePlaceCount(),
  hasActiveFilters: () => Boolean(runtime.filteredView?.matched),
  getHistory: placeHistory,
  isLoading: () => placeSourcePending,
  hasExcludedMatch: (matches) => {
+  if (!$('exclude').checked) return false;
   const names = new Set(rangeCache?.unfilteredEvents.flatMap(({ places }) => places));
   for (const name of names) {
    const raw = baseCoords.get(normalizePlace(name)) || {};
@@ -1075,7 +1077,7 @@ const placeInsights = createPlaceInsights({
  pos,
  isClosed,
  placeTypes,
- isExcluded: (name, raw) => isPlaceExcluded({ ...raw, location: name }, rules),
+ isExcluded: (name, raw) => $('exclude').checked && isPlaceExcluded({ ...raw, location: name }, rules),
  placeGlyph: (name) => placeMarkerGlyph(name),
  countryFlag,
  coordinateLabel,
@@ -1160,6 +1162,9 @@ function openPlacesInsights() {
    placeBoundariesRequest = null;
   });
 }
+// 地点日期只由导入日历的逐日出现记录（occurrenceDays）推导：first 是该地点在当前范围
+// 内最早出现的一天，last 是最晚出现的一天。地点主库 place.csv 不再维护 firstShown/lastShown，
+// 此处也从不读取这两列或任何主库日期字段，替换或移除日历事件后日期必然随之重算。
 function placeSummaries(rows, includeRecords = false) {
  const map = new Map();
  for (const row of rows) {
@@ -1203,6 +1208,8 @@ function allPlaceHistory() {
  ensureTimeline();
  const split = $('split-trip-days').checked,
   merge = $('merge-same-day').checked;
+ // 历史缓存以 timelineEvents 的数组引用、拆分行程与合并同日开关为键；日历重载会生成新的
+ // timelineEvents 数组，从而丢弃旧的首次/最近日期缓存，避免沿用已移除事件的旧日期。
  if (
   historyCache?.events !== timelineEvents ||
   historyCache.split !== split ||
@@ -1227,6 +1234,111 @@ function allPlaceHistory() {
   };
  }
  return historyCache.places;
+}
+// 地点范围「全部范围」的数据：整份地点库（place.csv）＋日历中库外有效记录，逐地点给出
+// 记录状态（recorded/history/filtered/none），供 ui/place-insights.js 在「全部范围」展示。
+// 状态以当前日期范围为准（忽略主搜索框的临时关键词），并同时看排除规则生效前后的整份日历：
+//   recorded —— 当前日期范围内按规则有逐日记录；
+//   history  —— 整份日历按规则有记录，但全部落在当前范围之外；
+//   filtered —— 整份日历（规则生效前）出现过，却被排除规则去掉；
+//   none     —— 地点库中存在，但整份日历都没有对应记录。
+// 次数与首次/最近日期一律取完整日历（与 getPlaces 的日期格式一致）；没有记录时为 null，
+// 避免在「全部范围」里给空白地点编造日期。日历为空时仍返回地点库，状态全部为 none。
+let libraryPlacesCache = null;
+let wholeCalendarPlacesCache = null;
+// 整份日历未套用规则的地点集合，只随日历/别名版本与展开规则变化，不随日期范围变化；
+// 单独缓存后，拖动范围时不会重复展开整份日历。
+function wholeCalendarPlaces(recurring) {
+ const cached = wholeCalendarPlacesCache;
+ if (
+  cached &&
+  cached.source === source &&
+  cached.csvVersion === csvVersion &&
+  cached.yearMin === yearMin &&
+  cached.yearMax === yearMax &&
+  cached.recurring === recurring
+ )
+  return cached.places;
+ const places = new Set();
+ const wide = expand(source, new Date(yearMin, 0, 1), new Date(yearMax, 11, 31, 23, 59, 59, 999), recurring);
+ for (const event of wide.events) for (const name of event.places) places.add(normalizePlace(name));
+ wholeCalendarPlacesCache = { source, csvVersion, yearMin, yearMax, recurring, places };
+ return places;
+}
+function getLibraryPlaces() {
+ const [start, end] = runtime.selectedRange || [];
+ const recurring = $('recurring').checked,
+  exclude = $('exclude').checked,
+  split = $('split-trip-days').checked,
+  merge = $('merge-same-day').checked;
+ const cached = libraryPlacesCache;
+ if (
+  cached &&
+  cached.source === source &&
+  cached.csvVersion === csvVersion &&
+  cached.rules === rules &&
+  cached.start === start &&
+  cached.end === end &&
+  cached.recurring === recurring &&
+  cached.exclude === exclude &&
+  cached.split === split &&
+  cached.merge === merge &&
+  cached.timelineEvents === timelineEvents
+ )
+  return cached.places;
+ // 当前范围内按规则保留的逐日记录（不套用临时关键词），仅用于判定 recorded 状态。
+ const recorded = new Map();
+ if (source.length && start && end) {
+  const from = new Date(start + 'T00:00:00'),
+   to = new Date(end + 'T23:59:59.999');
+  const summary = placeSummaries(
+   [...occurrenceDays(rangeEvents(from, to).events, from, to, split, true)],
+   false,
+  );
+  for (const [name, info] of summary) recorded.set(normalizePlace(name), info);
+ }
+ // 整份日历按规则保留的逐日记录：次数、首次、最近都取完整日历。
+ const historical = new Map();
+ for (const [name, info] of allPlaceHistory()) historical.set(normalizePlace(name), { name, ...info });
+ // 整份日历未套用规则的地点，仅用于识别被排除规则隐藏的地点。
+ const unfiltered = exclude ? wholeCalendarPlaces(recurring) : null;
+ const places = new Map();
+ const seen = new Set();
+ const add = (name) => {
+  const key = normalizePlace(name);
+  if (!key || seen.has(key)) return;
+  seen.add(key);
+  const info = historical.get(key) || recorded.get(key);
+  const recordState = recorded.has(key)
+   ? 'recorded'
+   : historical.has(key)
+     ? 'history'
+     : unfiltered?.has(key)
+       ? 'filtered'
+       : 'none';
+  places.set(name, {
+   count: info?.count || 0,
+   first: info?.first ?? null,
+   last: info?.last ?? null,
+   recordState,
+  });
+ };
+ for (const raw of reference.places || []) add(raw.location);
+ for (const entry of historical.values()) add(entry.name);
+ libraryPlacesCache = {
+  source,
+  csvVersion,
+  rules,
+  start,
+  end,
+  recurring,
+  exclude,
+  split,
+  merge,
+  timelineEvents,
+  places,
+ };
+ return places;
 }
 function viewInsightDay(day) {
  leavePlaceDetailForFootprints();
@@ -1901,6 +2013,21 @@ $('searchform').onsubmit = (event) => {
  refresh();
  fitPoints();
 };
+// 事件搜索框右侧单一清除按钮与地点搜索同风格：只清空当前输入并回焦，保留已叠加的筛选条件。
+function syncEventSearchClear() {
+ const button = $('event-search-clear');
+ if (button) button.hidden = !$('search').value;
+}
+const eventSearchClear = $('event-search-clear');
+if (eventSearchClear) {
+ eventSearchClear.onclick = () => {
+  const input = $('search');
+  input.value = '';
+  syncEventSearchClear();
+  refresh({ deferPanels: true });
+  input.focus?.({ preventScroll: true });
+ };
+}
 function flashFilterTarget(target) {
  if (!target) return;
  target.classList.add('filter-recent');
@@ -1917,18 +2044,62 @@ function revealFilterChips(chips) {
  if (left || right) row.scrollBy?.({ left: left || right, behavior: scrollBehavior() });
  for (const target of chips) flashFilterTarget(target);
 }
+// Locate the ancestor that actually scrolls (the event pane, not always #eventlist-body).
+function scrollableAncestor(el) {
+ for (let node = el; node && node !== document.body; node = node.parentElement) {
+  const style = getComputedStyle(node);
+  if (node.scrollHeight > node.clientHeight + 1 && /(auto|scroll)/.test(style.overflowY)) return node;
+ }
+ return null;
+}
+// Keep the visible rows fixed after appending a page. Because only new rows are
+// appended, the prefix is unchanged, so restoring the real scroller to its previous
+// offset is exact. Scroll anchoring is muted only for the duration of the update and
+// then restored, so no container keeps a permanent style change.
+function restoreEventPage(scroller, scrollStart) {
+ const host = scroller && scroller.isConnected ? scroller : null;
+ if (host) host.scrollTop = scrollStart;
+ else window.scrollTo(0, scrollStart);
+}
+function focusWasLost() {
+ const active = document.activeElement;
+ return !active || active === document.body || active === document.documentElement || !active.isConnected;
+}
 $('more').onclick = () => {
- const list = $('eventlist-body'),
-  winTop = window.scrollY,
-  listTop = list.scrollTop;
+ const rows = $('events').querySelectorAll('article.event');
+ const anchorIndex = rows.length - 1;
+ const scroller = rows[anchorIndex] ? scrollableAncestor(rows[anchorIndex]) : null;
+ const scrollStart = scroller ? scroller.scrollTop : window.scrollY;
+ const anchorHost = scroller || document.documentElement;
+ const previousAnchor = anchorHost.style.overflowAnchor;
+ anchorHost.style.overflowAnchor = 'none';
+ const previousLimit = limit;
+ const previousRow = runtime.eventRows[previousLimit - 1];
+ const previousDay = previousRow ? dateInputValue(previousRow.start) : undefined;
  limit += 50;
- renderEvents();
- const restore = () => {
-  list.scrollTop = listTop;
-  if (window.scrollY !== winTop) window.scrollTo({ top: winTop, behavior: 'instant' });
+ // Append only the new page: existing rows keep their DOM nodes and layout, so the
+ // visible rows stay exactly where they are and keyboard focus is never destroyed.
+ renderEvents(undefined, { appendFrom: previousLimit, previousDay });
+ const more = $('more');
+ const fresh = more && more.hidden ? $('events').querySelectorAll('article.event')[anchorIndex + 1] : null;
+ // Recover focus only when it was really lost; delayed frames never touch focus.
+ if (focusWasLost()) {
+  if (more && !more.hidden) more.focus?.({ preventScroll: true });
+  else (fresh?.querySelector('[data-event-detail]') || fresh)?.focus?.({ preventScroll: true });
+ }
+ const release = () => {
+  restoreEventPage(scroller, scrollStart);
+  anchorHost.style.overflowAnchor = previousAnchor;
  };
- restore();
- if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
+ restoreEventPage(scroller, scrollStart);
+ if (typeof requestAnimationFrame === 'function') {
+  requestAnimationFrame(() => {
+   restoreEventPage(scroller, scrollStart);
+   requestAnimationFrame(release);
+  });
+ } else {
+  release();
+ }
 };
 $('unselect').onclick = () => {
  const search = $('search');
@@ -2014,6 +2185,7 @@ function applySearchVisibility() {
  $('timeline-clear-dates').hidden = !runtime.activeCriteria.some((c) => c.kind === 'time');
  const button = $('showsearch');
  if (button) button.setAttribute('aria-pressed', String(searchOpen));
+ syncEventSearchClear();
 }
 showSearchButton.onclick = () => {
  searchOpen = !searchOpen;
@@ -2040,11 +2212,12 @@ function updatePlaceFilterDock() {
  }
  const filterButton = $('places-filter');
  if (filterButton) {
-  updateFilterHint('places-filter', [...labels.keys()]);
-  filterButton.setAttribute(
-   'aria-label',
-   labels.size ? '地点筛选：' + [...labels.keys()].join('、') : '查看地点筛选',
-  );
+  // 「全部范围」展示整份地点库，不受当前范围的地点筛选影响：标题旁的筛选提示与它的浮动说明
+  // 一并隐藏；切回「当前范围」时按已启用的地点筛选恢复（updateFilterHint 会同步收起浮动层）。
+  const allScope = $('places-scope')?.getAttribute('aria-pressed') === 'true';
+  const names = allScope ? [] : [...labels.keys()];
+  updateFilterHint('places-filter', names);
+  filterButton.setAttribute('aria-label', names.length ? '地点筛选：' + names.join('、') : '查看地点筛选');
  }
  container.innerHTML = [...labels.keys()]
   .map((label) =>
@@ -2060,12 +2233,9 @@ function updatePlaceFilterDock() {
    refresh();
    fitPoints();
    const remaining = container.querySelectorAll('[data-place-filter-remove]');
-   (
-    remaining[index] ||
-    remaining[index - 1] ||
-    document.querySelector('[data-insight-level][aria-pressed=true]') ||
-    $('collapse-places')
-   ).focus({ preventScroll: true });
+   (remaining[index] || remaining[index - 1] || $('places-view') || $('collapse-places')).focus({
+    preventScroll: true,
+   });
   };
  });
  const hasEvent = Boolean($('activefilters')?.innerHTML);
@@ -2111,6 +2281,10 @@ function setupReference() {
  setPlaceResolver((name) => baseCoords.get(normalizePlace(name))?.location || name);
  cache.clear();
  rangeCache = null;
+ historyCache = undefined;
+ rangePlaceCache = undefined;
+ libraryPlacesCache = null;
+ wholeCalendarPlacesCache = null;
  runtime.timelineKey = '';
  activityCache = new WeakMap();
  $('referenceinfo').textContent = reference.places.length + ' 条';
@@ -3551,9 +3725,6 @@ for (const [id, render] of [
   if ($(id).open) render();
  };
 }
-$('place-list-details')?.addEventListener('toggle', () => {
- if ($('place-list-details').open && !runtime.china) void loadChina().catch(() => {});
-});
 const sectionsUi = createSections({
  $,
  getMap: () => map,
@@ -4837,6 +5008,223 @@ function setupAnnualMonths(report, highlight, palette, selected, period) {
  }
  return () => selected;
 }
+// The four primary numbers act as one segmented control over a single inline
+// detail region. Each view reads the structured `report.details` aggregation so
+// the same data can later feed a PNG without re-scanning the period.
+function setupAnnualDetail(report, period) {
+ const wrap = $('annual-detail');
+ if (!wrap) return;
+ const title = $('annual-detail-title');
+ const body = $('annual-detail-body');
+ const changeEl = wrap.querySelector('.annual-detail-change');
+ const collapseButton = wrap.querySelector('.annual-detail-collapse');
+ if (!title || !body || !changeEl || !collapseButton) return;
+ const buttons = [...document.querySelectorAll('#annual-body [data-annual-stat]')];
+ const details = report.details || {};
+ let current = null;
+ // Places keep the horizontal row list: the name and its number sit on one line
+ // with a full-width bar underneath, normalised against the largest value.
+ const rowContent = (name, count, max, icon = '') =>
+  '<span class="annual-detail-name" title="' +
+  E(name) +
+  '">' +
+  (icon ? entityIcon(icon, 'annual-detail-icon') : '') +
+  E(name) +
+  '</span><b>' +
+  count +
+  '</b><span class="annual-detail-track" aria-hidden="true"><span style="width:' +
+  Math.min(100, max ? (100 * count) / max : 0) +
+  '%"></span></span>';
+ // Event categories, active days and partners render as a monthly-distribution
+ // style chart: a row of vertical bars with the value above each bar and the
+ // label below. Categories and partners show the top five to eight by available
+ // width; the day view always fits all twelve months.
+ const barLimit = () => {
+  const width = $('annual-body')?.clientWidth || window.innerWidth || 0;
+  return width >= 560 ? 8 : 5;
+ };
+ const barChart = (rows, { limit = Infinity, monthLabels = false } = {}) => {
+  const shown = rows.slice(0, limit);
+  const max = Math.max(1, ...shown.map(([, count]) => count));
+  return (
+   '<ol class="annual-bars" style="--bar-cols:' +
+   shown.length +
+   '">' +
+   shown
+    .map(([name, count]) => {
+     const label = monthLabels ? name + ' 月' : name;
+     // The bar is a static visual: no tooltip, native title or click target.
+     // Screen readers still get the full name and value from the sr-only text,
+     // while the visible value and label are decorative duplicates.
+     const full = E(label + ' ' + count);
+     return (
+      '<li class="annual-bar' +
+      (count ? '' : ' is-empty') +
+      '" style="--bar-ratio:' +
+      (max ? count / max : 0) +
+      '"><span class="sr-only">' +
+      full +
+      '</span><span class="annual-bar-value" aria-hidden="true">' +
+      count +
+      '</span><span class="annual-bar-stem" aria-hidden="true"></span><span class="annual-bar-label" aria-hidden="true">' +
+      E(name) +
+      '</span></li>'
+     );
+    })
+    .join('') +
+   '</ol>'
+  );
+ };
+ const placeList = (rows) => {
+  const max = rows[0]?.[1] || 1;
+  return (
+   '<ol class="annual-detail-rows">' +
+   rows
+    .map(
+     ([name, count], index) =>
+      '<li><button type="button" class="annual-detail-row annual-detail-link' +
+      (index < 3 ? ' is-leading' : '') +
+      '" data-annual-detail-place="' +
+      index +
+      '">' +
+      rowContent(name, count, max) +
+      '</button></li>',
+    )
+    .join('') +
+   '</ol>'
+  );
+ };
+ const openNewPlacesDialog = () => {
+  if (!report.newPlaces?.length) return;
+  const firstYear = report.start?.getFullYear?.() ?? '';
+  const rows = report.newPlaces
+   .map((name) => ({ name, first: report.newPlaceFirst.get(name) }))
+   .sort((a, b) => b.first - a.first);
+  showMemories(
+   firstYear + ' 年首次记录',
+   rows.map(({ name, first }) => ({
+    label: name,
+    detail: new Date(first).toISOString().slice(0, 10),
+    open: (trigger) => placeInsights.showPlace(name, { period, trigger }),
+   })),
+  );
+ };
+ const views = {
+  events: () => ({
+   title: '事件类别排行',
+   change: annualChangeText(report),
+   html: details.categories?.length
+    ? barChart(details.categories, { limit: barLimit() })
+    : emptyState({ icon: 'activity-compass', text: '此范围内没有识别到活动类型。' }),
+  }),
+  days: () => {
+   const months = details.days?.months || Array(12).fill(0);
+   const total = details.days?.total || 0;
+   if (!total)
+    return {
+     title: '活跃日按月分布',
+     html: emptyState({ icon: 'calendar-day', text: '此范围内没有活跃日。' }),
+    };
+   const note = report.custom
+    ? '<p class="annual-detail-note">统计范围内同名月份合并，同一天多次记录只算一个。</p>'
+    : '';
+   const rows = months.map((count, month) => [String(month + 1), count]);
+   return {
+    title: '活跃日按月分布',
+    html: note + barChart(rows, { monthLabels: true }),
+   };
+  },
+  places: () => {
+   const info = details.places || { top: [], newCount: 0 };
+   if (!info.top?.length && !info.newCount)
+    return {
+     title: '常去地点',
+     html: emptyState({ icon: 'place', text: '此范围内没有地点记录。' }),
+    };
+   const parts = [];
+   if (info.top?.length) parts.push(placeList(info.top));
+   if (report.custom) parts.push('<p class="annual-detail-note">跨年统计不与往年比较新增地点。</p>');
+   else if (report.newPlaces?.length)
+    parts.push(
+     '<button type="button" id="annual-new" class="annual-detail-more" aria-haspopup="dialog">查看全部 ' +
+      report.newPlaces.length +
+      ' 个首次记录地点 ›</button>',
+    );
+   else parts.push('<p class="annual-detail-note">本期没有首次记录的新地点。</p>');
+   return { title: '常去地点', html: parts.join('') };
+  },
+  partners: () => ({
+   title: '同伴排行',
+   html: details.partners?.length
+    ? barChart(details.partners, { limit: barLimit() })
+    : emptyState({ icon: 'person', text: '此范围内没有同伴记录。' }),
+  }),
+ };
+ const sync = () => {
+  for (const button of buttons)
+   button.setAttribute('aria-expanded', String(button.dataset.annualStat === current));
+  collapseButton.hidden = current === null;
+ };
+ const close = (restore = false) => {
+  const previous = buttons.find((button) => button.dataset.annualStat === current);
+  current = null;
+  wrap.hidden = true;
+  body.innerHTML = '';
+  title.textContent = '';
+  changeEl.textContent = '';
+  changeEl.hidden = true;
+  sync();
+  if (restore) previous?.focus();
+ };
+ const open = (key) => {
+  const view = views[key]?.();
+  if (!view) return;
+  current = key;
+  title.textContent = view.title;
+  const change = view.change || '';
+  changeEl.textContent = change;
+  changeEl.hidden = !change;
+  body.innerHTML = view.html;
+  wrap.hidden = false;
+  sync();
+  const info = details.places || { top: [], newSamples: [] };
+  for (const button of body.querySelectorAll('[data-annual-detail-place]'))
+   button.onclick = () =>
+    placeInsights.showPlace(info.top[Number(button.dataset.annualDetailPlace)][0], {
+     trigger: button,
+     period,
+     returnFocus: () =>
+      body.querySelector('[data-annual-detail-place="' + button.dataset.annualDetailPlace + '"]'),
+    });
+  if (current === 'places') {
+   const newButton = body.querySelector('#annual-new');
+   if (newButton) newButton.onclick = openNewPlacesDialog;
+  }
+ };
+ for (const [index, button] of buttons.entries()) {
+  button.onclick = () => {
+   if (current === button.dataset.annualStat) close();
+   else open(button.dataset.annualStat);
+  };
+  button.onkeydown = (event) => {
+   if (event.key === 'Escape' && current) {
+    event.preventDefault();
+    close(true);
+    return;
+   }
+   const delta = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+   if (!delta) return;
+   event.preventDefault();
+   buttons[(index + delta + buttons.length) % buttons.length].focus();
+  };
+ }
+ collapseButton.onclick = () => close(true);
+ wrap.onkeydown = (event) => {
+  if (event.key !== 'Escape' || !current) return;
+  event.preventDefault();
+  close(true);
+ };
+}
 function pastToday() {
  ensureTimeline();
  const today = new Date();
@@ -4847,46 +5235,64 @@ function pastToday() {
   )
   .sort((a, b) => b.start - a.start);
 }
+function annualChangeText(report) {
+ const { delta, deltaBasis } = report;
+ if (delta === null || delta === undefined) return '';
+ const baseline = deltaBasis === 'same-period' ? '上年同期' : '上年';
+ return delta === 0
+  ? '与' + baseline + '持平'
+  : '比' + baseline + (delta > 0 ? '多' : '少') + Math.abs(delta) + '件';
+}
 function reviewStatCards(report, pastTodayEvents = []) {
- const { stats, delta, deltaBasis, custom, newPlaces } = report;
+ const { stats, custom } = report;
  const large =
   stats.some(([, v]) => String(v).length > 4) ||
   (parseInt($('ui-font-size').value) > 16 && window.innerWidth < 480);
+ const statKeys = { 事件: 'events', 天数: 'days', 地点: 'places', 同伴: 'partners' };
+ const statHints = {
+  事件: '事件类别排行',
+  天数: '活跃日按月分布',
+  地点: '常去地点',
+  同伴: '同伴排行',
+ };
  const cards = stats
-  .map(([label, value]) => '<div class="annual-stat"><b>' + value + '</b><span>' + E(label) + '</span></div>')
+  .map(([label, value]) => {
+   const key = statKeys[label] || '';
+   return (
+    '<button type="button" class="annual-stat" data-annual-stat="' +
+    key +
+    '" aria-expanded="false" aria-controls="annual-detail" aria-label="' +
+    E(label + ' ' + value + '，展开' + (statHints[label] || '详情')) +
+    '"><b>' +
+    value +
+    '</b><span>' +
+    E(label) +
+    '</span></button>'
+   );
+  })
   .join('');
  const primary =
   '<div class="annual-stats' +
   (custom ? ' annual-stats-range' : '') +
   (large ? ' large' : '') +
-  '">' +
+  '" role="group" aria-label="年度统计">' +
   cards +
   '</div>';
- if (custom) return primary;
+ const detail =
+  '<div id="annual-detail" class="annual-detail" role="region" aria-labelledby="annual-detail-title" hidden>' +
+  '<div class="annual-detail-head"><h3 id="annual-detail-title"></h3>' +
+  '<span id="annual-detail-change" class="annual-detail-change" hidden></span>' +
+  '<button type="button" class="annual-detail-collapse" aria-label="收起摘要">收起</button></div>' +
+  '<div id="annual-detail-body" class="annual-detail-body" aria-live="polite"></div></div>';
+ if (custom) return primary + detail;
  const memories = pastTodayEvents.length
   ? '<button type="button" id="past-today" aria-haspopup="dialog">往年今日 ›</button>'
   : '';
- const samePeriod = deltaBasis === 'same-period';
- const baseline = samePeriod ? '上年同期' : '上年';
- const change =
-  delta === null
-   ? ''
-   : '<span>' +
-     (delta === 0
-      ? '与' + baseline + '持平'
-      : '比' + baseline + (delta > 0 ? '多' : '少') + Math.abs(delta) + '件') +
-     '</span>';
- const label = '新地点 ' + newPlaces.length + ' 个';
- return (
-  primary +
+ const addenda =
   '<div class="annual-addenda">' +
-  change +
   memories +
-  (newPlaces.length
-   ? '<button type="button" id="annual-new" aria-haspopup="dialog">' + label + ' ›</button>'
-   : '<span>' + label + '</span>') +
-  '<span class="annual-expense"><button id="annual-metro-edit" type="button">填写地铁费用</button><input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" hidden></span></div>'
- );
+  '<span class="annual-expense"><button id="annual-metro-edit" type="button">填写地铁费用</button><input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" hidden></span></div>';
+ return primary + detail + addenda;
 }
 function showMemories(title, rows) {
  const dialog = $('memories-dialog');
@@ -5069,6 +5475,7 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
      (report.shanghaiNote ? '<p class="annual-note">' + E(report.shanghaiNote) + '</p>' : '')
    : '');
  countUpAll($('annual-body'), '.annual-stat b');
+ setupAnnualDetail(report, period);
  if (!custom && $('past-today'))
   $('past-today').onclick = () =>
    showMemories(
@@ -5079,20 +5486,6 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
      open: (button) => showEventDetails(event, button),
     })),
    );
- if (!custom && report.newPlaces.length)
-  $('annual-new').onclick = () => {
-   const rows = report.newPlaces
-    .map((name) => ({ name, first: report.newPlaceFirst.get(name) }))
-    .sort((a, b) => b.first - a.first);
-   showMemories(
-    year + ' 年首次到访',
-    rows.map(({ name, first }) => ({
-     label: name,
-     detail: new Date(first).toISOString().slice(0, 10),
-     open: (trigger) => placeInsights.showPlace(name, { period, trigger }),
-    })),
-   );
-  };
  const selectedMonthValue = setupAnnualMonths(report, highlight, palette, selectedMonth, period);
  annualView.selectedMonth = selectedMonthValue;
  if (!mapsReady) {
@@ -5212,11 +5605,16 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
  $('annual-export').onclick = () => {
   // Share only the four primary numbers: no ambiguous parenthetical addenda and
   // no metro expense (which stays in the local review only).
-  const stats = report.stats.map(([label, value]) => [label, value]);
   const paper = palettes[runtime.currentTheme];
   return openReportPreview('回顾 PNG 预览', false, () =>
    prepareReportPreview(
     async (current, layout) => {
+     // The companion count is shared by the full image and the 4:5 card: it is
+     // off by default and only ever adds the count, never companion names.
+     const showPartners = $('report-preview-partners').checked;
+     const stats = report.stats
+      .filter(([label]) => showPartners || label !== '同伴')
+      .map(([label, value]) => [label, value]);
      const national =
       !runtime.nightMode && nationalFont === 20 ? nationalMap : document.createElement('canvas');
      if (national !== nationalMap) paintNational(national, 20, paper);
@@ -5224,7 +5622,7 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
       const { drawAnnualCard } = await import('./lib/share-card.js');
       if (!current()) return;
       return {
-       canvas: drawAnnualCard(report, national, paper),
+       canvas: drawAnnualCard({ ...report, stats }, national, paper),
        filename: report.filename + '-分享卡',
        label: report.heading + '分享卡',
       };
@@ -5578,3 +5976,7 @@ if (
    }, 500);
  } catch {}
 })();
+
+// 导出地点范围数据，供 tests/runtime-test.mjs 直接校验「当前范围」与「全部范围」两种口径；
+// 浏览器页面只依赖模块的副作用，不使用这些导出。
+export { getLibraryPlaces, rangePlaceCounts };

@@ -7,6 +7,8 @@ export function createReportPreview({ $, clearTripExportMap }) {
   reportPreviewStatus = $('report-preview-status');
  const layout = $('report-preview-layout');
  const share = $('report-share');
+ const partnerOptions = $('report-partner-options'),
+  partnersToggle = $('report-preview-partners');
  function resetShare() {
   share.hidden = true;
   share.onclick = null;
@@ -60,6 +62,11 @@ export function createReportPreview({ $, clearTripExportMap }) {
  function openReportPreview(title, trip, renderPreview) {
   $('report-preview-title').textContent = title;
   $('trip-share-options').hidden = !trip;
+  // The annual companion-count switch is independent of the trip options and
+  // always starts off for each new preview; switching layout keeps it.
+  partnerOptions.hidden = Boolean(trip);
+  partnersToggle.checked = false;
+  partnersToggle.onchange = trip ? null : renderPreview;
   reportPreviewSave.disabled = true;
   layout.value = 'full';
   layout.onchange = renderPreview;
@@ -110,6 +117,9 @@ export function createReportPreview({ $, clearTripExportMap }) {
   preparedReport = null;
   resetShare();
   layout.onchange = null;
+  partnersToggle.onchange = null;
+  partnersToggle.checked = false;
+  partnerOptions.hidden = true;
   clearTripExportMap();
   reportPreviewImage.replaceChildren();
   reportPreviewImage.hidden = true;
