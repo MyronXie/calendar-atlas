@@ -1,8 +1,8 @@
 // Annual-review data layer: period resolution, event selection, visit/stat aggregation.
 // Rendering stays in app.js; shared mutable state is read through getters.
 import { normalizePlace } from '../lib/organize.js';
-import { shortRegionName } from '../lib/geo.js';
-import { cityKey, shanghaiName, shanghaiMapPlaces } from '../lib/map-shared.js';
+import { shortRegionName, containsPoint } from '../lib/geo.js';
+import { cityKey, shanghaiName, shanghaiMapPlaces, polygons, wgsPoint } from '../lib/map-shared.js';
 import { occurrenceCounts, occurrenceDays } from '../lib/travel.js';
 import { reviewMapOptions } from './state.js';
 import { canonCountry } from '../lib/country-names.js';
@@ -31,11 +31,11 @@ export function createAnnualData({
  getNow = () => new Date(),
 }) {
  function annualYears() {
-  const now = new Date().getFullYear();
+  const now = getNow().getFullYear();
   ensureTimelineYears();
   const { yearMin, yearMax } = getYearBounds();
   const source = getSource();
-  return source.length ? { min: yearMin, max: Math.max(now, yearMax) } : { min: now, max: now };
+  return source.length ? { min: Math.min(now, yearMin), max: Math.max(now, yearMax) } : { min: now, max: now };
  }
  function renderAnnualYearSelect(year, custom) {
   const select = $('annual-year-select');
@@ -125,6 +125,73 @@ export function createAnnualData({
    cityIndex.get(cityKey(province, name)) || cityIndex.get(cityKey(province, '~' + shortRegionName(name)))
   );
  }
+ function placeInfo(name, provinceNames, baseCoords) {
+  const row = baseCoords.get(normalizePlace(name));
+  const position = pos(name);
+  const region = { country: row?.country, province: row?.province, city: row?.city, ...position };
+  const province = provinceNames.find(
+   (n) => n === region.province || shortRegionName(n) === shortRegionName(region.province),
+  );
+  const country = normalizePlace(canonCountry(region.country || (province ? '中国' : '')));
+  const shanghaiAddress = /^(?:中国\s*)?(?:上海市|上海(?=\s|[^\s]{1,6}区))/.test(row?.address?.trim() || '');
+  const inShanghai =
+   (!region.country || region.country === '中国') &&
+   (province === shanghaiName ||
+    (!province &&
+     (shortRegionName(region.city) === shortRegionName(shanghaiName) ||
+      /^31\d{4}$/.test(row?.adcode || '') ||
+      shanghaiAddress)));
+  return { row, position, region, province, country, inShanghai };
+ }
+ let shanghaiBoundarySource;
+ let shanghaiDistrictShapes = [];
+ function shanghaiShapes(boundaries) {
+  if (shanghaiBoundarySource !== boundaries) {
+   shanghaiBoundarySource = boundaries;
+   shanghaiDistrictShapes = (boundaries?.features || [])
+    .filter((feature) => feature.properties?.province === shanghaiName)
+    .map((feature) => ({
+     full: feature.properties.name,
+     name: shortRegionName(feature.properties.name),
+     rings: polygons(feature).map((poly) => poly.map((ring) => ring.map(wgsPoint))),
+    }));
+  }
+  return shanghaiDistrictShapes;
+ }
+ function shanghaiDistrictStats(points, boundaries, baseCoords, unlocated) {
+  const shapes = shanghaiShapes(boundaries);
+  const counts = new Map();
+  let unclassified = 0;
+  for (const point of points || []) {
+   const { name, lon, lat } = point;
+   const row = baseCoords.get(normalizePlace(name));
+   const text = String((row?.address || '') + ' ' + (row?.location || name || ''));
+   // An explicit district in the address corrects points just across a
+   // generalised boundary; otherwise fall back to boundary geometry and then to
+   // a unique short district name.
+   let hit = shapes.find((shape) => shape.full && text.includes(shape.full));
+   if (!hit && Number.isFinite(lon) && Number.isFinite(lat))
+    hit = shapes.find((shape) => containsPoint(shape.rings, lon, lat));
+   if (!hit) {
+    const shortMatches = shapes.filter((shape) => shape.name && text.includes(shape.name));
+    if (shortMatches.length === 1) hit = shortMatches[0];
+   }
+   if (!hit) {
+    unclassified++;
+    continue;
+   }
+   counts.set(hit.name, (counts.get(hit.name) || 0) + 1);
+  }
+  const districts = [...counts]
+   .map(([name, count]) => ({ name, count }))
+   .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'));
+  return {
+   total: (points || []).length,
+   districts,
+   unclassified,
+   unlocated: Number(unlocated) || 0,
+  };
+ }
  function annualVisits(names) {
   const visits = {
    countries: new Set(),
@@ -139,22 +206,8 @@ export function createAnnualData({
    baseCoords = getBaseCoords();
   const provinceNames = (china?.features || []).map((f) => f.properties.name).filter(Boolean);
   for (const name of names) {
-   const row = baseCoords.get(normalizePlace(name));
-   const position = pos(name);
-   const region = { country: row?.country, province: row?.province, city: row?.city, ...position };
-   const province = provinceNames.find(
-    (n) => n === region.province || shortRegionName(n) === shortRegionName(region.province),
-   );
-   const country = normalizePlace(canonCountry(region.country || (province ? '中国' : '')));
+   const { position, region, province, country, inShanghai } = placeInfo(name, provinceNames, baseCoords);
    if (country) visits.countries.add(country);
-   const shanghaiAddress = /^(?:中国\s*)?(?:上海市|上海(?=\s|[^\s]{1,6}区))/.test(row?.address?.trim() || '');
-   const inShanghai =
-    (!region.country || region.country === '中国') &&
-    (province === shanghaiName ||
-     (!province &&
-      (shortRegionName(region.city) === shortRegionName(shanghaiName) ||
-       /^31\d{4}$/.test(row?.adcode || '') ||
-       shanghaiAddress)));
    if (inShanghai) {
     if (position?.precision === 'exact')
      visits.shanghaiPoints.push({ name, lat: position.lat, lon: position.lon });
@@ -177,6 +230,229 @@ export function createAnnualData({
    }
   }
   return visits;
+ }
+ let historyProvincesCache = null;
+ // Provinces visited by real records before the period starts. Future plans
+ // (events after today) are never treated as history, and the current period's
+ // own records still take precedence when the map is painted.
+ function historicalProvincesBefore(start, splitTrips) {
+  const events = getTimelineEvents();
+  const now = getNow();
+  const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const endTime = Math.min(+start - 1, +todayEnd);
+  const { yearMin } = getYearBounds();
+  const china = getChina(),
+   boundaries = getCityBoundaries(),
+   baseCoords = getBaseCoords();
+  const cached = historyProvincesCache;
+  if (
+   cached &&
+   cached.events === events &&
+   cached.yearMin === yearMin &&
+   cached.endTime === endTime &&
+   cached.split === splitTrips &&
+   cached.china === china &&
+   cached.boundaries === boundaries &&
+   cached.baseCoords === baseCoords
+  )
+   return cached.provinces;
+  const provinces = new Set();
+  const from = new Date(yearMin, 0, 1);
+  if (endTime >= +from) {
+   const to = new Date(endTime);
+   const historyEvents = reviewEvents(from, to, splitTrips).filter((event) => event.start <= todayEnd);
+   const places = new Set();
+   for (const row of occurrenceDays(historyEvents, from, to, splitTrips)) {
+    for (const name of row.places) places.add(name);
+   }
+   for (const province of annualVisits(places).provinces) provinces.add(province);
+  }
+  historyProvincesCache = {
+   events,
+   yearMin,
+   endTime,
+   split: splitTrips,
+   china,
+   boundaries,
+   baseCoords,
+   provinces,
+  };
+  return provinces;
+ }
+ // Per-city and overseas footprints derived from the same occurrence rows as the
+ // report totals, so every month shown on a share map comes from an actual row.
+ function annualFootprints(rows) {
+  const china = getChina(),
+   cityBoundaries = getCityBoundaries(),
+   baseCoords = getBaseCoords();
+  const provinceNames = (china?.features || []).map((f) => f.properties.name).filter(Boolean);
+  const cityMap = new Map(),
+   overseasMap = new Map(),
+   unknown = new Set(),
+   infoCache = new Map();
+  for (const row of rows) {
+   const date = new Date(row.day);
+   const year = date.getUTCFullYear(),
+    month = date.getUTCMonth() + 1;
+   if (!Number.isInteger(year) || !Number.isInteger(month)) continue;
+   const monthId = year * 12 + (month - 1);
+   for (const name of new Set(row.places || [])) {
+    let info = infoCache.get(name);
+    if (!info) {
+     info = placeInfo(name, provinceNames, baseCoords);
+     infoCache.set(name, info);
+    }
+    const { region, position, province } = info;
+    const foreign = Boolean(region.country && region.country !== '中国');
+    if (!foreign && province) {
+     if (!region.city && !provinceCities.has(province)) {
+      unknown.add(name);
+      continue;
+     }
+     let cityName,
+      key,
+      feature = null;
+     if (provinceCities.has(province)) {
+      cityName = province;
+      key = cityKey(province, province);
+     } else {
+      feature = cityFeature(cityBoundaries, province, region.city);
+      cityName = feature?.properties.name || region.city;
+      key = cityKey(province, cityName);
+     }
+     let entry = cityMap.get(key);
+     if (!entry) {
+      entry = {
+       key,
+       province,
+       city: cityName,
+       name: shortRegionName(cityName),
+       months: new Map(),
+       days: new Set(),
+       events: new Set(),
+       firstDay: Infinity,
+       lastDay: -Infinity,
+       point: null,
+       feature,
+      };
+      cityMap.set(key, entry);
+     }
+     if (!entry.feature && feature) entry.feature = feature;
+     if (
+      !entry.point &&
+      position?.precision === 'exact' &&
+      Number.isFinite(position.lat) &&
+      Number.isFinite(position.lon)
+     )
+      entry.point = { lon: position.lon, lat: position.lat };
+     entry.months.set(monthId, { year, month });
+     entry.days.add(row.day);
+     entry.events.add(row.event);
+     if (row.day < entry.firstDay) entry.firstDay = row.day;
+     if (row.day > entry.lastDay) entry.lastDay = row.day;
+     continue;
+    }
+    if (foreign) {
+     const country = String(region.country || '').trim();
+     if (!country) {
+      unknown.add(name);
+      continue;
+     }
+     const placeName = String(region.city || region.province || '').trim();
+     const key = country + '|' + placeName;
+     let entry = overseasMap.get(key);
+     if (!entry) {
+      entry = {
+       key,
+       country,
+       name: placeName,
+       label: [country, placeName && placeName !== country ? shortRegionName(placeName) : '']
+        .filter(Boolean)
+        .join('·'),
+       months: new Map(),
+       days: new Set(),
+       events: new Set(),
+       firstDay: Infinity,
+       lastDay: -Infinity,
+      };
+      overseasMap.set(key, entry);
+     }
+     entry.months.set(monthId, { year, month });
+     entry.days.add(row.day);
+     entry.events.add(row.event);
+     if (row.day < entry.firstDay) entry.firstDay = row.day;
+     if (row.day > entry.lastDay) entry.lastDay = row.day;
+     continue;
+    }
+    unknown.add(name);
+   }
+  }
+  const firstMonth = (entry) =>
+   entry.months.length ? entry.months[0].year * 12 + entry.months[0].month - 1 : Infinity;
+  const cities = [],
+   unlocatedCities = [];
+  for (const entry of cityMap.values()) {
+   let center = entry.feature?.properties?.center || entry.feature?.properties?.centroid;
+   if (!Array.isArray(center) || !Number.isFinite(+center[0]) || !Number.isFinite(+center[1])) {
+    const provinceFeature = (china?.features || []).find(
+     (feature) =>
+      feature.properties?.name === entry.province ||
+      shortRegionName(feature.properties?.name) === shortRegionName(entry.province),
+    );
+    center = provinceFeature?.properties?.center || provinceFeature?.properties?.centroid;
+   }
+   let lon = null,
+    lat = null;
+   if (Array.isArray(center) && Number.isFinite(+center[0]) && Number.isFinite(+center[1])) {
+    lon = +center[0];
+    lat = +center[1];
+   } else if (entry.point) {
+    lon = entry.point.lon;
+    lat = entry.point.lat;
+   }
+   const months = [...entry.months.values()].sort((a, b) => a.year - b.year || a.month - b.month);
+   const item = {
+    key: entry.key,
+    province: entry.province,
+    city: entry.city,
+    name: entry.name,
+    months,
+    days: entry.days.size,
+    events: entry.events.size,
+    firstDay: Number.isFinite(entry.firstDay) ? entry.firstDay : null,
+    lastDay: Number.isFinite(entry.lastDay) ? entry.lastDay : null,
+    lon,
+    lat,
+   };
+   if (Number.isFinite(lon) && Number.isFinite(lat)) cities.push(item);
+   else unlocatedCities.push(item);
+  }
+  const byFirstVisit = (a, b) => {
+   const aDay = Number.isFinite(a.firstDay) ? a.firstDay : Infinity;
+   const bDay = Number.isFinite(b.firstDay) ? b.firstDay : Infinity;
+   if (aDay !== bDay) return aDay - bDay;
+   return (
+    firstMonth(a) - firstMonth(b) ||
+    String(a.name || a.label || '').localeCompare(String(b.name || b.label || ''), 'zh-CN') ||
+    String(a.key || '').localeCompare(String(b.key || ''), 'zh-CN')
+   );
+  };
+  cities.sort(byFirstVisit);
+  unlocatedCities.sort(byFirstVisit);
+  const overseas = [...overseasMap.values()]
+   .map((entry) => ({
+    key: entry.key,
+    country: entry.country,
+    name: entry.name,
+    label: entry.label,
+    months: [...entry.months.values()].sort((a, b) => a.year - b.year || a.month - b.month),
+    days: entry.days.size,
+    events: entry.events.size,
+    firstDay: Number.isFinite(entry.firstDay) ? entry.firstDay : null,
+    lastDay: Number.isFinite(entry.lastDay) ? entry.lastDay : null,
+   }))
+   .sort(byFirstVisit);
+  return { cities, unlocatedCities, overseas, unknownPlaces: unknown.size };
  }
  function annualStats(period, withMaps = true) {
   const { start, end, custom } = period;
@@ -211,11 +487,49 @@ export function createAnnualData({
   // the live inline summary and a future PNG can share the same aggregation.
   const categories = reviewCategories(evs);
   const partners = reviewPartners(rows, mergeSameDay);
-  const activeDays = new Set(rows.map((row) => row.day)).size;
+  // One occurrence can supply several rows for a day. Count its object once per date.
+  const dailyEvents = new Map();
+  for (const { day, event } of rows) {
+   if (!dailyEvents.has(day)) dailyEvents.set(day, new Set());
+   dailyEvents.get(day).add(event);
+  }
+  // The memory feature highlights the day with the most distinct valid places
+  // under the same per-day occurrence rows used by the rest of the review.
+  // Names are normalised so the same place on several events counts once; days
+  // without any place are ignored and ties resolve to the earliest date.
+  const dailyPlaces = new Map();
+  for (const { day, places: rowPlaces } of rows) {
+   let names = dailyPlaces.get(day);
+   if (!names) dailyPlaces.set(day, (names = new Set()));
+   for (const name of rowPlaces || []) {
+    const key = normalizePlace(name);
+    if (key) names.add(key);
+   }
+  }
+  let mostPlacesDay = null;
+  for (const [day, names] of dailyPlaces) {
+   if (!names.size) continue;
+   if (
+    !mostPlacesDay ||
+    names.size > mostPlacesDay.count ||
+    (names.size === mostPlacesDay.count && day < mostPlacesDay.day)
+   )
+    mostPlacesDay = { day, count: names.size };
+  }
+  const activeDaySet = dailyEvents.keys();
+  const activeDays = dailyEvents.size;
+  // Top-level insights: revisit detection needs both a different date and a
+  // different event, so a multi-day trip (same event, several rows) is not a
+  // revisit; weekend days are the deduplicated active days on Sat/Sun; shared
+  // months reuse the occurrence-row partner口径 as reviewPartners.
+  const revisits = reviewRevisits(rows);
+  const weekendDays = reviewWeekendDays(activeDaySet);
+  const sharedMonths = reviewSharedMonths(rows);
   const dayMonths = monthDetails.map((detail) => detail.days);
   let delta = null,
    deltaBasis = null,
    newPlaces = [],
+   newRevisits = null,
    newPlaceFirst = new Map(),
    newPlaceSamples = [];
   if (!custom) {
@@ -237,6 +551,10 @@ export function createAnnualData({
     .map((name) => ({ name, first: newPlaceFirst.get(name) }))
     .sort((a, b) => b.first - a.first)
     .slice(0, 3);
+   // A place newly recorded this period can still be revisited when it was
+   // visited on more than one day by more than one event; custom periods never
+   // compute new places, so their newRevisits stays null.
+   newRevisits = revisits.filter((name) => newPlaceSet.has(name)).length;
    // The comparison period uses the same口径 as the current one: unique events
    // that keep at least one valid occurrence row inside its window, so a trip
    // crossing into it is still counted once.
@@ -268,7 +586,9 @@ export function createAnnualData({
    newPlaceFirst,
    months,
    monthDetails,
+   mostPlacesDay,
    stats,
+   insights: { revisits, newRevisits, weekendDays, sharedMonths },
    details: {
     categories,
     days: { months: dayMonths, total: activeDays },
@@ -280,16 +600,31 @@ export function createAnnualData({
   };
   if (!withMaps) return summary;
   const visits = annualVisits(places.keys());
+  const historyProvinces = new Set(
+   [...historicalProvincesBefore(start, splitTrips)].filter((province) => !visits.provinces.has(province)),
+  );
   const cityBoundaries = getCityBoundaries();
+  // Attach the place frequency using the same occurrence-row counting as the
+  // place ranking (respecting merge-same-day and split-trip-days).
   const shanghaiPoints = shanghaiMapPlaces(
    cityBoundaries,
    visits.shanghaiPoints,
    reviewMapOptions.includeChongming,
+  ).map((point) => ({ ...point, count: Math.max(1, Number(places.get(point.name)) || 1) }));
+  const footprints = annualFootprints(rows);
+  const shanghaiStats = shanghaiDistrictStats(
+   shanghaiPoints,
+   cityBoundaries,
+   getBaseCoords(),
+   visits.shanghaiUnlocated,
   );
   return {
    ...summary,
-   visits,
+   farthestPlace: farthestFromTop(summary.top[0]?.[0], places),
+   visits: { ...visits, historyProvinces },
+   footprints,
    shanghaiPoints,
+   shanghaiStats,
    shanghaiCoverage: shanghaiPoints.length + ' 个地点',
    shanghaiNote: visits.shanghaiUnlocated ? visits.shanghaiUnlocated + ' 个地点缺少精确坐标' : '',
    coverage:
@@ -315,6 +650,70 @@ export function createAnnualData({
  // the shared place tally, including the merge-same-day option.
  function reviewPartners(rows, mergeSameDay) {
   return [...occurrenceCounts(rows, (row) => row.event.partners, mergeSameDay)].sort((a, b) => b[1] - a[1]);
+ }
+ // A revisit is the same main place name seen on at least two distinct days by
+ // at least two distinct events. Requiring both conditions keeps a multi-day
+ // trip (one event spread over several dates) out of the revisit list.
+ function reviewRevisits(rows) {
+  const daysByName = new Map(),
+   eventsByName = new Map();
+  for (const row of rows) {
+   for (const name of new Set(row.places)) {
+    if (!daysByName.has(name)) {
+     daysByName.set(name, new Set());
+     eventsByName.set(name, new Set());
+    }
+    daysByName.get(name).add(row.day);
+    eventsByName.get(name).add(row.event);
+   }
+  }
+  return [...daysByName.keys()].filter(
+   (name) => daysByName.get(name).size >= 2 && eventsByName.get(name).size >= 2,
+  );
+ }
+ // Weekend days are the deduplicated active days whose (UTC-anchored) date is a
+ // Saturday or Sunday, matching how occurrence rows anchor their day.
+ function reviewWeekendDays(activeDaySet) {
+  let count = 0;
+  for (const day of activeDaySet) {
+   const weekday = new Date(day).getUTCDay();
+   if (weekday === 0 || weekday === 6) count++;
+  }
+  return count;
+ }
+ // Shared months reuse the occurrence-row partner口径: for each partner tally
+ // the distinct calendar year-months in which they co-occurred, descending.
+ function reviewSharedMonths(rows) {
+  const monthsByName = new Map();
+  for (const row of rows) {
+   const date = new Date(row.day);
+   const monthKey = date.getUTCFullYear() * 12 + date.getUTCMonth();
+   for (const name of new Set(row.event.partners)) {
+    if (!monthsByName.has(name)) monthsByName.set(name, new Set());
+    monthsByName.get(name).add(monthKey);
+   }
+  }
+  return [...monthsByName].map(([name, months]) => [name, months.size]).sort((a, b) => b[1] - a[1]);
+ }
+ // Keep the ranking's tie order. Never substitute an approximate city centre.
+ function farthestFromTop(origin, places) {
+  if (!origin || places.size < 2) return null;
+  const valid = p => p?.precision === 'exact' && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 &&
+   Number.isFinite(p.lon) && Math.abs(p.lon) <= 180;
+  const a = pos(origin);
+  if (!valid(a)) return null;
+  const rad = Math.PI / 180;
+  let farthest = null;
+  for (const name of places.keys()) {
+   if (name === origin) continue;
+   const b = pos(name);
+   if (!valid(b)) continue;
+   const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lon - a.lon) * rad / 2) ** 2;
+   const km = 2 * 6371.0088 * Math.asin(Math.sqrt(Math.min(1, h)));
+   if (!farthest || km > farthest.km) farthest = { name, km };
+  }
+  return farthest;
  }
  function reviewTopPlaces(places) {
   return [...places].sort((a, b) => b[1] - a[1]).slice(0, 5);

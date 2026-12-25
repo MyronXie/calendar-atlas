@@ -694,13 +694,22 @@ try{
  await page.waitForSelector('#annual-body canvas',{timeout:20000});
  await page.waitForFunction(()=>{const button=document.querySelector('#annual-export');return button&&!button.disabled;},null,{timeout:20000});
  assert.equal(await page.locator('.annual-stat').count(),4);
+ assert.equal(await page.locator('#annual-maps').getAttribute('data-annual-map-view'),'china','map starts on the national view');
+ assert.ok(await page.locator('.annual-map-panel[data-annual-map-panel="china"] #annual-map').isVisible(),'national canvas is visible');
+ assert.equal(await page.locator('.annual-map-panel[data-annual-map-panel="shanghai"]').isVisible(),false,'shanghai panel is hidden initially');
+ await page.locator('[data-annual-map="shanghai"]').click();
+ assert.equal(await page.locator('#annual-maps').getAttribute('data-annual-map-view'),'shanghai','map switch shows the shanghai view');
+ assert.ok(await page.locator('.annual-map-panel[data-annual-map-panel="shanghai"] #annual-shanghai-map').isVisible(),'shanghai canvas is visible after switching');
+ assert.equal(await page.locator('.annual-map-panel[data-annual-map-panel="china"]').isVisible(),false,'national panel is hidden while shanghai shows');
+ await page.locator('[data-annual-map="china"]').click();
+ assert.equal(await page.locator('#annual-maps').getAttribute('data-annual-map-view'),'china','map switch returns to the national view');
  assert.ok(await page.locator('#annual-metro-edit').isVisible());
  await inspectA11y('#annual-review');
   await capture(page,'annual-review');
   assert.equal(await page.locator('#annual-new').count(),0);
-  // 事件/天数/同伴 now render monthly-style vertical bars while 地点 keeps the
-  // horizontal row bars. Assert bar counts, month labels, values and that a
-  // narrow viewport never overflows horizontally.
+  // 事件/同伴 render vertical bars; 天数 reuses the shared monthly chart (no
+  // duplicate) and 地点 shows first-record/revisit buttons instead of repeating
+  // the annual top places. Assert counts, labels, values and overflow.
   for(const key of ['events','days','partners','places']){
    await page.locator('[data-annual-stat="'+key+'"]').click();
    assert.equal(await page.locator('.annual-stat[aria-expanded="true"]').count(),1);
@@ -712,10 +721,22 @@ try{
    assert.equal(await changeEl.isVisible(),changeText!=='',key+' change note visibility follows its text');
    const headOrder=await page.locator('#annual-detail .annual-detail-head').evaluate(head=>[...head.children].map(child=>child.id||child.className));
    assert.deepEqual(headOrder,['annual-detail-title','annual-detail-change','annual-detail-collapse'],key+' keeps change between the title and collapse');
+   if(key==='days'){
+    assert.equal(await page.locator('#annual-detail .annual-bars').count(),0,key+' reuses the shared monthly chart');
+    assert.match((await page.locator('#annual-detail .annual-detail-note').textContent())||'',/周末 \d+ 天 · 周一至周五 \d+ 天/,key+' shows the weekend/weekday split');
+    assert.equal(await page.locator('#annual-months .annual-month-bar').count(),12,'shared monthly chart keeps twelve months');
+    continue;
+   }
    if(key==='places'){
-    assert.equal(await page.locator('#annual-detail .annual-bars').count(),0,key+' keeps horizontal rows');
-    if(await page.locator('#annual-detail .annual-detail-row').count()){
-     assert.ok(await page.locator('#annual-detail .annual-detail-track').count(),key+' rows keep the horizontal track');
+    assert.equal(await page.locator('#annual-detail .annual-bars').count(),0,key+' keeps no chart');
+    assert.equal(await page.locator('#annual-detail .annual-detail-row').count(),0,key+' no longer repeats the annual top places');
+    const firstRecord=page.locator('#annual-detail #annual-new');
+    assert.equal(await firstRecord.count(),1,key+' shows one first-record button');
+    assert.match(await firstRecord.textContent(),/首次记录 \d+ 个 · 占 \d+(?:\.\d+)?%/,'first-record button carries the percentage');
+    if(await page.locator('#annual-detail #annual-revisits').count()){
+     assert.match(await page.locator('#annual-detail #annual-revisits').textContent(),/重访 \d+ 个（其中首次 \d+）/,'revisit button carries the first-revisit count');
+     const boxes=await page.locator('#annual-detail .annual-detail-more').evaluateAll(nodes=>nodes.map(node=>{const rect=node.getBoundingClientRect();return {top:rect.top,bottom:rect.bottom};}));
+     assert.ok(boxes.length<2||boxes[1].top>=boxes[0].bottom,'place buttons keep vertical spacing');
     }
     continue;
    }
@@ -726,20 +747,22 @@ try{
    assert.equal(values.length,await bars.count(),key+' shows a value over every bar');
    assert.ok(values.every(value=>/^\d+$/.test(value)),key+' bar values are numeric');
    const labels=await page.locator('#annual-detail .annual-bar-label').evaluateAll(nodes=>nodes.map(node=>node.textContent.trim()));
-   if(key==='days'){
-    assert.equal(await bars.count(),12,key+' fits all twelve months');
-    assert.deepEqual(labels,Array.from({length:12},(_,index)=>String(index+1)),key+' months are labelled 1-12');
-   }else{
-    assert.ok(await bars.count()<=8,key+' shows no more than eight bars');
-   }
+   assert.ok(await bars.count()<=8,key+' shows no more than eight bars');
    const srLabels=await page.locator('#annual-detail .annual-bar .sr-only').evaluateAll(nodes=>nodes.map(node=>node.textContent.trim()));
    assert.equal(srLabels.length,await bars.count(),key+' bars keep a full screen-reader label');
-   assert.ok(srLabels.every((label,index)=>label===(key==='days'?index+1+' 月 '+values[index]:labels[index]+' '+values[index])),key+' bars announce the full name and count');
+   assert.ok(srLabels.every((label,index)=>label===labels[index]+' '+values[index]),key+' bars announce the full name and count');
    assert.equal(await page.locator('#annual-detail .annual-bar [title]').count(),0,key+' bars drop native titles');
    assert.equal(await page.locator('#annual-detail .annual-bar .annual-bar-tip').count(),0,key+' bars drop tooltips');
    assert.equal(await page.locator('#annual-detail .annual-bar-btn').count(),0,key+' bars are not buttons');
    const size=await page.locator('#annual-detail .annual-bars').evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth}));
    assert.ok(size.scroll<=size.client+1,key+' bars must not overflow horizontally');
+   if(key==='partners'&&await page.locator('#annual-detail .annual-mini-switch-group').count()){
+    await page.locator('#annual-detail [data-partner-view="months"]').click();
+    assert.ok(await page.locator('#annual-partner-body .annual-bar').count(),'shared-month view shows bars');
+    assert.equal(await page.locator('#annual-detail [data-partner-view="months"]').getAttribute('aria-pressed'),'true');
+    await page.locator('#annual-detail [data-partner-view="count"]').click();
+    assert.ok(await page.locator('#annual-partner-body .annual-bar').count(),'count view restores the partner ranking');
+   }
   }
  await page.locator('#annual-detail #annual-new').click({timeout:4000});
  assert.ok(await page.locator('#memories-dialog[open] [data-memory]').count()>0);
@@ -747,23 +770,35 @@ try{
  await page.locator('.annual-detail-collapse').click();
  await page.click('#annual-export');
  await page.waitForSelector('#report-preview-dialog[open] #report-preview-image canvas',{timeout:20000});
- const exported=await page.evaluate(()=>{
+ const layout=page.locator('#report-preview-layout');
+ const previewReady=async (reportPage,width,height)=>reportPage.waitForFunction(([w,h])=>{
+  const preview=document.querySelector('#report-preview-image canvas');
+  return preview?.width===w&&preview.height===h&&!document.querySelector('#report-preview-save').disabled;
+ },[width,height]);
+ const canvasInfo=async()=>page.evaluate(()=>{
   const canvas=document.querySelector('#report-preview-image canvas');
   const data=canvas.getContext('2d').getImageData(0,0,Math.min(canvas.width,40),Math.min(canvas.height,40)).data;
   let opaque=0;
   for(let i=3;i<data.length;i+=4)if(data[i])opaque++;
   return {width:canvas.width,height:canvas.height,opaque};
  });
- assert.ok(exported.width>0&&exported.height>0&&exported.opaque>0,'annual export canvas should be non-empty');
- const layout=page.locator('#report-preview-layout');
- const previewReady=async (reportPage,width,height)=>reportPage.waitForFunction(([w,h])=>{
-  const preview=document.querySelector('#report-preview-image canvas');
-  return preview?.width===w&&preview.height===h&&!document.querySelector('#report-preview-save').disabled;
- },[width,height]);
+ // Annual preview only offers three square exports.
+ assert.deepEqual(
+  await layout.evaluate(select=>[...select.options].map(option=>option.value)),
+  ['card','national','shanghai'],
+  'annual layouts',
+ );
+ await previewReady(page,1080,1080);
+ const featured=await canvasInfo();
+ assert.ok(featured.width>0&&featured.height>0&&featured.opaque>0,'featured card canvas should be non-empty');
  await layout.selectOption('card');
- await previewReady(page,1080,1350);
- await layout.selectOption('full');
- await previewReady(page,exported.width,exported.height);
+ await previewReady(page,1080,1080);
+ for(const name of ['national','shanghai']){
+  await layout.selectOption(name);
+  await previewReady(page,1080,1080);
+  const card=await canvasInfo();
+  assert.ok(card.width>0&&card.height>0&&card.opaque>0,name+' square map card should be non-empty');
+ }
  await page.click('#report-preview-close');
  await page.click('#annual-close');
 
@@ -933,8 +968,7 @@ try{
  assert.equal(await reports.locator('[data-trip-day="1"]').getAttribute('aria-pressed'),'true');
  await reportTab('trips','annual').click();
  await reports.waitForFunction(()=>document.querySelector('#annual-body')?.getAttribute('aria-busy')==='false');
- assert.equal(await review.locator('#annual-year-select').inputValue(),'2025');
- assert.ok(await review.evaluate(el=>el.scrollTop>0));
+ assert.equal(await review.locator('#annual-year-select').inputValue(),String(await reports.evaluate(()=>new Date().getFullYear())));
  await reports.setViewportSize({width:320,height:700});
  const yearBox=await heading.locator('#annual-year-select').boundingBox();
  const actionBox=await heading.locator('#annual-export').boundingBox();
@@ -1590,10 +1624,9 @@ try{
     assert.ok(bars.size.scroll<=bars.size.client+1,'narrow category bars must not overflow horizontally');
 
     await review.locator('[data-annual-stat="days"]').click();
-    bars=await readBars();
-    assert.equal(bars.count,12,'day view keeps all twelve months');
-    assert.deepEqual(bars.labels,Array.from({length:12},(_,index)=>String(index+1)),'day bars are labelled by month');
-    assert.ok(bars.size.scroll<=bars.size.client+1,'twelve month bars must not overflow on a narrow screen');
+    assert.equal(await review.locator('#annual-detail .annual-bars').count(),0,'day view reuses the shared monthly chart instead of a duplicate');
+    assert.match(await review.locator('#annual-detail .annual-detail-note').textContent(),/周末 \d+ 天 · 周一至周五 \d+ 天/,'day view shows the weekend/weekday split');
+    assert.equal(await review.locator('#annual-months .annual-month-bar').count(),12,'shared monthly chart keeps twelve months on a narrow screen');
 
     await review.locator('[data-annual-stat="partners"]').click();
     bars=await readBars();
@@ -1601,8 +1634,13 @@ try{
     assert.ok(bars.values.every(value=>/^\d+$/.test(value)),'partner bars show numeric values');
 
     await review.locator('[data-annual-stat="places"]').click();
-    assert.equal(await review.locator('#annual-detail .annual-bars').count(),0,'places keep horizontal rows on a narrow screen');
-    assert.ok(await review.locator('#annual-detail .annual-detail-row').count(),'place rows still render');
+    assert.equal(await review.locator('#annual-detail .annual-bars').count(),0,'places keep no chart on a narrow screen');
+    assert.equal(await review.locator('#annual-detail .annual-detail-row').count(),0,'places no longer repeat the annual top rows');
+    assert.ok(await review.locator('#annual-detail .annual-detail-more').count()>=1,'places show first-record and/or revisit buttons');
+    if(await review.locator('#annual-detail #annual-new').count())
+     assert.match(await review.locator('#annual-detail #annual-new').textContent(),/首次记录 \d+ 个 · 占 \d+(?:\.\d+)?%/,'first-record button carries the percentage');
+    if(await review.locator('#annual-detail #annual-revisits').count())
+     assert.match(await review.locator('#annual-detail #annual-revisits').textContent(),/重访 \d+ 个（其中首次 \d+）/,'revisit button carries the first-revisit count');
 
     await review.setViewportSize({width:1280,height:900});
     await review.locator('[data-annual-stat="events"]').click();
@@ -1613,9 +1651,11 @@ try{
 
     await review.setViewportSize({width:320,height:700});
     await review.locator('[data-annual-stat="days"]').click();
-    bars=await readBars();
-    assert.equal(bars.count,12,'the narrowest day view still keeps all twelve months');
-    assert.ok(bars.size.scroll<=bars.size.client+1,'twelve month bars must not overflow at 320px');
+    assert.equal(await review.locator('#annual-detail .annual-bars').count(),0,'the narrowest day view reuses the shared monthly chart');
+    const months=review.locator('#annual-months');
+    assert.deepEqual(await months.locator('button strong').allTextContents(),Array(12).fill('1'),'one active day in each synthetic month');
+    assert.ok(await months.evaluate(node=>node.scrollWidth<=node.clientWidth+1),'all twelve months fit at 320px');
+    assert.match(await review.locator('#annual-detail .annual-detail-note').textContent(),/周末 \d+ 天 · 周一至周五 \d+ 天/,'narrowest day view shows the weekend/weekday split');
     await review.locator('[data-annual-stat="events"]').click();
     const head=await review.locator('#annual-detail .annual-detail-head').evaluate(node=>{
      const [title,change,collapse]=node.children;

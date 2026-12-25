@@ -5,12 +5,12 @@ import { setupDom } from './setup.mjs';
 const html = [
  '<dialog id="report-preview-dialog">',
  '<h2 id="report-preview-title"></h2>',
- '<select id="report-preview-layout"><option value="full">完整</option><option value="card">4:5</option></select>',
+ '<select id="report-preview-layout"></select>',
  '<button id="report-share" hidden></button>',
  '<button id="report-preview-save" disabled></button>',
  '<button id="report-preview-close"></button>',
  '<fieldset id="trip-share-options" hidden><input id="trip-share-people" type="checkbox"></fieldset>',
- '<fieldset id="report-partner-options" hidden><input id="report-preview-partners" type="checkbox"></fieldset>',
+ '<small id="report-preview-position" hidden></small>',
  '<div id="report-preview-image"></div>',
  '<small id="report-preview-status"></small>',
  '</dialog>',
@@ -32,57 +32,63 @@ const { openReportPreview, prepareReportPreview } = createReportPreview({
  clearTripExportMap() {},
 });
 
-const partnersToggle = $('report-preview-partners');
-const partnerOptions = $('report-partner-options');
-const tripOptions = $('trip-share-options');
 const layout = $('report-preview-layout');
-
-// The annual export reads this toggle while rendering, so reading it here ties
-// the rendered preview to the same value the canvas uses.
-function renderPreview() {
- return prepareReportPreview(
-  async (current, layoutValue) => ({
-   canvas: document.createElement('canvas'),
-   filename: '合成',
-   label: '合成图',
-   notice: '',
-   _layout: layoutValue,
-   _partners: partnersToggle.checked,
-  }),
-  () => '预览失败',
- );
+const position = $('report-preview-position');
+const image = $('report-preview-image');
+const options = () => Array.from(layout.options, o => o.value);
+const result = label => ({ canvas: document.createElement('canvas'), label, filename: label });
+const render = () => prepareReportPreview(async (_, key) => result(key), () => '失败');
+const open = () => openReportPreview('回顾 PNG 预览', false, render);
+function pointer(type, x, y) {
+ const e = new Event('pointer' + type);
+ Object.assign(e, { pointerId: 1, isPrimary: true, button: 0, clientX: x, clientY: y });
+ image.dispatchEvent(e);
 }
-
-test('annual preview starts with the companion toggle hidden off', async () => {
- await openReportPreview('回顾 PNG 预览', false, renderPreview);
- assert.equal(partnerOptions.hidden, false, 'companion option is shown for the annual preview');
- assert.equal(tripOptions.hidden, true, 'trip options stay hidden for the annual preview');
- assert.equal(partnersToggle.checked, false, 'companion count defaults to off');
- assert.equal($('report-preview-save').disabled, false, 'a preview canvas is ready');
-});
-
-test('turning the companion count on re-renders and survives a layout switch', async () => {
- await openReportPreview('回顾 PNG 预览', false, renderPreview);
- partnersToggle.checked = true;
- await partnersToggle.onchange();
- assert.equal(partnersToggle.checked, true);
- layout.value = 'card';
+function swipe(x, y = 0) {
+ pointer('down', 100, 100);
+ pointer('move', 100+x, 100+y);
+ pointer('up', 100+x, 100+y);
+}
+test('annual preview has three square layouts, with a resettable position indicator', async () => {
+ await open();
+ assert.deepEqual(options(), ['card','national','shanghai']);
+ assert.match(position.textContent, /1 \/ 3/);
+ assert.equal(layout.options[0].textContent,'数据洞察');
+ layout.value = 'national';
  await layout.onchange();
- assert.equal(partnersToggle.checked, true, 'layout switch keeps the companion count on');
+ assert.match(position.textContent, /2 \/ 3/);
+ await open();
+ assert.equal(layout.value,'card');
 });
-
-test('a new preview resets the companion toggle to off', async () => {
- await openReportPreview('回顾 PNG 预览', false, renderPreview);
- partnersToggle.checked = true;
- await partnersToggle.onchange();
- await openReportPreview('回顾 PNG 预览', false, renderPreview);
- assert.equal(partnersToggle.checked, false, 'each new preview starts off');
+test('horizontal swipes wrap and vertical gestures, taps and cancelled gestures do not change slides', async () => {
+ await open();
+ swipe(5); swipe(60, 100);
+ pointer('down',200,50); pointer('cancel',20,50); pointer('up',20,50);
+ assert.equal(layout.value,'card');
+ swipe(80);
+ assert.equal(layout.value,'shanghai');
+ swipe(-80);
+ assert.equal(layout.value,'card');
+ swipe(-80); swipe(-80);
+ assert.equal(layout.value,'shanghai');
 });
-
-test('trip preview hides the annual toggle and leaves its own options alone', async () => {
- await openReportPreview('行程 PNG 预览', true, renderPreview);
- assert.equal(partnerOptions.hidden, true, 'annual companion option hidden for trips');
- assert.equal(tripOptions.hidden, false, 'trip options remain available');
- assert.equal(partnersToggle.onchange, null, 'annual toggle is not wired for trips');
- assert.equal(partnersToggle.checked, false);
+test('late render never replaces the selected slide',async()=>{
+ await open();
+ let resolve;
+ const slow = prepareReportPreview(()=>new Promise(r=>{resolve=r;}),()=> '失败');
+ while(!resolve) await new Promise(r=>setTimeout(r,5));
+ layout.value='national';
+ await layout.onchange();
+ resolve(result('stale'));
+ await slow;
+ assert.equal(image.querySelector('canvas').getAttribute('aria-label'),'national');
+ assert.equal($('report-preview-save').disabled,false);
+});
+test('trip layout options and touch controls remain independent',async()=>{
+ await openReportPreview('行程 PNG 预览',true,render);
+ assert.deepEqual(options(),['full','card']);
+ swipe(-90);
+ assert.equal(layout.value,'full');
+ assert.ok(position.hidden);
+ assert.equal($('trip-share-options').hidden,false);
 });

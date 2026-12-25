@@ -3413,6 +3413,7 @@ button.annual-stat[aria-expanded='true']::after {
  white-space: nowrap;
 }
 .annual-detail-more {
+ display: block;
  min-height: var(--control-compact);
  margin-top: 4px;
  padding: 0;
@@ -3750,6 +3751,101 @@ button:is(.detail-text-action, .annual-row):active {
 .annual-summary-layout {
  display: grid;
  gap: var(--space-3);
+}
+.annual-summary-lead {
+ display: grid;
+ gap: 2px;
+ margin: 4px 0 2px;
+}
+.annual-summary-lead h2 {
+ margin: 0;
+ font-size: clamp(18px, calc(var(--app-font-size) + 7px), 27px);
+ font-weight: 650;
+ line-height: 1.25;
+ color: var(--deep);
+}
+.annual-summary-lead p {
+ margin: 0;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.annual-maps {
+ display: grid;
+ gap: var(--space-2);
+}
+.annual-map-switch {
+ display: inline-flex;
+ justify-self: start;
+ gap: 2px;
+ padding: 2px;
+ border: 1px solid var(--line);
+ border-radius: 999px;
+ background: var(--soft);
+}
+.annual-map-switch-btn {
+ min-height: var(--control-compact);
+ padding: 4px 14px;
+ border: 0;
+ border-radius: 999px;
+ background: transparent;
+ color: var(--muted);
+ font: inherit;
+ font-size: var(--annotation-font);
+ font-weight: 600;
+ cursor: pointer;
+ touch-action: manipulation;
+}
+.annual-map-switch-btn[aria-pressed='true'] {
+ background: var(--surface);
+ color: var(--accent);
+ box-shadow: 0 1px 4px #0001;
+}
+.annual-map-switch-btn:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
+}
+.annual-map-panel {
+ display: grid;
+ gap: var(--space-1);
+}
+.annual-maps[data-annual-map-view='china'] .annual-map-panel[data-annual-map-panel='shanghai'],
+.annual-maps[data-annual-map-view='shanghai'] .annual-map-panel[data-annual-map-panel='china'] {
+ display: none;
+}
+.annual-place-actions {
+ display: grid;
+ gap: 8px;
+ justify-items: start;
+}
+.annual-mini-switch-group {
+ display: inline-flex;
+ gap: 2px;
+ margin-bottom: 6px;
+ padding: 2px;
+ border: 1px solid var(--line);
+ border-radius: 999px;
+ background: var(--soft);
+}
+.annual-mini-switch {
+ min-height: var(--control-compact);
+ padding: 2px 12px;
+ border: 0;
+ border-radius: 999px;
+ background: transparent;
+ color: var(--muted);
+ font: inherit;
+ font-size: var(--annotation-font);
+ font-weight: 600;
+ cursor: pointer;
+}
+.annual-mini-switch.is-active,
+.annual-mini-switch[aria-pressed='true'] {
+ background: var(--surface);
+ color: var(--accent);
+}
+.annual-mini-switch:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
 }
 @media (min-width: 900px) {
  .annual-summary-layout {
@@ -4520,6 +4616,7 @@ body:has(.trip-dialog[open], .annual-card[open]) {
 }
 #report-preview-layout {
  width: auto;
+ max-width: min(46vw, 12rem);
 }
 .trip-share-options {
  display: flex;
@@ -4551,6 +4648,15 @@ body:has(.trip-dialog[open], .annual-card[open]) {
  border-radius: var(--panel-radius);
  background: var(--canvas);
 }
+.report-preview-image.annual-slides {
+ touch-action: pan-y pinch-zoom;
+ user-select: none;
+}
+#report-preview-position {
+ text-align: center;
+ font-variant-numeric: tabular-nums;
+ color: var(--muted);
+}
 .report-preview-image canvas {
  display: block;
  width: 100%;
@@ -4570,6 +4676,18 @@ body:has(.trip-dialog[open], .annual-card[open]) {
 #report-preview-title {
  min-width: 0;
  overflow-wrap: anywhere;
+}
+@media (max-width: 360px) {
+ .report-preview-dialog .atlas-dialog-head {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+ }
+ #report-preview-title {
+  flex: 1 1 100%;
+ }
+ .report-preview-dialog .report-actions {
+  margin-left: auto;
+ }
 }
 #report-preview-save {
  display: inline-flex;

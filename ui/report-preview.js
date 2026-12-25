@@ -7,8 +7,55 @@ export function createReportPreview({ $, clearTripExportMap }) {
   reportPreviewStatus = $('report-preview-status');
  const layout = $('report-preview-layout');
  const share = $('report-share');
- const partnerOptions = $('report-partner-options'),
-  partnersToggle = $('report-preview-partners');
+ const position = $('report-preview-position');
+ const ANNUAL_LAYOUTS = [
+  ['card', '数据洞察'],
+  ['national', '全国足迹'],
+  ['shanghai', '上海足迹'],
+ ];
+ const TRIP_LAYOUTS = [
+  ['full', '完整'],
+  ['card', '4:5'],
+ ];
+ let annualPreview = false;
+ function setLayoutOptions(options, selected) {
+  layout.innerHTML = options
+   .map(([value, label]) => '<option value="' + value + '">' + label + '</option>')
+   .join('');
+  layout.value = selected;
+ }
+ let gesture = null;
+ function step(delta) {
+  if (!annualPreview || !reportPreviewDialog.open) return;
+  const next = (layout.selectedIndex + delta + ANNUAL_LAYOUTS.length) % ANNUAL_LAYOUTS.length;
+  layout.value = ANNUAL_LAYOUTS[next][0];
+  return layout.onchange();
+ }
+ reportPreviewImage.addEventListener('keydown', event => {
+  if (!annualPreview || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  event.preventDefault();
+  step(event.key === 'ArrowRight' ? 1 : -1);
+ });
+ reportPreviewImage.addEventListener('pointerdown', event => {
+  if (!annualPreview || !event.isPrimary || event.button !== 0) {
+   gesture = null;
+   return;
+  }
+  gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  reportPreviewImage.setPointerCapture?.(event.pointerId);
+ });
+ reportPreviewImage.addEventListener('pointermove', event => {
+  if (gesture?.id !== event.pointerId) return;
+  const dy = Math.abs(event.clientY - gesture.y);
+  if (dy > 12 && dy > Math.abs(event.clientX - gesture.x)) gesture = null;
+ });
+ reportPreviewImage.addEventListener('pointercancel', () => { gesture = null; });
+ reportPreviewImage.addEventListener('pointerup', event => {
+  if (gesture?.id !== event.pointerId) return;
+  const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+  gesture = null;
+  if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+ });
  function resetShare() {
   share.hidden = true;
   share.onclick = null;
@@ -22,6 +69,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
    if (!navigator.canShare({ files })) return;
    share.hidden = false;
    share.onclick = async () => {
+    if (!current()) return;
     try {
      await navigator.share({ files });
     } catch (error) {
@@ -62,14 +110,14 @@ export function createReportPreview({ $, clearTripExportMap }) {
  function openReportPreview(title, trip, renderPreview) {
   $('report-preview-title').textContent = title;
   $('trip-share-options').hidden = !trip;
-  // The annual companion-count switch is independent of the trip options and
-  // always starts off for each new preview; switching layout keeps it.
-  partnerOptions.hidden = Boolean(trip);
-  partnersToggle.checked = false;
-  partnersToggle.onchange = trip ? null : renderPreview;
+  annualPreview = !trip;
+  gesture = null;
+  position.hidden = trip;
+  position.textContent = '';
+  reportPreviewImage.classList.toggle('annual-slides', annualPreview);
+  setLayoutOptions(trip ? TRIP_LAYOUTS : ANNUAL_LAYOUTS, trip ? 'full' : 'card');
   reportPreviewSave.disabled = true;
-  layout.value = 'full';
-  layout.onchange = renderPreview;
+  layout.onchange = () => renderPreview();
   reportPreviewDialog.showModal();
   return renderPreview();
  }
@@ -90,13 +138,18 @@ export function createReportPreview({ $, clearTripExportMap }) {
    if (typeof requestAnimationFrame === 'function')
     await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
    if (!current()) return;
-   const result = await render(current, layout.value);
+   const selected = layout.value;
+   const result = await render(current, selected);
    if (!current()) return;
    result.canvas.setAttribute('role', 'img');
    result.canvas.setAttribute('aria-label', result.label);
    reportPreviewImage.replaceChildren(result.canvas);
    reportPreviewImage.scrollTop = 0;
    reportPreviewImage.hidden = false;
+   if (annualPreview) {
+    const index = ANNUAL_LAYOUTS.findIndex(([key]) => key === selected);
+    position.textContent = (index + 1) + ' / ' + ANNUAL_LAYOUTS.length + '　左右滑动切换';
+   }
    preparedReport = result;
    void prepareShare(result, current);
    reportPreviewSave.disabled = false;
@@ -105,6 +158,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
    if (!current()) return;
    reportPreviewImage.replaceChildren();
    reportPreviewImage.hidden = true;
+   position.textContent = '';
    reportPreviewStatus.textContent = errorMessage();
   } finally {
    if (current()) reportPreviewImage.setAttribute('aria-busy', 'false');
@@ -117,9 +171,11 @@ export function createReportPreview({ $, clearTripExportMap }) {
   preparedReport = null;
   resetShare();
   layout.onchange = null;
-  partnersToggle.onchange = null;
-  partnersToggle.checked = false;
-  partnerOptions.hidden = true;
+  annualPreview = false;
+  gesture = null;
+  position.hidden = true;
+  position.textContent = '';
+  reportPreviewImage.classList.remove('annual-slides');
   clearTripExportMap();
   reportPreviewImage.replaceChildren();
   reportPreviewImage.hidden = true;

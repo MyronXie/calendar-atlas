@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {cityKey,drawAnnualImage,drawAnnualMap,drawShanghaiMap,mapAttribution,layoutMapLabels,shanghaiDistricts,shanghaiMapPlaces,shanghaiMetroLayers} from '../lib/annual-review.js';
+import {cityKey,drawAnnualMap,drawNationalFootprintMap,drawShanghaiMap,mapAttribution,layoutMapLabels,shanghaiDistricts,shanghaiMapPlaces,shanghaiMetroLayers} from '../lib/annual-review.js';
+import {formatVisitMonths,formatVisitDay,footprintEntryText,footprintIndexEntries,footprintIndexLayout,annualPalette,annualV3Palette,drawShanghaiLegend} from '../lib/map-shared.js';
 import {containsPoint,gcjToWgs} from '../lib/geo.js';
 import {palettes} from '../lib/appearance.js';
 import {createMapGeometry} from '../ui/map-geometry.js';
@@ -55,15 +56,30 @@ for(const [name,crossing] of [['南浦大桥','bridge'],['杨浦大桥','bridge'
 const palette = palettes.green;
 
 function recordingCanvas() {
-  const canvas = {images:[],texts:[],rects:[],strokes:[],widths:[],fills:[],pathCount:0,getContext:()=>ctx};
+ const canvas = {images:[],texts:[],rects:[],strokes:[],widths:[],alphas:[],fills:[],gradients:[],pathCount:0,getContext:()=>ctx};
   const ctx = {
+    globalAlpha:1,
+    scale(){},
     beginPath(){}, moveTo(){canvas.pathCount++;}, lineTo(){}, closePath(){}, fill(){canvas.fills.push(this.fillStyle);},
-    stroke(){canvas.strokes.push(this.strokeStyle);canvas.widths.push(this.lineWidth);}, strokeText(){},
+    stroke(){canvas.strokes.push(this.strokeStyle);canvas.widths.push(this.lineWidth);canvas.alphas.push(this.globalAlpha??1);}, strokeText(){},
     strokeRect(){}, arc(){}, rect(){}, setLineDash(){}, clip(){}, save(){}, restore(){},
-    fillRect(x,y,width,height){canvas.rects.push({color:this.fillStyle,x,y,width,height});},
+  fillRect(x,y,width,height){canvas.rects.push({color:this.fillStyle,x,y,width,height});},
+  createRadialGradient(){
+   const gradient={stops:[],addColorStop(offset,color){this.stops.push([offset,color]);}};
+   canvas.gradients.push(gradient);
+   return gradient;
+  },
     measureText(text){return {width:String(text).length * 12};},
-    fillText(text,x,y){canvas.texts.push({text,x,y,font:this.font});},
-    drawImage(image,x,y,width,height){canvas.images.push({image,x,y,width,height});},
+    fillText(text,x,y){canvas.texts.push({text,x,y,font:this.font,color:this.fillStyle,align:this.textAlign});},
+    drawImage(image,...args){
+      if(args.length>=8){
+        const [sx,sy,sw,sh,x,y,width,height]=args;
+        canvas.images.push({image,sx,sy,sw,sh,x,y,width,height});
+      }else{
+        const [x,y,width,height]=args;
+        canvas.images.push({image,x,y,width,height});
+      }
+    },
   };
   return canvas;
 }
@@ -173,56 +189,201 @@ assert.equal(clusteredDots.filter(p=>p.name==='中心点位').length,2);
 assert.ok(clusteredDots.some(p=>p.names?.includes('附近甲')&&p.names.includes('附近乙')));
 assert.ok(!clusteredDots.some(p=>p.names?.includes('中心点位')));
 
-const poster = recordingCanvas();
-const report = {
-  heading:'跨年统计', dates:'2025年12月1日 – 2026年2月1日',
-  coverage:'1 个省份 · 1 个城市', shanghaiCoverage:'已标注2个地点',monthTitle:'月度分布（按月份汇总）',
-  months:[2,...Array(11).fill(0)],
-  stats:[['事件',2],['记录天数',2],['到访地点',2],['同伴',1]],
-  top:[['中心点位',1],['外围点位',1]],
-  highlight:true,
-};
-drawAnnualImage(poster,report,nationalMap,shanghaiMap,palette);
-assert.deepEqual(poster.images.map(entry=>entry.image),[nationalMap,shanghaiMap]);
-const stats = poster.rects.filter(r=>r.color===palette.soft&&r.height===80);
-assert.equal(stats.length,4);
-assert.equal(new Set(stats.map(r=>r.y)).size,1);
-const nationalHeading=poster.texts.find(t=>t.text==='全国足迹：');
-const coverage=poster.texts.find(t=>t.y===nationalHeading.y&&t.text==='1');
-const legend=poster.texts.find(t=>t.text==='到访城市');
-assert.ok(nationalHeading.x<coverage.x);
-assert.equal(legend,undefined);
-assert.match(coverage.font,/^700 /);
-assert.ok(poster.texts.some(t=>t.text===report.dates));
-const shanghaiHeading=poster.texts.find(t=>t.text==='上海足迹：');
-const shanghaiCount=poster.texts.find(t=>t.y===shanghaiHeading.y&&t.text==='2');
-const credit=poster.texts.find(t=>t.text===mapAttribution);
-assert.ok(shanghaiHeading.x<shanghaiCount.x&&shanghaiCount.x<credit.x);
-assert.equal(shanghaiHeading.y,shanghaiCount.y);
-assert.ok(credit.y>shanghaiHeading.y);
-assert.match(shanghaiCount.font,/^700 /);
-assert.ok(poster.fills.includes(palette.highlight));
-const chart=poster.texts.find(t=>t.text===report.monthTitle), top=poster.texts.find(t=>t.text==='常去地点 Top 5');
-assert.equal(chart.y,top.y);
-assert.ok(chart.x<top.x);
-assert.match(poster.texts.find(t=>t.text==='中心点位').font,/^600 /);
-for (const removed of ['常同行同伴','地点类型','国家/地区','最长连续天数','周末事件','指定事件范围总结','到访地点/新地点','地铁费用（元）','(-1)','(1)']) {
-  assert.ok(!poster.texts.some(t=>t.text===removed));
-}
-assert.ok(poster.texts.every(t=>t.y<poster.height-20),'The final ranking rows must fit in the exported image');
+// ---------- month formatting and footprint index helpers ----------
+assert.equal(formatVisitMonths([]), '');
+assert.equal(formatVisitMonths([{year:2026,month:1},{year:2026,month:3},{year:2026,month:4},{year:2026,month:12}]), '1、3–4、12月');
+assert.equal(formatVisitMonths([{year:2025,month:12},{year:2026,month:1},{year:2026,month:2},{year:2026,month:5}]), '2025.12–2026.2、2026.5');
+assert.equal(formatVisitMonths([{year:2026,month:2},{year:2026,month:1},{year:2026,month:1}]), '1–2月');
+assert.equal(formatVisitMonths([{year:2026,month:1},{year:2026,month:3}]), '1、3月','gaps are never filled as a range');
+assert.equal(formatVisitMonths([{year:2026,month:1}],{includeYear:true}), '2026.1');
+assert.equal(formatVisitMonths([{year:2026,month:13},{year:'x',month:1}]), '','invalid month entries are ignored');
+assert.equal(formatVisitDay(Date.UTC(2026,0,3)), '1月3日');
+assert.equal(formatVisitDay(Date.UTC(2025,11,20),{includeYear:true}), '2025.12.20');
+assert.equal(formatVisitDay(null), '');
+const crossEntries=footprintIndexEntries({
+ start:new Date(2025,11,1),end:new Date(2026,1,28),custom:true,
+ footprints:{
+  overseas:[{country:'日本',name:'东京都',months:[{year:2025,month:12},{year:2026,month:1}],days:2,events:2,firstDay:Date.UTC(2025,11,20)}],
+  unlocatedCities:[{name:'某地',months:[{year:2026,month:2}],days:1,events:1,firstDay:Date.UTC(2026,1,10)}],
+ },
+},{
+ index:[
+  {number:2,name:'杭州',months:[{year:2026,month:1}],days:2,events:2,firstDay:Date.UTC(2026,0,15)},
+  {number:1,name:'上海',months:[{year:2026,month:1}],days:3,events:2,firstDay:Date.UTC(2026,0,5)},
+ ],
+});
+assert.deepEqual(crossEntries.map(footprintEntryText),[
+ '境外 · 日本·东京都 · 2025.12–2026.1 · 2 天',
+ '上海 · 2026.1 · 3 天',
+ '杭州 · 2026.1 · 2 天',
+ '未定位 · 某地 · 2026.2 · 1 天',
+]);
+assert.deepEqual(crossEntries.map(entry=>entry.firstDayText),[
+ '2025.12.20','2026.1.5','2026.1.15','2026.2.10',
+],'time index sorts all entries by first visit date and keeps cross-year days');
+const narrowLayout=footprintIndexLayout(crossEntries,{width:332,maxHeight:740});
+assert.equal(narrowLayout.cols,1);
+assert.equal(narrowLayout.twoLine,true);
+assert.ok(narrowLayout.panelHeight<=740);
 
-// A numeric parenthetical addendum must not leak into the shared image over the
-// four primary numbers (the review keeps those details in the live UI only).
-const posterWithAddenda = recordingCanvas();
-drawAnnualImage(posterWithAddenda,{
- ...report,
- stats:[['事件',5,'(+3)','较上年事件数变化'],['记录天数',4],['到访地点',3,'(2)','新到访地点'],['同伴',2]],
-},nationalMap,shanghaiMap,palette);
-assert.equal(posterWithAddenda.rects.filter(r=>r.color===palette.soft&&r.height===80).length,4);
-for(const addendum of ['(+3)','(2)','较上年事件数变化','新到访地点']){
- assert.ok(!posterWithAddenda.texts.some(t=>t.text===addendum),addendum);
+// ---------- Shanghai single-view, quiet base and high-resolution options ----------
+const centerOnly=recordingCanvas();
+const centerMarkers=drawShanghaiMap(centerOnly,boundaries,landmarks,places,{
+ view:'center',showLabels:false,quietBase:true,pixelRatio:2,
+});
+assert.equal(centerOnly.width,1104);
+assert.equal(centerOnly.height,1094);
+assert.ok(centerMarkers.some(p=>p.name==='中心点位'));
+assert.ok(centerMarkers.some(p=>p.name==='环外点位'));
+assert.ok(!centerMarkers.some(p=>p.name==='外围点位'));
+assert.equal(centerOnly.texts.length,0,'centre-only quiet map hides labels');
+assert.ok(!centerOnly.strokes.includes('#a1a1a1'),'quiet base drops dark road strokes');
+assert.ok(!centerOnly.strokes.includes('#f7f7f7'),'quiet base drops white road casings');
+assert.ok(centerOnly.fills.includes('#d7e3ea'),'quiet base still paints water');
+const insetMarkers=drawShanghaiMap(recordingCanvas(),boundaries,landmarks,[
+ ...Array.from({length:7},(_,i)=>({...places[0],name:'合成'+i})),places[2],
+],{view:'city',v3:true,showLabels:false});
+assert.equal(insetMarkers.length,8,'locator preserves coincident points without aggregation');
+assert.ok(insetMarkers.every(p=>p.radius===7 && p.name));
+const inset = points => drawShanghaiMap(recordingCanvas(),boundaries,landmarks,points,{view:'city',v3:true,showLabels:false});
+assert.deepEqual(inset([]),[]);
+assert.deepEqual(inset([{name:'无效',lon:NaN,lat:0},{name:'占位',lon:0,lat:0}]),[]);
+for (const p of inset([places[0],places[0]])) {
+ assert.ok(Math.abs(p.x-276)<0.01 && Math.abs(p.y-273.5)<0.01);
 }
-assert.ok(['5','4','3','2'].every(value=>posterWithAddenda.texts.some(t=>t.text===value)));
+assert.equal(inset([places[0]]).length,1);
+assert.ok(insetMarkers.every(p=>p.x>=41 && p.x<=511 && p.y>=41 && p.y<=506));
+const locatorCanvas=recordingCanvas();
+const locatorPalette=annualV3Palette('shanghai');
+const locatorMarkers=drawShanghaiMap(locatorCanvas,boundaries,landmarks,places,{
+ view:'city',v3:true,showLabels:false,palette:locatorPalette,
+});
+assert.ok(locatorMarkers.length>0,'locator draws its valid points');
+assert.equal(locatorCanvas.gradients.length,locatorMarkers.length,'density heat stays behind every locator point');
+assert.ok(locatorCanvas.gradients.every(gradient=>gradient.stops.length===4));
+const locatorDotStrokes=locatorCanvas.strokes.slice(-locatorMarkers.length);
+assert.ok(locatorDotStrokes.every(color=>color===locatorPalette.dark),'every locator dot uses the dark theme outline');
+const locatorRiverIndex=locatorCanvas.strokes.indexOf(locatorPalette.river);
+assert.ok(locatorRiverIndex>=0,'locator draws the Huangpu River with the same city projection');
+assert.ok(locatorCanvas.widths[locatorRiverIndex]>=4,'locator river stays visible at small size');
+const locatorMetroIndex=locatorCanvas.strokes.findIndex(
+ (color,index)=>landmarks.metro.some(layer=>layer.color===color)&&locatorCanvas.widths[index]>=2&&locatorCanvas.alphas[index]>=0.5,
+);
+assert.ok(locatorMetroIndex>=0,'locator draws metro lines with enhanced visibility');
+assert.ok(locatorMetroIndex<locatorRiverIndex+2||locatorCanvas.strokes.indexOf(locatorPalette.dark)>locatorMetroIndex,
+ 'locator reference lines are drawn beneath the exact dots and heat');
+const cityOnly=recordingCanvas();
+const cityMarkers=drawShanghaiMap(cityOnly,boundaries,landmarks,places,{view:'city'});
+assert.equal(cityOnly.width,552);
+assert.equal(cityOnly.height,547);
+assert.ok(cityMarkers.some(p=>p.name==='崇明点位')&&cityMarkers.some(p=>p.name==='外围点位'));
+assert.ok(cityOnly.texts.some(t=>t.text==='崇明'));
+assert.ok(!cityOnly.texts.some(t=>t.text==='黄浦'),'city locator leaves core labels to the centre map');
+const quietMetroIndex=centerOnly.strokes.findIndex(color=>landmarks.metro.some(layer=>layer.color===color));
+assert.ok(quietMetroIndex>=0,'quiet base still draws metro lines');
+assert.ok(centerOnly.alphas[quietMetroIndex]>=0.34&&centerOnly.alphas[quietMetroIndex]<=0.45,'quiet base restores moderate metro colour');
+assert.ok(centerOnly.widths[quietMetroIndex]>=1.4,'quiet base metro strokes are readable but subordinate');
+
+// Visit-frequency sizing and the compact map legend
+const weightedCanvas=recordingCanvas();
+const weightedMarkers=drawShanghaiMap(weightedCanvas,boundaries,landmarks,[
+ {name:'中心点位',lon:121.475,lat:31.229,count:1},
+ {name:'环外点位',lon:121.375,lat:31.229,count:5},
+ {name:'边缘点位',lon:121.52,lat:31.24,count:3},
+],{view:'center'});
+const singleVisit=weightedMarkers.find(p=>p.name==='中心点位');
+const mediumVisit=weightedMarkers.find(p=>p.name==='边缘点位');
+const manyVisits=weightedMarkers.find(p=>p.name==='环外点位');
+assert.equal(singleVisit.count,1);
+assert.equal(manyVisits.count,5);
+assert.ok(singleVisit.radius<mediumVisit.radius&&mediumVisit.radius<manyVisits.radius,'dot radius follows visit-frequency tiers');
+const topWeightedCanvas=recordingCanvas();
+const topWeightedMarkers=drawShanghaiMap(topWeightedCanvas,boundaries,landmarks,[
+ {name:'中心点位',lon:121.475,lat:31.229,count:1},
+ {name:'环外点位',lon:121.375,lat:31.229,count:1},
+],{view:'center',topPlaces:new Set(['中心点位'])});
+assert.ok(topWeightedMarkers.find(p=>p.name==='中心点位').radius>topWeightedMarkers.find(p=>p.name==='环外点位').radius,'Top 5 places stay slightly larger even at one visit');
+const legendCanvas=recordingCanvas();
+const legend=drawShanghaiLegend(legendCanvas.getContext(),{x:52,y:100,colors:annualPalette(palette),showFrequency:true,showTop:true,showMetro:true});
+assert.ok(legend.width>0&&legend.height>=24);
+const legendTexts=legendCanvas.texts.map(t=>t.text);
+for(const expected of ['到访频次','1次','2–3次','4次+','常去地点','地铁']){
+ assert.ok(legendTexts.includes(expected),'Shanghai legend label: '+expected);
+}
+const metroOnlyCanvas=recordingCanvas();
+drawShanghaiLegend(metroOnlyCanvas.getContext(),{colors:annualPalette(palette),showFrequency:false});
+assert.ok(!metroOnlyCanvas.texts.some(t=>t.text==='到访频次'));
+assert.ok(metroOnlyCanvas.texts.some(t=>t.text==='地铁'));
+assert.equal(legendCanvas.strokes.filter(color=>['#E4002B','#FFD100','#5F259F'].includes(color)).length,3,'legend shows a compact metro colour sample');
+
+// ---------- National footprint map: direct city + months, no numbering, cross-year, empty ----------
+const provinceCenter=(name)=>provinces.features.find(f=>f.properties.name===name).properties.center;
+const cityCenter=(name)=>boundaries.features.find(f=>f.properties.level==='city'&&f.properties.name===name).properties.center;
+const footprintCities=[
+ {key:cityKey('上海市','上海市'),province:'上海市',city:'上海市',name:'上海',lon:provinceCenter('上海市')[0],lat:provinceCenter('上海市')[1],months:[{year:2026,month:1},{year:2026,month:3},{year:2026,month:4}],days:8,events:5,firstDay:Date.UTC(2026,0,3)},
+ {key:cityKey('浙江省','杭州市'),province:'浙江省',city:'杭州市',name:'杭州',lon:cityCenter('杭州市')[0],lat:cityCenter('杭州市')[1],months:[{year:2026,month:3}],days:2,events:2,firstDay:Date.UTC(2026,2,5)},
+ {key:cityKey('四川省','成都市'),province:'四川省',city:'成都市',name:'成都',lon:cityCenter('成都市')[0],lat:cityCenter('成都市')[1],months:[{year:2026,month:11}],days:3,events:3,firstDay:Date.UTC(2026,10,11)},
+];
+const footprintVisits={
+ provinces:new Set(footprintCities.map(c=>c.province)),
+ cities:new Set(footprintCities.map(c=>c.key)),
+ cityPoints:new Map(),
+};
+const footprintReport={
+ visits:footprintVisits,
+ footprints:{
+  cities:footprintCities,
+  overseas:[{country:'日本',name:'东京都',label:'日本·东京都',months:[{year:2026,month:7}],days:1,events:1,firstDay:Date.UTC(2026,6,18)}],
+  unlocatedCities:[],
+ },
+ start:new Date(2026,0,1),end:new Date(2026,11,31),
+};
+const footprintCanvas=recordingCanvas();
+const footprintInfo=drawNationalFootprintMap(footprintCanvas,provinces,boundaries,footprintReport,palette,{
+ width:976,height:550,focusVisitedCities:true,
+});
+assert.equal(footprintCanvas.width,976);
+assert.equal(footprintCanvas.height,550);
+assert.equal(footprintInfo.labels.length,3);
+assert.ok(footprintCanvas.texts.some(t=>t.text==='上海'&&Number.isFinite(t.y)));
+assert.equal(footprintInfo.index.length,0);
+assert.equal(footprintInfo.labels.find(d=>d.name==='上海').secondLine,'1、3–4月');
+const nanchang=drawNationalFootprintMap(recordingCanvas(),provinces,boundaries,{
+ ...footprintReport,footprints:{cities:[{...footprintCities[1],name:'南昌',lon:cityCenter('南昌市')[0],lat:cityCenter('南昌市')[1]}]},
+},palette,{width:976,height:550});
+assert.equal(nanchang.labels[0].secondLine,'3月');
+assert.equal(footprintInfo.labels.find(d=>d.name==='杭州').secondLine,'3月 · 2 天');
+assert.equal(footprintInfo.labels.find(d=>d.name==='成都').secondLine,'11月 · 3 天');
+for(const {box} of footprintInfo.labels){
+ assert.ok(box.left>=0&&box.right<=976&&box.top>=0&&box.bottom<=550);
+}
+const crossFootprint=recordingCanvas();
+const crossFootprintInfo=drawNationalFootprintMap(crossFootprint,provinces,boundaries,{
+ visits:footprintVisits,
+ footprints:{
+  cities:[{...footprintCities[1],months:[{year:2025,month:12},{year:2026,month:1},{year:2026,month:3}],days:4,firstDay:Date.UTC(2025,11,20)}],
+  overseas:[],unlocatedCities:[],
+ },
+ start:new Date(2025,11,1),end:new Date(2026,1,28),custom:true,
+},palette,{width:976,height:550,focusVisitedCities:true,maxDirect:4});
+assert.equal(crossFootprintInfo.labels[0].secondLine,'2025.12–2026.1、2026.3 · 4 天');
+assert.ok(crossFootprint.texts.some(t=>t.text.includes('2025.12–2026.1')));
+const emptyFootprint=recordingCanvas();
+const emptyFootprintInfo=drawNationalFootprintMap(emptyFootprint,provinces,boundaries,{
+ visits:{provinces:new Set(),cities:new Set(),cityPoints:new Map()},
+ footprints:{cities:[],overseas:[],unlocatedCities:[]},
+},palette,{width:976,height:550,focusVisitedCities:false});
+assert.equal(emptyFootprintInfo.direct.length,0);
+assert.equal(emptyFootprintInfo.index.length,0);
+assert.equal(emptyFootprint.texts.length,0);
+const seaFootprint=recordingCanvas(),noSeaFootprint=recordingCanvas();
+drawNationalFootprintMap(seaFootprint,provinces,boundaries,footprintReport,palette,{width:976,height:550,includeSouthChinaSea:true});
+drawNationalFootprintMap(noSeaFootprint,provinces,boundaries,footprintReport,palette,{width:976,height:550,includeSouthChinaSea:false});
+assert.ok(noSeaFootprint.pathCount<seaFootprint.pathCount,'南海诸岛层选项仍生效');
+const hiFootprint=recordingCanvas();
+drawNationalFootprintMap(hiFootprint,provinces,boundaries,footprintReport,palette,{width:976,height:550,pixelRatio:2});
+assert.equal(hiFootprint.width,1952);
+assert.equal(hiFootprint.height,1100);
 
 // ---------- Aggregation: same-period vs whole-year deltas (synthetic data) ----------
 const {createAnnualData}=await import('../ui/annual-data.js');
@@ -230,7 +391,10 @@ const day=(year,month,date)=>new Date(year,month-1,date);
 const mkEvent=(year,month,date,places=[],partners=[])=>({
  start:day(year,month,date),end:day(year,month,date+1),places,partners,title:'合成事件',
 });
-function annualHarness(events,{yearMin,yearMax,now,split=false,merge=false}){
+function annualHarness(events,{
+ yearMin,yearMax,now,split=false,merge=false,
+ china=null,boundaries:mapBoundaries=null,baseCoords=new Map(),positions=new Map(),
+}={}){
  const flags={'split-trip-days':split,'merge-same-day':merge};
  const $=id=>({checked:Boolean(flags[id]),value:''});
  return createAnnualData({
@@ -243,10 +407,10 @@ function annualHarness(events,{yearMin,yearMax,now,split=false,merge=false}){
   getTimelineEvents(){return events;},
   getYearBounds(){return {yearMin,yearMax};},
   getRules(){return {};},
-  getChina(){return null;},
-  getCityBoundaries(){return null;},
-  getBaseCoords(){return new Map();},
-  pos(){return null;},
+  getChina(){return china;},
+  getCityBoundaries(){return mapBoundaries;},
+  getBaseCoords(){return baseCoords;},
+  pos(name){return positions.get(name)||null;},
   getAvailableYears(){return [];},
   activityStats(evs,rows,places){
    return [
@@ -458,4 +622,266 @@ const withNote=(event,note)=>({...event,note});
  assert.equal(report.details.places.newCount,0);
  assert.deepEqual(report.details.places.newSamples,[]);
  assert.deepEqual(report.details.partners,[]);
+}
+
+// ---------- Top-level insights: revisits, weekend days, shared months ----------
+// A revisit needs a different date *and* a different event for the same main
+// name; a place first recorded this period can also be a new revisit; weekend
+// days are the deduplicated Sat/Sun active days; shared months count distinct
+// year-months per partner, descending.
+{
+ const now=day(2025,12,31);
+ const events=[
+  mkEvent(2024,6,1,['老地方']), // history makes 老地方 old, but not a new place
+  mkEvent(2025,1,4,['老地方','新聚点'],['小赵']), // Sat
+  mkEvent(2025,1,5,['新聚点'],['小赵','小钱']), // Sun
+  mkEvent(2025,1,10,['老地方'],['小钱']), // Fri
+  mkEvent(2025,2,1,['老地方'],['小赵']), // Sat
+ ];
+ const data=annualHarness(events,{yearMin:2024,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ assert.deepEqual(new Set(report.insights.revisits),new Set(['老地方','新聚点']));
+ assert.equal(report.insights.weekendDays,3,'Jan 4, Jan 5 and Feb 1 are the only deduplicated weekend active days');
+ assert.deepEqual(report.insights.sharedMonths,[['小赵',2],['小钱',1]],'partners rank by distinct shared year-months');
+ assert.equal(report.insights.newRevisits,1,'新聚点 is both a new place and a revisit, 老地方 is old');
+}
+
+// A multi-day trip is one event spread over several dates, so it is not a
+// revisit; two events on the same day are also not a revisit (needs both).
+{
+ const now=day(2025,12,31);
+ const trip={
+  title:'丁地之旅',start:day(2025,3,8),end:day(2025,3,10),places:['丁地'],partners:[],
+  note:'【3/8】\nPlace：丁地\n【3/9】\nPlace：丁地',
+ };
+ const data=annualHarness([
+  trip,
+  mkEvent(2025,4,5,['同日地']),
+  mkEvent(2025,4,5,['同日地']),
+ ],{yearMin:2024,yearMax:2025,now,split:true});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ assert.ok(!report.insights.revisits.includes('丁地'),'a multi-day trip stays one event');
+ assert.ok(!report.insights.revisits.includes('同日地'),'two same-day events do not revisit');
+ assert.deepEqual(report.insights.revisits,[]);
+}
+
+// Custom periods still compute revisits but never derive new revisits.
+{
+ const now=day(2025,12,31);
+ const data=annualHarness([
+  mkEvent(2025,1,4,['甲地']),
+  mkEvent(2025,2,8,['甲地']),
+ ],{yearMin:2024,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-03-31',true),false);
+ assert.deepEqual(report.insights.revisits,['甲地']);
+ assert.equal(report.insights.newRevisits,null,'custom periods never compute new revisits');
+}
+
+// Shared months distinguish the same calendar month across different years.
+{
+ const now=day(2026,6,15);
+ const data=annualHarness([
+  mkEvent(2025,12,20,['戊地'],['小周']),
+  mkEvent(2026,1,20,['戊地'],['小周']),
+ ],{yearMin:2025,yearMax:2026,now});
+ const report=data.annualStats(data.reviewPeriod('2025-12-01','2026-01-31',true),false);
+assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-01 are separate months');
+}
+
+// ---------- Footprints + Shanghai district statistics from real occurrence rows ----------
+{
+ const {reviewMapOptions}=await import('../ui/state.js');
+ const districtPosition=(name)=>{
+  const feature=boundaries.features.find(f=>f.properties.province==='上海市'&&f.properties.name===name);
+  const [lon,lat]=feature.properties.center;
+  const [wgsLat,wgsLon]=gcjToWgs(lat,lon);
+  return {precision:'exact',lat:wgsLat,lon:wgsLon};
+ };
+ const baseCoords=new Map([
+  ['黄浦点',{country:'中国',province:'上海市',city:'上海市',address:'上海市黄浦区合成路1号'}],
+  ['徐汇点',{country:'中国',province:'上海市',city:'上海市',address:'上海市徐汇区合成路2号'}],
+  ['浦东点',{country:'中国',province:'上海市',city:'上海市',address:'上海市浦东新区合成路3号'}],
+  ['崇明点',{country:'中国',province:'上海市',city:'上海市',address:'上海市崇明区合成路4号'}],
+  ['兜底点',{country:'中国',province:'上海市',city:'上海市',address:'上海市黄浦区兜底路5号'}],
+  ['杭州点',{country:'中国',province:'浙江省',city:'杭州市',address:'浙江省杭州市合成路6号'}],
+  ['东京点',{country:'日本',province:'东京都',city:'东京都',address:'日本东京都涩谷区合成街7号'}],
+ ]);
+ const positions=new Map([
+  ['黄浦点',districtPosition('黄浦区')],
+  ['徐汇点',districtPosition('徐汇区')],
+  ['浦东点',districtPosition('浦东新区')],
+  ['崇明点',districtPosition('崇明区')],
+  ['兜底点',{precision:'exact',lat:0,lon:0}],
+  ['杭州点',{precision:'exact',lat:30.2741,lon:120.1551}],
+  ['东京点',{precision:'exact',lat:35.6762,lon:139.6503}],
+ ]);
+ const events=[
+  mkEvent(2025,12,20,['黄浦点']), // earlier baseline only
+  mkEvent(2026,1,10,['黄浦点','徐汇点']),
+  mkEvent(2026,3,5,['徐汇点','杭州点']),
+  mkEvent(2026,4,20,['浦东点','杭州点']),
+  mkEvent(2026,7,15,['东京点']),
+  mkEvent(2026,9,9,['兜底点','崇明点']),
+ ];
+ const now=day(2026,12,25);
+ const options={yearMin:2025,yearMax:2026,now,china:provinces,boundaries,baseCoords,positions};
+ const data=annualHarness(events,options);
+ const annual=data.annualStats(data.reviewPeriod('2026-01-01','2026-12-31',false),true);
+ const shanghai=annual.footprints.cities.find(city=>city.name==='上海');
+ const hangzhou=annual.footprints.cities.find(city=>city.name==='杭州');
+ assert.ok(shanghai&&hangzhou,'cities are resolved from the real boundary centres');
+ assert.deepEqual(shanghai.months.map(item=>[item.year,item.month]),[[2026,1],[2026,3],[2026,4],[2026,9]],'months come only from in-period rows');
+ assert.equal(shanghai.days,4);
+ assert.equal(hangzhou.days,2);
+ assert.equal(shanghai.firstDay,Date.UTC(2026,0,10),'first visited day comes from the first in-period occurrence row');
+ assert.equal(shanghai.lastDay,Date.UTC(2026,8,9));
+ assert.equal(hangzhou.firstDay,Date.UTC(2026,2,5));
+ assert.ok(Number.isFinite(shanghai.lon)&&Number.isFinite(shanghai.lat));
+ assert.equal(annual.footprints.overseas.length,1);
+ assert.equal(annual.footprints.overseas[0].label,'日本·东京都','overseas place is kept out of domestic map points');
+ assert.deepEqual(annual.footprints.overseas[0].months.map(item=>item.month),[7]);
+ assert.equal(annual.footprints.overseas[0].firstDay,Date.UTC(2026,6,15));
+ assert.equal(annual.shanghaiPoints.find(point=>point.name==='徐汇点').count,2,'place frequency follows the visit count');
+ assert.equal(annual.shanghaiPoints.find(point=>point.name==='黄浦点').count,1);
+ assert.equal(annual.shanghaiStats.total,5);
+ assert.equal(annual.shanghaiStats.unclassified,0);
+ assert.deepEqual(
+  Object.fromEntries(annual.shanghaiStats.districts.map(item=>[item.name,item.count])),
+  {黄浦:2,徐汇:1,浦东:1,崇明:1},
+  'district counts use point-in-polygon with an address fallback',
+ );
+ // The includeChongming layer option removes Chongming from the card's stats.
+ const previous=reviewMapOptions.includeChongming;
+ try{
+  reviewMapOptions.includeChongming=false;
+  const mainland=data.annualStats(data.reviewPeriod('2026-01-01','2026-12-31',false),true);
+  assert.equal(mainland.shanghaiStats.total,4);
+  assert.ok(!mainland.shanghaiStats.districts.some(item=>item.name==='崇明'));
+  assert.equal(mainland.footprints.cities.find(city=>city.name==='上海').months.length,4,'footprints stay independent of map visibility');
+ }finally{
+  reviewMapOptions.includeChongming=previous;
+ }
+ // Cross-year custom period keeps both years on the same city's months.
+ const crossEvents=[
+  mkEvent(2025,12,20,['黄浦点']),
+  mkEvent(2026,1,10,['黄浦点']),
+  mkEvent(2026,1,20,['杭州点']),
+ ];
+ const crossData=annualHarness(crossEvents,options);
+ const crossReport=crossData.annualStats(crossData.reviewPeriod('2025-12-01','2026-01-31',true),true);
+ const crossShanghai=crossReport.footprints.cities.find(city=>city.name==='上海');
+ assert.deepEqual(crossShanghai.months.map(item=>[item.year,item.month]),[[2025,12],[2026,1]]);
+ assert.equal(crossShanghai.firstDay,Date.UTC(2025,11,20));
+ assert.equal(crossShanghai.lastDay,Date.UTC(2026,0,10));
+ assert.equal(formatVisitMonths(crossShanghai.months,{includeYear:true}),'2025.12–2026.1');
+ // Unknown places never invent coordinates or districts.
+ const unknownData=annualHarness([mkEvent(2026,5,1,['未知地'])],options);
+ const unknownReport=unknownData.annualStats(unknownData.reviewPeriod('2026-01-01','2026-12-31',false),true);
+ assert.equal(unknownReport.footprints.cities.length,0);
+ assert.equal(unknownReport.footprints.overseas.length,0);
+ assert.equal(unknownReport.footprints.unknownPlaces,1);
+ assert.equal(unknownReport.shanghaiStats.total,0);
+ const emptyData=annualHarness([],options);
+ const emptyReport=emptyData.annualStats(emptyData.reviewPeriod('2026-01-01','2026-12-31',false),true);
+ assert.deepEqual(emptyReport.footprints,{cities:[],unlocatedCities:[],overseas:[],unknownPlaces:0});
+ assert.deepEqual(emptyReport.shanghaiStats,{total:0,districts:[],unclassified:0,unlocated:0});
+}
+
+// Historical provinces: real records before the period start paint a pale
+// middle fill, future plans never count, and current-period visits win.
+{
+ const baseCoords=new Map([
+  ['沪点',{country:'中国',province:'上海市',city:'上海市'}],
+  ['京点',{country:'中国',province:'北京市',city:'北京市'}],
+  ['川点',{country:'中国',province:'四川省',city:'成都市'}],
+  ['浙点',{country:'中国',province:'浙江省',city:'杭州市'}],
+ ]);
+ const positions=new Map([
+  ['沪点',{precision:'exact',lat:31.23,lon:121.47}],
+  ['京点',{precision:'exact',lat:39.9,lon:116.4}],
+  ['川点',{precision:'exact',lat:30.67,lon:104.07}],
+  ['浙点',{precision:'exact',lat:30.27,lon:120.15}],
+ ]);
+ const now=day(2026,12,25);
+ const events=[
+  mkEvent(2026,6,1,['川点']),
+  mkEvent(2026,12,24,['京点']),
+  mkEvent(2026,12,26,['浙点']), // future plan after today, before 2027 start
+  mkEvent(2027,1,10,['川点']),
+  mkEvent(2027,2,1,['沪点']),
+ ];
+ const data=annualHarness(events,{yearMin:2026,yearMax:2027,now,china:provinces,boundaries,baseCoords,positions});
+ const report=data.annualStats(data.reviewPeriod('2027-01-01','2027-12-31',false),true);
+ assert.deepEqual(report.visits.provinces,new Set(['四川省','上海市']),'current period statistics stay unchanged');
+ assert.deepEqual(report.visits.historyProvinces,new Set(['北京市']),'history excludes future plans and current-period provinces');
+ const historyCanvas=recordingCanvas();
+ const nationalPalette=annualV3Palette('national');
+ drawAnnualMap(historyCanvas,provinces,boundaries,report.visits,nationalPalette,true,false);
+ assert.equal(historyCanvas.fills.filter(color=>color===nationalPalette.history).length,1,'only the historical non-current province uses the pale history fill');
+ assert.ok(historyCanvas.fills.includes(nationalPalette.mid),'current visited province stays highlighted');
+ assert.ok(historyCanvas.fills.includes(nationalPalette.accent),'current visited city stays the deepest fill');
+ assert.ok(historyCanvas.fills.includes(nationalPalette.soft),'never-visited provinces keep the base fill');
+ const priorityCanvas=recordingCanvas();
+ drawAnnualMap(priorityCanvas,provinces,boundaries,{
+  ...report.visits,historyProvinces:new Set(['四川省','北京市']),
+ },nationalPalette,true,false);
+ assert.equal(priorityCanvas.fills.filter(color=>color===nationalPalette.history).length,1,'current province overrides history fill');
+}
+
+// The memory day counts distinct valid places per daily occurrence row:
+// repeated names on several events count once, days without places are ignored,
+// and a tie resolves to the earliest date.
+{
+ const data=annualHarness([
+  mkEvent(2025,6,9,['甲']),
+  mkEvent(2025,6,9,['甲','乙']), // 2 distinct places
+  mkEvent(2025,6,10,['丙','丁','戊']), // 3 distinct places
+  mkEvent(2025,6,10,['丙']), // duplicate place does not add to the day
+  mkEvent(2025,6,11,[]), // no-place day never becomes the memory day
+  mkEvent(2025,6,13,['丁','戊','丙']), // ties at 3, later date loses
+ ],{yearMin:2025,yearMax:2025,now:day(2025,6,11)});
+ const report=data.annualStats(data.reviewPeriod('2025-06-09','2025-06-15',true),false);
+ assert.deepEqual(report.mostPlacesDay,{day:Date.UTC(2025,5,10),count:3});
+ assert.equal(report.monthDetails[5].places,5);
+}
+
+{
+ const events=[mkEvent(2026,1,1,['甲','乙']),mkEvent(2026,1,2,['甲','丙'])];
+ const positions=new Map([['甲',{precision:'exact',lat:0,lon:0}],['乙',{precision:'exact',lat:0,lon:1}],['丙',{precision:'exact',lat:99,lon:0}]]);
+ const data=annualHarness(events,{yearMin:2026,yearMax:2026,now:day(2026,12,25),china:provinces,boundaries,positions});
+ const run=()=>data.annualStats(data.reviewPeriod('2026-01-01','2026-12-31',false),true);
+ const far=run().farthestPlace;
+ assert.equal(far.name,'乙');
+ assert.ok(Math.abs(far.km-111.195)<0.001);
+ positions.delete('甲');
+ assert.equal(run().farthestPlace,null);
+}
+
+// Normalised spelling variants of one place dedupe inside a day; ties pick the
+// earliest day in the selected period; periods without any place return null.
+{
+ const events=[
+  mkEvent(2026,4,9,['甲','甲 ','Ａ']),
+  mkEvent(2026,4,9,['a']),
+  mkEvent(2026,4,6,['甲','乙']),
+  mkEvent(2026,4,7,[]),
+ ];
+ const data=annualHarness(events,{yearMin:2026,yearMax:2026,now:day(2026,12,25)});
+ const run=(a,b)=>data.annualStats(data.reviewPeriod(a,b,true),false).mostPlacesDay;
+ assert.deepEqual(run('2026-04-01','2026-04-30'),{day:Date.UTC(2026,3,6),count:2});
+ assert.deepEqual(run('2026-04-07','2026-04-30'),{day:Date.UTC(2026,3,9),count:2});
+ assert.equal(run('2026-05-01','2026-05-31'),null);
+}
+
+// Split-trip daily rows feed the same distinct-place count as ordinary days.
+{
+ const trip={
+  title:'丁地之旅',start:day(2026,5,1),end:day(2026,5,3),places:['甲','乙','丙'],partners:[],
+  note:'【5/1】\nPlace：甲\n【5/2】\nPlace：乙；丙',
+ };
+ const data=annualHarness([trip,mkEvent(2026,5,1,['甲','丁'])],{
+  yearMin:2026,yearMax:2026,now:day(2026,12,25),split:true,
+ });
+ const report=data.annualStats(data.reviewPeriod('2026-05-01','2026-05-31',true),false);
+ assert.deepEqual(report.mostPlacesDay,{day:Date.UTC(2026,4,1),count:2});
 }
