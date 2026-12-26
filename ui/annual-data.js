@@ -42,7 +42,7 @@ export function createAnnualData({
  function renderAnnualYearSelect(year, custom) {
   const select = $('annual-year-select');
   select.innerHTML =
-   '<option value="range">跨年统计</option>' +
+   '<option value="range">自选日期</option>' +
    getAvailableYears()
     .map((value) => '<option value="' + value + '">' + value + '年</option>')
     .join('');
@@ -64,8 +64,8 @@ export function createAnnualData({
   const start = new Date(from + 'T00:00:00'),
    end = new Date(to + 'T23:59:59.999');
   if (!from || !to || isNaN(start) || isNaN(end) || start > end) return null;
-  const heading = custom ? '跨年统计' : start.getFullYear() + ' 年度回顾';
-  const filename = custom ? '跨年统计_' + from + '_' + to : start.getFullYear() + '-年度回顾';
+  const heading = custom ? '时段回顾' : start.getFullYear() + ' 年度回顾';
+  const filename = custom ? '时段回顾_' + from + '_' + to : start.getFullYear() + '-年度回顾';
   return {
    start,
    end,
@@ -597,7 +597,8 @@ export function createAnnualData({
     places: { top: reviewTopPlaces(places), newCount: newPlaces.length, newSamples: newPlaceSamples },
     partners,
    },
-   monthTitle: start.getFullYear() !== end.getFullYear() ? '月度分布（按月份汇总）' : '月度分布',
+   monthTitle:
+    start.getFullYear() !== end.getFullYear() ? '月度分布（不同年份的同一月份合并统计）' : '月度分布',
    top: reviewTopPlaces(places),
   };
   if (!withMaps) return summary;

@@ -307,6 +307,7 @@ export function createPlaceInsights({
   const zeroLabel = RECORD_STATE_LABELS[recordState] || '暂无记录';
   const firstStamp = row.first ? compactStamp(row.first) : '';
   const lastStamp = row.last ? compactStamp(row.last) : '';
+  const sameDate = Boolean(firstStamp && lastStamp && firstStamp === lastStamp);
   const icon = (kind) =>
    '<svg class="place-meta-icon" width="12" height="12" aria-hidden="true"><use href="#icon-' +
    kind +
@@ -316,17 +317,31 @@ export function createPlaceInsights({
    count > 0
     ? [
        city ? '<span class="place-meta-city">' + E(city) + '</span>' : '',
-       '<span class="place-meta-count' + mark('count') + '">' + count + '次</span>',
-       firstStamp
+       '<span class="place-meta-count' + mark('count') + '">' + count + ' 次</span>',
+       sameDate
         ? '<span class="place-meta-date' +
-          mark('first') +
+          (sortKey === 'first' || sortKey === 'last' ? ' is-active' : '') +
           '">' +
           icon('calendar-day') +
           firstStamp +
           '</span>'
-        : '',
-       lastStamp
-        ? '<span class="place-meta-date' + mark('last') + '">' + icon('history') + lastStamp + '</span>'
+        : firstStamp
+          ? '<span class="place-meta-date' +
+            mark('first') +
+            '">' +
+            icon('calendar-day') +
+            '首次 ' +
+            firstStamp +
+            '</span>'
+          : '',
+       !sameDate && lastStamp
+        ? '<span class="place-meta-date' +
+          mark('last') +
+          '">' +
+          icon('history') +
+          '最近 ' +
+          lastStamp +
+          '</span>'
         : '',
       ]
     : [

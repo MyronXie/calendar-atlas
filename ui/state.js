@@ -45,10 +45,11 @@ export const store = {
    if (ls) {
     ls.setItem(key, text);
     memory.delete(key);
-    return;
+    return true;
    }
   } catch {}
-  memory.set(key, text);
+  if (key !== STORAGE_KEYS.savedViews) memory.set(key, text);
+  return false;
  },
  remove(key) {
   try {
@@ -67,7 +68,7 @@ export const store = {
   }
  },
  setJSON(key, value) {
-  store.set(key, JSON.stringify(value));
+  return store.set(key, JSON.stringify(value));
  },
 };
 export const STORE_SCHEMA_KEY = 'atlas-store-schema';

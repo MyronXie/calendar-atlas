@@ -167,7 +167,8 @@ try{
  await page.waitForFunction(()=>{
   const live=document.querySelector('#filter-status')?.textContent;
   const count=document.querySelector('#event-count')?.textContent.match(/^\d+/)?.[0];
-  return live==='共 '+count+' 条事件';
+  const days=document.querySelector('#timeline-day-count')?.textContent.match(/^\d+/)?.[0];
+  return live==='共 '+count+' 件事件，涉及 '+days+' 天';
  });
  const placesLoaded=page.waitForResponse('**/api/places');
  releasePlaces();
@@ -267,12 +268,14 @@ try{
   assert.ok(filteredEvents<initialEvents,'filtering by person should reduce event count');
   assert.equal(filteredEvents,renderedRows,'numeric counter must settle to the filtered row count');
   const live=await page.textContent('#filter-status');
-  assert.equal(live,'共 '+filteredEvents+' 条事件','live region should announce result count');
+ assert.equal(live,'共 '+filteredEvents+' 件事件，涉及 1 天','live region should announce result count');
   assert.equal(await page.locator('#event-count').textContent(),'1 / 2 件');
   assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'1 / 2 天');
   const fontsAfter=await Promise.all(titleSelectors.map(titleNumberFont));
   assert.deepEqual(fontsAfter,fontsBefore,'title number font sizes stay equal before/after filtering');
-  await page.locator('#showsearch').click();
+  await page.locator('#showsearch').focus();
+  await page.keyboard.press('/');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'search');
   assert.ok(await page.locator('#event-filters').isVisible());
   await page.click('#saved-views');
   await page.fill('#view-name','合成条件');
@@ -282,6 +285,20 @@ try{
   assert.equal(await readEventCount(),filteredEvents,'undo restores the previous filters');
   await page.evaluate(()=>document.querySelector('#unselect').click());
   await page.click('#saved-views');
+  await page.evaluate(()=>{
+   const save=Storage.prototype.setItem;
+   Storage.prototype.setItem=function(k,v){
+    if(k==='atlas-saved-views-v1')throw new DOMException('quota','QuotaExceededError');
+    return save.call(this,k,v);
+   };
+   window.restoreStorage=()=>{Storage.prototype.setItem=save;};
+  });
+  await page.fill('#view-name','保留输入');
+  await page.click('#save-view button[type=submit]');
+  assert.ok(await page.locator('#saved-dialog').isVisible());
+  assert.equal(await page.inputValue('#view-name'),'保留输入');
+  assert.match(await page.textContent('#saved-dialog'),/保存失败/);
+  await page.evaluate(()=>window.restoreStorage());
   await page.locator('[data-view-open]').first().click();
   assert.equal(await readEventCount(),filteredEvents,'saved filters survive clearing');
   await page.locator('#showsearch').click();
@@ -409,7 +426,7 @@ try{
  assert.equal(await page.locator('.region-highlight-label').count(),1,'one city boundary is highlighted');
  assert.equal(await page.locator('#map-title').textContent(),'地图·全国');
  await page.click('[data-insight-region-filter="cn:330400"]');
- await page.waitForFunction(()=>document.querySelector('#filter-status')?.textContent==='共 1 条事件');
+ await page.waitForFunction(()=>/^共 1 件事件，涉及 \d+ 天$/.test(document.querySelector('#filter-status')?.textContent||''));
  assert.equal(await page.locator('#events [data-event-detail]').filter({hasText:'Changed'}).count(),0);
  await page.locator('#places-filter').tap();
  assert.match(await page.locator('#place-filter-chips').textContent(),/测试同名市（浙江省）/);
@@ -432,7 +449,11 @@ try{
  await dock.evaluate(el=>{el.style.maxWidth='';});
  await page.evaluate(()=>window.dispatchEvent(new Event('resize')));
  await page.evaluate(()=>document.querySelector('#unselect').click());
- await page.waitForFunction(count=>document.querySelector('#filter-status')?.textContent==='共 '+count+' 条事件',initialEvents);
+ await page.waitForFunction(count=>{
+  const live=document.querySelector('#filter-status')?.textContent;
+  const days=document.querySelector('#timeline-day-count')?.textContent.match(/^(\d+)/)?.[1];
+  return live==='共 '+count+' 件事件，涉及 '+days+' 天';
+ },initialEvents);
  await setPlaceView(page,false); // back to 总览 (sorted place list)
  assert.deepEqual(await page.locator('#places-view > span').allTextContents(),['总览'],'view shows overview text');
  assert.equal(await page.locator('#places-levels').count(),0,'level tabs stay removed');
@@ -1032,6 +1053,12 @@ try{
  await narrow.goto('http://127.0.0.1:'+port+'/');
  await narrow.locator('#events .event').first().waitFor();
  await capture(narrow,'narrow-320');
+ await narrow.keyboard.press('/');
+ assert.equal(await narrow.evaluate(()=>document.activeElement.id),'search');
+ await narrow.click('#saved-views');
+ assert.ok((await narrow.locator('#save-view button.primary').boundingBox()).height>=44);
+ await narrow.keyboard.press('Escape');
+ await narrow.click('#showsearch');
  const go=view=>narrow.locator('[data-mobile-view="home"] [data-mobile-target="'+view+'"]').click();
  await narrow.click('#timeline-range');
  await narrow.fill('#from','2026-01-03');
@@ -1445,7 +1472,7 @@ try{
    await failureMap.locator('#map-empty').waitFor({state:'hidden'});
    const resetResults=failureMap.locator('#reset');
    await resetResults.waitFor({state:'visible'});
-   if(await resetResults.getAttribute('aria-label')==='适配结果') await resetResults.click();
+  if(await resetResults.getAttribute('aria-label')==='显示全部标记') await resetResults.click();
    await failureMap.waitForFunction(()=>{
     const map=document.querySelector('#map');
     if(!map)return false;
@@ -1693,6 +1720,27 @@ try{
     if(await review.locator('#annual-detail #annual-revisits').count())
      assert.match(await review.locator('#annual-detail #annual-revisits').textContent(),/重访 \d+ 个（其中首次 \d+）/,'revisit button carries the first-revisit count');
 
+    await review.locator('#annual-export').click();
+    const mobilePreview=review.locator('#report-preview-image');
+    await mobilePreview.locator('canvas').waitFor({timeout:20000});
+    const box=await mobilePreview.boundingBox();
+    for(const [side,label] of [[0.8,'全国足迹'],[0.2,'数据洞察']]){
+     await review.touchscreen.tap(box.x+box.width*side,box.y+box.height/2);
+     await previewReady(review,1080,1080,label);
+    }
+    const touchSession=await review.context().newCDPSession(review);
+    const touch=(type,x)=>touchSession.send('Input.dispatchTouchEvent',{
+     type,touchPoints:x?[{x:box.x+box.width*x,y:box.y+box.height/2}]:[],
+    });
+    await touch('touchStart',0.85);
+    for(const x of [0.75,0.6,0.45,0.3,0.15])await touch('touchMove',x);
+    await touch('touchEnd');
+    await previewReady(review,1080,1080,'全国足迹');
+    await review.touchscreen.tap(box.x+box.width*0.8,box.y+box.height/2);
+    await previewReady(review,1080,1080,'上海足迹');
+    await touchSession.detach();
+    await review.locator('#report-preview-close').click();
+    assert.equal(await review.locator('.annual-stat').first().evaluate(el=>getComputedStyle(el).transitionDuration),'0s');
     await review.setViewportSize({width:1280,height:900});
     await review.locator('[data-annual-stat="events"]').click();
     bars=await readBars();
@@ -1714,6 +1762,10 @@ try{
     await slideCards.nth(1).click();
     await review.waitForFunction(()=>document.querySelectorAll('#report-preview-image .annual-slide-card')[1]?.getAttribute('aria-pressed')==='true');
     assert.match(await review.locator('#report-preview-position').textContent(),/2 \/ 3/);
+    await slideCards.nth(1).press('ArrowRight');
+    assert.equal(await slideCards.nth(2).getAttribute('aria-pressed'),'true');
+    await review.keyboard.press('ArrowLeft');
+    assert.equal(await slideCards.nth(1).getAttribute('aria-pressed'),'true');
     const previewDownload=review.waitForEvent('download');
     await review.locator('#report-preview-save').click();
     assert.match((await previewDownload).suggestedFilename(),/-全国足迹\.png$/,'download follows the selected national slide');

@@ -32,6 +32,7 @@ jobs:
       - name: Check publication contents
         run: |
           rm mobile/serve.mjs
+          rm -r mobile/vendor/qrcode-terminal
           private_file=$(find mobile -type f \( -iname '*.ics' -o -iname '*.csv' -o -iname 'place.json' -o -iname 'config.json' -o -iname 'local-reference.json' -o -iname 'photo-exclusions.json' \) -print -quit)
           if [ -n "$private_file" ]; then
             echo "Refusing to publish a mobile build containing private data."

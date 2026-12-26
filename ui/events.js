@@ -65,7 +65,10 @@ export function createEventsView(deps) {
    limit = getLimit(),
    expandedEventPlaces = getExpandedEventPlaces();
   const statusEl = $('filter-status');
-  if (statusEl) statusEl.textContent = '共 ' + filtered.length + ' 条事件';
+  if (statusEl) {
+   const dayCount = new Set(rows.map((row) => dateInputValue(row.day))).size;
+   statusEl.textContent = '共 ' + filtered.length + ' 件事件，涉及 ' + dayCount + ' 天';
+  }
   const forcePlaces = appliedCriteria.some(
    (c) =>
     ['place', 'placeGroup', 'placeType', 'businessArea'].includes(c.kind) ||
@@ -77,6 +80,7 @@ export function createEventsView(deps) {
   const showPlaces = eventColumns.places || forcePlaces,
    showPeople = eventColumns.people || forcePeople;
   const suggestion = !rows.length && appliedCriteria.length ? suggestFilters() : null;
+  const onlyPreview = Boolean(getDraftCriterion()) && !activeCriteria.length;
   container.classList.toggle('hide-places', !showPlaces);
   container.classList.toggle('hide-people', !showPeople);
   const appendFrom = options.appendFrom;
@@ -185,20 +189,30 @@ export function createEventsView(deps) {
    container.innerHTML =
     rowsHtml ||
     [...selectedDays].map((day) => eventDayHeading(day, true)).join('') +
-     (appliedCriteria.length
+     (onlyPreview
       ? emptyState({
          icon: 'event',
-         text: E(suggestion?.message || '当前筛选无事件'),
-         action:
-          (suggestion
-           ? '<button type="button" class="primary" data-suggest-filter>' + E(suggestion.label) + '</button>'
-           : '') + '<button type="button" data-reset-event-filters>清除全部筛选</button>',
+         text: '没有匹配的事件',
+         action: '<button type="button" data-clear-search>清空关键词</button>',
         })
-      : emptyState({
-         icon: 'event',
-         text: '这个时段无事件',
-         action: '<button type="button" data-change-event-range>修改时间范围</button>',
-        }));
+      : appliedCriteria.length
+        ? emptyState({
+           icon: 'event',
+           text: E(suggestion?.message || '当前筛选无事件'),
+           action:
+            (suggestion
+             ? '<button type="button" class="primary" data-suggest-filter>' +
+               E(suggestion.label) +
+               '</button>'
+             : '') +
+            '<button type="button" data-reset-event-filters>清除全部筛选</button>' +
+            '<small class="empty-note">保留统计范围</small>',
+          })
+        : emptyState({
+           icon: 'event',
+           text: '这个时段无事件',
+           action: '<button type="button" data-change-event-range>修改时间范围</button>',
+          }));
   }
   $('more').hidden = rows.length <= limit;
   $('more').textContent = '加载更多事件（剩余 ' + Math.max(0, rows.length - limit) + '）';
@@ -259,6 +273,11 @@ export function createEventsView(deps) {
    resetFilters();
    $('showsearch').focus?.({ preventScroll: true });
   });
+  container.querySelector('[data-clear-search]')?.addEventListener('click', () => {
+   $('search').value = '';
+   refresh({ deferPanels: true });
+   $('search').focus?.({ preventScroll: true });
+  });
   container
    .querySelector('[data-change-event-range]')
    ?.addEventListener('click', () => $('timeline-range').click());
@@ -279,8 +298,15 @@ export function createEventsView(deps) {
   const chip = (c, attribute) => {
    const { label, icon, value } = criterionDisplay(c);
    const glyph = c.kind === 'activity' ? activityIcon(c.value) || icon : icon;
-   const action = attribute === 'data-remove-draft' ? '清除预览：' : '移除' + label + '筛选：';
-   return filterChip(attribute, action + value, glyph ? value : label + '：' + value, glyph);
+   const draft = attribute === 'data-remove-draft';
+   const action = draft ? '清除预览：' : '移除' + label + '筛选：';
+   return filterChip(
+    attribute,
+    action + value,
+    draft ? '预览' : glyph ? value : label + '：' + value,
+    glyph,
+    draft,
+   );
   };
   container.innerHTML =
    activeCriteria.map((c, i) => (showsChip(c) ? chip(c, 'data-remove-filter="' + i + '"') : '')).join('') +

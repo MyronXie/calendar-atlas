@@ -27,7 +27,7 @@ export function createRankDrawer({
  manage.onclick = () => {
   managing = !managing;
   manage.setAttribute('aria-pressed', String(managing));
-  manage.setAttribute('aria-label', managing ? '完成管理' : '管理排名');
+  manage.setAttribute('aria-label', managing ? '完成管理' : '管理排行');
   render();
  };
  function render() {
@@ -137,7 +137,7 @@ export function createRankDrawer({
   endManagement: () => {
    managing = false;
    manage.setAttribute('aria-pressed', 'false');
-   manage.setAttribute('aria-label', '管理排名');
+   manage.setAttribute('aria-label', '管理排行');
   },
  };
 }

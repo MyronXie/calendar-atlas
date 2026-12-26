@@ -42,7 +42,7 @@ async function readFiles(){
  })));
  return Object.fromEntries(entries);
 }
-async function writeFiles(files,{sourceModifiedAt={},result}={}){
+async function writeFiles(files,{sourceModifiedAt={},result,expected}={}){
  for(const source of Object.values(sources)){
   if(!Object.hasOwn(files,source.name))continue;
   try{source.parse(files[source.name]);}
@@ -54,9 +54,20 @@ async function writeFiles(files,{sourceModifiedAt={},result}={}){
  await new Promise((resolve,reject)=>{
   const transaction=db.transaction('files','readwrite');
   transaction.oncomplete=()=>resolve();
-  transaction.onabort=()=>reject(transaction.error||Error('浏览器未能保存文件，请检查站点存储后重试。'));
+  let conflict=false;
+  transaction.onabort=()=>reject(conflict?new DOMException('数据已在其他页面更新','VersionError'):transaction.error||Error('浏览器未能保存文件，请检查站点存储后重试。'));
   const store=transaction.objectStore('files');
   for(const [name,text] of Object.entries(files)){
+   // Queue checks before writes. Aborting rolls back all selected files and the receipt.
+   if(expected)for(const key of [name,dateKey(name),sourceDateKey(name)]){
+    const check=store.get(key);
+    check.onsuccess=()=>{
+     if(!conflict&&(check.result??null)!==expected[key]){
+      conflict=true;
+      transaction.abort();
+     }
+    };
+   }
    store.put(text,name);
    store.put(savedAt,dateKey(name));
    const sourceTime=sourceModifiedAt[name];
@@ -135,10 +146,10 @@ function showImport(files={},storageUnavailable=false){
  dialog.id='atlas-import-card';
  dialog.setAttribute('aria-labelledby','atlas-import-title');
  const choice=(id,icon,label,detail)=>'<button type="button" class="import-choice" id="'+id+'"><svg width="24" height="24" aria-hidden="true"><use href="#icon-'+icon+'"/></svg><span><b>'+label+'</b><small>'+detail+'</small></span></button>';
- dialog.innerHTML='<form><h2 id="atlas-import-title">导入日历足迹</h2>'
-  +'<p>数据保存在此设备上。地点与配置可稍后添加。</p>'
-  +choice('imp-package','download','从电脑导入数据包','日历、地点和配置 · JSON 或 GZIP')
-  +choice('imp-calendar','event','只导入日历','选择 ICS 日历文件')
+ dialog.innerHTML='<form><h2 id="atlas-import-title">导入数据</h2>'
+  +'<p>数据只保存在当前浏览器，清除站点数据会删除本地副本。</p>'
+  +choice('imp-package','download','导入电脑数据包','选择 .json 或 .json.gz 文件，可包含地点和配置')
+  +choice('imp-calendar','event','仅导入日历（.ics）','可稍后添加地点和配置')
   +'<input name="'+name+'" type="file" accept="'+accept+'" required hidden>'
   +'<p id="imp-msg" role="status"></p><div class="quick"><button id="imp-close" type="button">稍后再说</button>'
   +'<button id="imp-go" class="primary" type="submit" hidden>导入并进入</button></div></form>';
@@ -205,7 +216,7 @@ function showPackageImport(){
  const dialog=document.createElement('dialog');
  dialog.className='atlas-dialog';
  dialog.setAttribute('aria-labelledby','atlas-package-title');
- dialog.innerHTML='<form><header class="atlas-dialog-head"><h2 id="atlas-package-title">导入数据包</h2></header>'
+  dialog.innerHTML='<form><header class="atlas-dialog-head"><h2 id="atlas-package-title">导入电脑数据包</h2></header>'
   +'<label>数据包 <input type="file" accept=".json,.gz,application/json,application/gzip,application/x-gzip" required></label>'
   +'<p class="package-generated" hidden></p><div class="package-sources"></div><p role="status">选择从电脑下载的数据包。</p>'
   +'<div class="dialog-actions"><button type="button">关闭</button><button class="primary" disabled>更新所选数据</button></div></form>';
@@ -214,7 +225,7 @@ function showPackageImport(){
  const form=dialog.querySelector('form'),input=dialog.querySelector('input'),list=dialog.querySelector('.package-sources');
  const status=dialog.querySelector('[role="status"]'),close=dialog.querySelector('button[type="button"]');
  const apply=dialog.querySelector('.primary'),generated=dialog.querySelector('.package-generated');
- let candidate={},sourceTimes={},unchanged=[],busy=false,revision=0;
+ let snapshot,candidate={},sourceTimes={},unchanged=[],busy=false,revision=0;
  const updateApply=()=>{apply.disabled=busy||!list.querySelector('input:checked');};
  close.onclick=()=>dialog.close();
  dialog.onclose=()=>{revision++;dialog.remove();};
@@ -238,8 +249,9 @@ function showPackageImport(){
      Object.entries(pack.files).some(([name,text])=>!names.includes(name)||typeof text!=='string')){
     throw Error('数据包格式无效。');
    }
-   const current=await getStoredData();
+   const current=await readFiles();
    if(selection!==revision)return;
+   snapshot=current;
    generated.textContent='数据包生成时间：'+formattedTime(pack.generatedAt);
    generated.hidden=false;
    for(const [name,text] of Object.entries(pack.files)){
@@ -265,7 +277,7 @@ function showPackageImport(){
      label.append(checkbox,packageLabels[name]+(older?'（可能是旧版本）':present?'（替换）':'（新增）'));
     }
     const times=document.createElement('small');
-    times.textContent='电脑来源：'+formattedTime(incoming)+(present?' · 手机来源：'+formattedTime(saved):'');
+    times.textContent='包内文件修改时间：'+formattedTime(incoming)+(present?' · 本机文件来源时间：'+formattedTime(saved):'');
     row.append(label);
     if(!same){
      const counts=document.createElement('small');
@@ -295,13 +307,20 @@ function showPackageImport(){
    const updated=selected.map(({value})=>value);
    const skipped=Object.keys(candidate).filter(name=>!updated.includes(name));
    await writeFiles(Object.fromEntries(updated.map(name=>[name,candidate[name]])),{
-    sourceModifiedAt:sourceTimes,
+    expected:snapshot,sourceModifiedAt:sourceTimes,
     result:{updated:updated.map(name=>packageLabels[name]),unchanged:unchanged.map(name=>packageLabels[name]),skipped:skipped.map(name=>packageLabels[name])},
    });
    location.reload();
   }catch(error){
    busy=false;
    input.disabled=close.disabled=false;
+   if(error.name==='VersionError'){
+    storedData=null;
+    const next=revision+1;
+    await input.onchange();
+    if(next===revision&&list.childElementCount)status.textContent='数据已在其他页面更新，请重新核对后再确认。';
+    return;
+   }
    status.textContent='更新失败：'+error.message;
    updateApply();
   }

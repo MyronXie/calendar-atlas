@@ -12,6 +12,10 @@ assert.match(read('vendor/fuse.mjs'), /7\.5\.0/, 'Fuse.js should be 7.5.0');
 const qr = JSON.parse(read('vendor/qrcode-terminal/package.json'));
 assert.equal(qr.version, '0.12.0', 'qrcode-terminal should be 0.12.0');
 
+assert.ok(fs.existsSync('vendor/qrcode-terminal/LICENSE'));
+assert.match(read('tools/build-mobile.mjs'),/require\('\.\/vendor\/qrcode-terminal\/lib\/main.js'\)/);
+assert.match(read('.github/workflows/deploy-pages.yml'),/rm -r mobile\/vendor\/qrcode-terminal/);
+assert.ok(!vendorAssets.some(path=>path.includes('qrcode-terminal')));
 // Every manifest vendor asset must exist and be documented in vendor/README.md.
 const readme = read('vendor/README.md');
 for (const asset of vendorAssets) {

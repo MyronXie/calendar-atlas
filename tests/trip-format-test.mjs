@@ -3,8 +3,8 @@ import {tripColors,tripDayLabel,tripTabLabel,tripDayColor,tripDayBadge,tripDayKe
 
 assert.equal(tripColors.length,6,'six trip colours');
 assert.equal(tripDayLabel({number:null,label:'未分配'}),'未分配');
-assert.equal(tripDayLabel({number:1,label:'2024-05-03'}),'Day 1：5月3日（五）');
-assert.equal(tripDayLabel({number:12,label:'2024-01-09'}),'Day 12：1月9日（二）');
+assert.equal(tripDayLabel({number:1,label:'2024-05-03'}),'第 1 天 · 5 月 3 日（周五）');
+assert.equal(tripDayLabel({number:12,label:'2024-01-09'}),'第 12 天 · 1 月 9 日（周二）');
 assert.equal(tripTabLabel({number:null,label:'未分配'}),'未分配');
 assert.match(tripTabLabel({number:2,label:'2024-05-04'}),/5月4日/);
 assert.equal(tripDayColor({number:null}),'#6b6761');

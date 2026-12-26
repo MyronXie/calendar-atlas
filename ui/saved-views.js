@@ -77,6 +77,11 @@ export function createSavedViews({
    notify('无法打开该常用筛选，数据可能已损坏。');
   }
  }
+ function persist(views) {
+  const ok = store.setJSON(key, views);
+  $('saved-error').textContent = ok ? '' : '保存失败，请检查浏览器存储空间和权限后重试。';
+  return ok;
+ }
  function render() {
   const views = read();
   list.innerHTML = views
@@ -105,14 +110,14 @@ export function createSavedViews({
    const remove = event.target.closest('[data-view-remove]');
    if (!remove) return;
    const index = Number(remove.dataset.viewRemove);
-   const [removed] = views.splice(index, 1);
-   store.setJSON(key, views);
+   const removed = views[index];
+   if (!persist(views.filter((_, i) => i !== index))) return;
    render();
    notify('已删除常用筛选', {
     undo: () => {
      const next = read();
      next.splice(index, 0, removed);
-     store.setJSON(key, next);
+     if (!persist(next)) return;
      render();
     },
    });
@@ -121,6 +126,7 @@ export function createSavedViews({
  function show() {
   if (!range().length) return;
   render();
+  $('saved-error').textContent = '';
   input.value = '';
   $('view-recent').checked = range().join() === recentRange().join();
   dialog.showModal();
@@ -147,7 +153,7 @@ export function createSavedViews({
    partial,
    folded,
   }));
-  store.setJSON(key, [{ name, criteria, range: range(), recent: $('view-recent').checked }, ...views]);
+  if (!persist([{ name, criteria, range: range(), recent: $('view-recent').checked }, ...views])) return;
   dialog.close();
   notify('已保存常用筛选');
  };

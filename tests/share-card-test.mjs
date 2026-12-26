@@ -169,7 +169,7 @@ const custom = drawAnnualCard(
  {
   ...base,
   custom: true,
-  heading: '跨年统计',
+  heading: '时段回顾',
   dates: '2025年12月1日 – 2026年2月1日',
   delta: null,
   mostPlacesDay: { day: Date.UTC(2025, 11, 31), count: 5 },
@@ -181,7 +181,7 @@ const custom = drawAnnualCard(
  'card',
 );
 const customLabels = labelsOf(custom);
-assert.ok(customLabels.includes('Atlas · 2025年12月1日 – 2026年2月1日 年度回顾'), 'custom period header');
+assert.ok(customLabels.includes('Atlas · 2025年12月1日 – 2026年2月1日 时段回顾'), 'custom period header');
 assert.ok(customLabels.includes('2025年12月31日 · 5个地点'), 'custom memory day keeps its year and place count');
 
 for (const hidden of ['新地点', '事件同比', '首次记录', '重访']) {
@@ -228,12 +228,13 @@ for (const expected of [
  '电影',
  '看展',
  '现场音乐',
-  '年度记忆', '最忙行程', '3月6日 · 4个地点', '年度据点', '甲地', '3次',
+  '年度记忆', '单日足迹之最', '3月6日 · 4个地点', '年度据点', '甲地', '3次',
 ]) {
  assert.ok(labelsOf(featured).includes(expected), 'bottom module label: ' + expected);
 }
 assert.ok(!labelsOf(featured).includes('最忙一天'), 'the old busiest-events label is gone');
-assert.ok(!labelsOf(featured).includes('地点最多的一天'), 'the memory row is renamed to 最忙行程');
+assert.ok(!labelsOf(featured).includes('最忙行程'), 'the old memory label is gone');
+assert.ok(!labelsOf(featured).includes('地点最多的一天'), 'the memory row uses the concise label');
 assert.ok(!labelsOf(featured).includes('3月6日 · 4件'), 'the memory day now reports places, not events');
 assert.ok(!labelsOf(featured).includes('观展'), 'only top five categories are drawn');
 // Legacy rhythm layout maps onto the same featured card.
@@ -302,7 +303,7 @@ for (const kind of ['insights', 'national', 'shanghai']) {
    'wrapped place lines never collide across blocks',
   );
  }
- const dayLabel = texts.find((entry) => entry.text === '最忙行程');
+ const dayLabel = texts.find((entry) => entry.text === '单日足迹之最');
  const dayValue = texts.find((entry) => entry.text === '3月6日 · 4个地点');
  assert.ok(dayLabel && dayValue && dayValue.x - dayValue.text.length * 12 > dayLabel.x + dayLabel.text.length * 12 + 8,
   'memory day label and value keep a readable gap');

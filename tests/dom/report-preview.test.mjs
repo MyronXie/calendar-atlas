@@ -38,7 +38,19 @@ const position = $('report-preview-position');
 const image = $('report-preview-image');
 const share = $('report-share');
 const options = () => Array.from(layout.options, (o) => o.value);
-const tick = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
+async function until(ready, description) {
+ const deadline = Date.now() + 3000;
+ while (!ready()) {
+  if (Date.now() >= deadline) assert.fail('Timed out waiting for ' + description + ': ' + position.textContent + ', ' + activeLabel());
+  await new Promise(resolve => setTimeout(resolve, 5));
+ }
+}
+function slideReady(label) {
+ const index = ['card', 'national', 'shanghai'].indexOf(label) + 1;
+ return until(() => activeLabel() === label && image.getAttribute('aria-busy') === 'false' &&
+  position.textContent.startsWith(index + ' / 3') && !dialog.classList.contains('annual-grid') &&
+  !$('report-preview-save').disabled, label);
+}
 const result = (label) => {
  const canvas = document.createElement('canvas');
  canvas.toBlob = (callback) => callback(new Blob(['png-' + label], { type: 'image/png' }));
@@ -70,9 +82,10 @@ test('annual preview removes the layout dropdown and keeps a resettable position
  assert.deepEqual(options(), [], 'annual preview no longer builds layout options');
  assert.match(position.textContent, /1 \/ 3/);
  assert.match(position.textContent, /左右滑动/);
+ assert.match(position.textContent, /轻点左侧／右侧翻图/);
  assert.equal(activeLabel(), 'card');
  key('ArrowRight');
- await tick();
+ await slideReady('national');
  assert.match(position.textContent, /2 \/ 3/);
  assert.equal(activeLabel(), 'national');
  await open();
@@ -80,7 +93,8 @@ test('annual preview removes the layout dropdown and keeps a resettable position
  assert.equal(activeLabel(), 'card');
 });
 
-test('swipes wrap, vertical gestures and taps do not switch, while mouse click and keys do', async () => {
+test('swipes wrap, vertical gestures do not switch, taps advance, while mouse click and keys do', async (t) => {
+ t.mock.method(globalThis,'requestAnimationFrame',callback=>setTimeout(()=>callback(Date.now()),45));
  await open();
  swipe(5);
  swipe(60, 100);
@@ -89,31 +103,36 @@ test('swipes wrap, vertical gestures and taps do not switch, while mouse click a
  pointer('up', 20, 50);
  assert.equal(activeLabel(), 'card');
  swipe(80);
- await tick();
+ await slideReady('shanghai');
  assert.equal(activeLabel(), 'shanghai');
  swipe(-80);
- await tick();
+ await slideReady('card');
  assert.equal(activeLabel(), 'card');
  swipe(-80);
- await tick();
+ await slideReady('national');
  swipe(-80);
- await tick();
+ await slideReady('shanghai');
  assert.equal(activeLabel(), 'shanghai');
- // Touch tap keeps the old no-op behaviour, mouse click advances.
+ click(image,400);
+ assert.match(position.textContent,/3 \/ 3/);
+ // A new touch starts a fresh tap even after a swipe.
  pointer('down', 150, 150, 'touch');
  pointer('up', 150, 150, 'touch');
+ await slideReady('card');
+ // Some browsers skip click after a swipe, others deliver it late.
  click(image, 150);
- await tick();
- assert.equal(activeLabel(), 'shanghai');
+ assert.match(position.textContent,/1 \/ 3/);
+ await slideReady('card');
+ assert.equal(activeLabel(), 'card');
  await open();
  click(image, 400);
- await tick();
+ await slideReady('national');
  assert.equal(activeLabel(), 'national');
  key('End');
- await tick();
+ await slideReady('shanghai');
  assert.equal(activeLabel(), 'shanghai');
  key('Home');
- await tick();
+ await slideReady('card');
  assert.equal(activeLabel(), 'card');
 });
 
@@ -126,14 +145,14 @@ test('late render never replaces a newer selected slide', async () => {
   }),
   () => '失败',
  );
- for (let i = 0; i < 20 && !release; i++) await tick(5);
+ await until(() => release, 'slow render start');
  assert.ok(release, 'slow render started');
  key('ArrowRight');
- await tick(50);
+ await slideReady('national');
  assert.equal(activeLabel(), 'national', 'newer render wins while the old one is pending');
  release();
  await slow;
- await tick(20);
+ await slideReady('national');
  assert.equal(activeLabel(), 'national', 'stale render cannot replace the active slide');
  assert.equal($('report-preview-save').disabled, false);
 });
@@ -157,17 +176,30 @@ test('wide desktop renders three cards side by side and switching updates downlo
  const cards = [...image.querySelectorAll('.annual-slide-card')];
  assert.equal(cards.length, 3, 'all three annual layouts are rendered together on wide screens');
  assert.equal(cards[0].getAttribute('aria-pressed'), 'true');
+ assert.deepEqual(
+  cards.map((card) => card.getAttribute('aria-label')),
+  ['数据洞察，选择此图', '全国足迹，选择此图', '上海足迹，选择此图'],
+ );
+ assert.ok(cards.every((card) => card.querySelector('canvas').getAttribute('aria-hidden') === 'true'));
+ assert.equal(cards[0].querySelector('canvas').getAttribute('aria-label'), null);
+ assert.equal($('report-preview-save').getAttribute('aria-label'), '下载数据洞察 PNG');
+ assert.match(position.textContent, /点选卡片或用方向键切换/);
  assert.equal(share.hidden, true, 'data insights preview does not expose the extra share button');
  click(cards[1]);
- await tick(40);
+ await until(() => !share.hidden, 'map share');
  assert.equal(cards[1].getAttribute('aria-pressed'), 'true');
+ assert.equal($('report-preview-save').getAttribute('aria-label'), '下载全国足迹 PNG');
  assert.equal(share.hidden, false, 'national map keeps native sharing');
- assert.ok(shares.length >= 0);
+ cards[1].dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+ assert.equal(cards[2].getAttribute('aria-pressed'),'true');
+ cards[2].dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
+ await until(() => !share.hidden, 'keyboard selection share');
  await share.onclick();
  assert.deepEqual(shares, ['national.png']);
  click(cards[0]);
- await tick(40);
+ await until(() => share.hidden, 'hidden share');
  assert.equal(share.hidden, true, 'returning to data insights hides sharing again');
+ assert.equal($('report-preview-save').getAttribute('aria-label'), '下载数据洞察 PNG');
  // Saving downloads the currently active slide.
  const linkClick = window.HTMLAnchorElement.prototype.click;
  window.HTMLAnchorElement.prototype.click = function () {
@@ -179,7 +211,7 @@ test('wide desktop renders three cards side by side and switching updates downlo
  // Narrowing the viewport returns to a single active slide and keeps the selection.
  window.innerWidth = 390;
  window.dispatchEvent(new window.Event('resize'));
- await tick(220);
+ await slideReady('card');
  assert.equal(dialog.classList.contains('annual-grid'), false);
  assert.equal(image.querySelectorAll('canvas').length, 1);
  assert.equal(activeLabel(), 'card');
@@ -193,12 +225,12 @@ test('trip layout options and touch controls remain independent', async () => {
  assert.equal(layout.hidden, false);
  assert.deepEqual(options(), ['full', 'card']);
  swipe(-90);
- await tick();
+
  assert.equal(layout.value, 'full');
  assert.ok(position.hidden);
  assert.equal($('trip-share-options').hidden, false);
  layout.value = 'card';
  await layout.onchange();
- await tick(40);
+
  assert.equal(activeLabel(), 'card');
 });

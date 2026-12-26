@@ -28,7 +28,6 @@ export function createReportPreview({ $, clearTripExportMap }) {
  let previewRender = null;
  let gesture = null;
  let suppressClick = false;
- let lastPointerType = '';
  let pointerSlide = null;
  let resizeTimer = 0;
  let shareVersion = 0;
@@ -49,8 +48,27 @@ export function createReportPreview({ $, clearTripExportMap }) {
  }
  function updatePosition() {
   if (!annualPreview) return;
-  const hint = gridMode ? '　点击卡片或左右滑动切换' : '　左右滑动或点击切换';
-  position.textContent = annualIndex + 1 + ' / ' + ANNUAL_LAYOUTS.length + hint;
+  const hint = gridMode ? '点选卡片或用方向键切换' : '左右滑动，或轻点左侧／右侧翻图';
+  position.textContent = annualIndex + 1 + ' / ' + ANNUAL_LAYOUTS.length + '　' + hint;
+ }
+ function downloadName() {
+  if (annualPreview) return ANNUAL_LAYOUTS[annualIndex]?.[1] || '图片';
+  if (tripPreview) return TRIP_LAYOUTS.find(([value]) => value === layout.value)?.[1] || '行程';
+  return '图片';
+ }
+ function updateDownloadLabel() {
+  const name = downloadName();
+  const label = '下载' + name + ' PNG';
+  reportPreviewSave.setAttribute('aria-label', label);
+  reportPreviewSave.title = label;
+  const text = reportPreviewSave.querySelector?.('.report-download-label');
+  if (text) text.textContent = '下载' + name + ' PNG';
+ }
+ function resetDownloadLabel() {
+  reportPreviewSave.setAttribute('aria-label', '下载 PNG');
+  reportPreviewSave.title = '下载 PNG';
+  const text = reportPreviewSave.querySelector?.('.report-download-label');
+  if (text) text.textContent = '下载';
  }
  function applyActiveSlide() {
   if (!gridMode || preparedSlides.length !== ANNUAL_LAYOUTS.length) return;
@@ -60,6 +78,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   const result = preparedSlides[annualIndex];
   preparedReport = result;
   reportPreviewSave.disabled = !result;
+  updateDownloadLabel();
   updatePosition();
   resetShare();
   if (!result) return;
@@ -90,7 +109,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
  }
  reportPreviewImage.addEventListener('keydown', (event) => {
   if (!annualPreview || !reportPreviewDialog.open) return;
-  if (event.target?.closest?.('[data-slide]')) return;
+  const card = event.target?.closest?.('[data-slide]');
   if (event.key === 'ArrowLeft') {
    event.preventDefault();
    step(-1);
@@ -106,14 +125,15 @@ export function createReportPreview({ $, clearTripExportMap }) {
   } else if ((event.key === 'Enter' || event.key === ' ') && !gridMode) {
    event.preventDefault();
    step(1);
-  }
+  } else return;
+  if (card) reportPreviewImage.querySelector('[data-slide="' + annualIndex + '"]')?.focus();
  });
  reportPreviewImage.addEventListener('pointerdown', (event) => {
   if (!annualPreview || !event.isPrimary || event.button !== 0) {
    gesture = null;
    return;
   }
-  lastPointerType = event.pointerType || '';
+  suppressClick = false;
   const slideTarget = event.target?.closest?.('[data-slide]');
   pointerSlide = slideTarget ? Number(slideTarget.dataset.slide) : null;
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -122,7 +142,10 @@ export function createReportPreview({ $, clearTripExportMap }) {
  reportPreviewImage.addEventListener('pointermove', (event) => {
   if (gesture?.id !== event.pointerId) return;
   const dy = Math.abs(event.clientY - gesture.y);
-  if (dy > 12 && dy > Math.abs(event.clientX - gesture.x)) gesture = null;
+  if (dy > 12 && dy > Math.abs(event.clientX - gesture.x)) {
+   suppressClick = true;
+   gesture = null;
+  }
  });
  reportPreviewImage.addEventListener('pointercancel', () => {
   gesture = null;
@@ -132,28 +155,36 @@ export function createReportPreview({ $, clearTripExportMap }) {
   const dx = event.clientX - gesture.x,
    dy = event.clientY - gesture.y;
   gesture = null;
+  suppressClick = Math.max(Math.abs(dx), Math.abs(dy)) > 12;
   if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-   suppressClick = true;
-   setTimeout(() => {
-    suppressClick = false;
-   }, 0);
    step(dx < 0 ? 1 : -1);
+  } else if (!suppressClick && event.pointerType === 'touch') {
+   // A tap immediately after a swipe can end without a click.
+   suppressClick = true;
+   activateAt(event);
   }
  });
  reportPreviewImage.addEventListener('click', (event) => {
-  if (!annualPreview || !reportPreviewDialog.open || suppressClick) return;
+  if (!annualPreview || !reportPreviewDialog.open) return;
+  // The synthetic click can arrive well after pointerup. A fresh pointerdown resets this.
+  if (suppressClick) {
+   suppressClick = false;
+   if (event.detail || event.clientX || !gridMode) return;
+  }
+  activateAt(event);
+ });
+ function activateAt(event) {
   const card = event.target?.closest?.('[data-slide]');
   if (gridMode) {
    const slide = card ? Number(card.dataset.slide) : pointerSlide;
    if (Number.isFinite(slide)) selectAnnualSlide(slide);
    return;
   }
-  if (lastPointerType === 'touch') return;
   const rect = reportPreviewImage.getBoundingClientRect?.() || { left: 0, width: 0 };
   const leftHalf =
    rect.width > 0 && typeof event.clientX === 'number' && event.clientX < rect.left + rect.width / 2;
   step(leftHalf ? -1 : 1);
- });
+ }
  function resetShare() {
   shareVersion++;
   share.hidden = true;
@@ -222,11 +253,12 @@ export function createReportPreview({ $, clearTripExportMap }) {
   preparedSlides = [];
   gesture = null;
   suppressClick = false;
-  lastPointerType = '';
   pointerSlide = null;
   resetShare();
   reportPreviewDialog.classList.remove('annual-grid');
   reportPreviewImage.classList.remove('annual-grid');
+  if (trip) reportPreviewImage.removeAttribute('aria-describedby');
+  else reportPreviewImage.setAttribute('aria-describedby', 'report-preview-position');
   position.hidden = trip;
   position.textContent = '';
   reportPreviewImage.classList.toggle('annual-slides', annualPreview);
@@ -240,6 +272,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
    layout.innerHTML = '';
    layout.onchange = null;
   }
+  updateDownloadLabel();
   reportPreviewSave.disabled = true;
   reportPreviewStatus.textContent = '';
   reportPreviewDialog.showModal();
@@ -252,6 +285,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   preparedSlides = [];
   resetShare();
   reportPreviewSave.disabled = true;
+  resetDownloadLabel();
   reportPreviewStatus.textContent = '正在生成预览…';
   reportPreviewImage.setAttribute('aria-busy', 'true');
   if (!reportPreviewImage.querySelector('canvas')) {
@@ -279,10 +313,11 @@ export function createReportPreview({ $, clearTripExportMap }) {
      button.className = 'annual-slide-card';
      button.dataset.slide = String(index);
      button.setAttribute('aria-pressed', String(index === annualIndex));
-     button.setAttribute('aria-label', (result.label || ANNUAL_LAYOUTS[index][1]) + '，查看并下载');
+     button.setAttribute('aria-label', ANNUAL_LAYOUTS[index][1] + '，选择此图');
      const canvas = result.canvas;
-     canvas.setAttribute('role', 'img');
-     canvas.setAttribute('aria-label', result.label || ANNUAL_LAYOUTS[index][1]);
+     canvas.setAttribute('aria-hidden', 'true');
+     canvas.removeAttribute?.('role');
+     canvas.removeAttribute?.('aria-label');
      button.append(canvas);
      return button;
     });
@@ -302,6 +337,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
     reportPreviewImage.hidden = false;
     preparedSlides = [result];
     preparedReport = result;
+    updateDownloadLabel();
     if (annualPreview) updatePosition();
     void prepareShare(result, current, selected);
     reportPreviewSave.disabled = false;
@@ -345,6 +381,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   reportPreviewImage.hidden = true;
   reportPreviewImage.setAttribute('aria-busy', 'false');
   reportPreviewSave.disabled = true;
+  resetDownloadLabel();
   reportPreviewStatus.textContent = '';
  };
  reportPreviewSave.onclick = async () => {
@@ -357,7 +394,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
    const png = await encodePng(prepared.canvas);
    if (!current()) return;
    downloadImage(png, prepared.filename, reportPreviewDialog);
-   reportPreviewStatus.textContent = '已生成 PNG。请在浏览器的下载列表查看。';
+   reportPreviewStatus.textContent = '已生成 PNG，请到浏览器下载列表查看。';
   } catch {
    if (current())
     reportPreviewStatus.textContent = '浏览器未能保存 PNG。请关闭其他页面后重试，或用桌面浏览器导出。';

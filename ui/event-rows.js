@@ -17,9 +17,11 @@ export function createEventRows({
   const separator = title.search(/[\]】]/) + 1;
   return mark('group', group, title.slice(0, separator)) + mark('event', name, title.slice(separator));
  }
- function filterChip(attribute, label, value, icon = '') {
+ function filterChip(attribute, label, value, icon = '', draft = false) {
   return (
-   '<button type="button" ' +
+   '<button type="button"' +
+   (draft ? ' class="is-draft"' : '') +
+   ' ' +
    attribute +
    ' aria-label="' +
    E(label) +

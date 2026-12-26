@@ -10,7 +10,7 @@ export function tripDayLabel(day) {
  if (day.number === null) return day.label;
  const [, month, date] = day.label.split('-').map(Number);
  const weekday = '日一二三四五六'[new Date(day.label + 'T00:00:00Z').getUTCDay()];
- return 'Day ' + day.number + '：' + month + '月' + date + '日（' + weekday + '）';
+ return '第 ' + day.number + ' 天 · ' + month + ' 月 ' + date + ' 日（周' + weekday + '）';
 }
 export function tripTabLabel(day) {
  if (day.number === null) return escapeHtml(day.label);

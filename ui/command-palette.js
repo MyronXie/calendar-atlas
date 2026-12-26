@@ -83,22 +83,21 @@ export function createCommandPalette(deps) {
   const list = [...(extraCommands?.() || [])];
   list.push({
    label: '打开年度回顾',
-   hint: '回顾',
    keywords: 'annual review 年度 回顾',
    run: () => openAnnualReview(),
   });
-  list.push({ label: '打开行程', hint: '行程', keywords: 'trip 行程 旅行', run: () => openTrips() });
-  list.push({ label: '打开设置', hint: '设置', keywords: 'settings 设置 数据', run: () => openSettings() });
-  list.push({ label: '打开排行', hint: '排行', keywords: 'rank 排行 榜', run: () => openRank?.() });
-  list.push({ label: '打开地点', hint: '地点', keywords: 'places 地点 洞察', run: () => openPlaces?.() });
+  list.push({ label: '打开行程', keywords: 'trip 行程 旅行', run: () => openTrips() });
+  list.push({ label: '打开设置', keywords: 'settings 设置 数据', run: () => openSettings() });
+  list.push({ label: '打开排行', keywords: 'rank 排行 榜', run: () => openRank?.() });
+  list.push({ label: '打开地点', keywords: 'places 地点 洞察', run: () => openPlaces?.() });
   list.push({
    label: '切换日/夜模式',
    hint: '外观',
    keywords: 'night dark theme 夜晚 日间 主题',
    run: () => toggleNight(),
   });
-  list.push({ label: '聚焦搜索框', hint: '搜索', keywords: 'search 搜索', run: () => focusSearch() });
-  list.push({ label: '清除全部筛选', hint: '筛选', keywords: 'clear 清除 筛选', run: () => clearFilters() });
+  list.push({ label: '搜索事件', keywords: 'search 搜索', run: () => focusSearch() });
+  list.push({ label: '清除全部筛选', keywords: 'clear 清除 筛选', run: () => clearFilters() });
   if (getThemes)
    for (const [key, name] of getThemes())
     list.push({
@@ -136,7 +135,6 @@ export function createCommandPalette(deps) {
    for (const place of getPlaces())
     list.push({
      label: '筛选地点：' + place,
-     hint: '地点',
      place,
      keywords: 'place 地点 ' + place,
      run: () => setEntityFilter('places', place),

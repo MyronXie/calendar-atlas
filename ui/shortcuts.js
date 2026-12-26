@@ -1,9 +1,22 @@
+export function shiftRangeMonth([from, to], offset) {
+ const endOfMonth = (year, month) => new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+ const [y, m, d] = to.split('-').map(Number);
+ const whole = from === to.slice(0, 8) + '01' && d === endOfMonth(y, m - 1);
+ return [from, to].map((value, index) => {
+  const [year, month, day] = value.split('-').map(Number);
+  const target = month - 1 + offset;
+  const last = endOfMonth(year, target);
+  return new Date(Date.UTC(year, target, whole && index ? last : Math.min(day, last)))
+   .toISOString()
+   .slice(0, 10);
+ });
+}
 // Keyboard shortcut help overlay, opened with "?".
 export function setupShortcuts() {
  const items = [
-  ['/', '聚焦搜索框'],
+  ['/', '搜索事件'],
   ['Ctrl / Cmd + K', '打开命令面板'],
-  ['← / →', '切换到上一 / 下一个统计月份'],
+  ['← / →', '统计范围前移／后移一个月'],
   ['Esc', '关闭抽屉、弹窗或提示'],
   ['?', '显示本帮助'],
  ];

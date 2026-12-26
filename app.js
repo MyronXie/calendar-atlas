@@ -73,7 +73,7 @@ import {
 import { createCommandPalette } from './ui/command-palette.js';
 import { createEventDetail } from './ui/event-detail.js';
 import { createThemeOptions } from './ui/theme-options.js';
-import { setupShortcuts } from './ui/shortcuts.js';
+import { setupShortcuts, shiftRangeMonth } from './ui/shortcuts.js';
 import { createSavedViews } from './ui/saved-views.js';
 import { createRankDrawer } from './ui/rank.js';
 import { feature as topoFeature } from './vendor/topojson-client.mjs';
@@ -338,7 +338,7 @@ function load(text, keepRange = false, startup = false) {
  if (!next.some((event) => Number.isFinite(event.startDate?.toJSDate().getTime())))
   throw Error('没有有效事件');
  source = next;
- $('calendar-source-count').textContent = recordCount + ' 条';
+ $('calendar-source-count').textContent = recordCount + ' 条原始日历记录';
  $('timeline-range').disabled = false;
  if (!keepRange || !runtime.selectedRange.length) {
   runtime.selectedRange = recentTimeRange();
@@ -1852,7 +1852,7 @@ document.addEventListener?.('keydown', (event) => {
   target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
  if (event.key === '/' && !typing) {
   event.preventDefault();
-  $('search').focus?.();
+  focusSearch();
  }
 });
 // Arrow keys shift the selected time range by one month (outside inputs, dialogs and maps).
@@ -1866,12 +1866,7 @@ document.addEventListener?.('keydown', (event) => {
  if (!runtime.selectedRange.length) return;
  event.preventDefault();
  const offset = event.key === 'ArrowLeft' ? -1 : 1;
- const shift = (value) => {
-  const date = new Date(value + 'T00:00:00');
-  date.setMonth(date.getMonth() + offset);
-  return dateInputValue(date);
- };
- setTimeRange(shift(runtime.selectedRange[0]), shift(runtime.selectedRange[1]));
+ setTimeRange(...shiftRangeMonth(runtime.selectedRange, offset));
 });
 const mapIcons = createMapIcons({
  $,
@@ -1890,7 +1885,7 @@ function draw() {
  if (!map || $('map-body').hidden) return;
  clearTouchPreview();
  shanghaiLayerControl.hidden = mapLevel() !== 'shanghai';
- const action = mapLevel() === 'place' ? '适配结果' : '重置视野';
+ const action = mapLevel() === 'place' ? '显示全部标记' : '重置视野';
  $('reset').setAttribute('aria-label', action);
  $('reset').title = action + '，保留当前筛选';
  $('map-reset-label').textContent = action;
@@ -1904,9 +1899,9 @@ function draw() {
  }
  placeToggles.hidden = mapLevel() !== 'place';
  if (placeToggles.hidden) placeToggles.open = false;
- $('map-tiles-feedback').hidden = mapLevel() !== 'place' || !placeTileFailed;
  if (mapLevel() !== 'place') {
   $('map-empty').hidden = true;
+  $('map-tiles-feedback').hidden = true;
   drawOverview();
   return;
  }
@@ -1925,7 +1920,7 @@ function draw() {
  $('provider').disabled = false;
  $('provider').style.display = '';
  drawPlaceMarkers(placeLayerOptions.heatmap);
- $('map-empty').hidden = runtime.points.some(validCoord);
+ syncPlaceMapFeedback();
 }
 let restoreSettingsAfterPick = false;
 function finishPlacePick(latlng) {
@@ -2187,10 +2182,18 @@ function applySearchVisibility() {
  if (button) button.setAttribute('aria-pressed', String(searchOpen));
  syncEventSearchClear();
 }
-showSearchButton.onclick = () => {
- searchOpen = !searchOpen;
+function focusSearch() {
+ setMobilePane('home');
+ setSectionCollapsed('eventlist', false);
+ searchOpen = true;
  applySearchVisibility();
- if (searchOpen) $('search').focus?.({ preventScroll: true });
+ $('search').focus?.();
+}
+showSearchButton.onclick = () => {
+ if (!searchOpen) return focusSearch();
+ searchOpen = false;
+ applySearchVisibility();
+ showSearchButton.focus?.({ preventScroll: true });
 };
 applySearchVisibility();
 const filterSummary = $('filter-summary');
@@ -3397,6 +3400,13 @@ function displayPoint(lat, lon) {
   : [lat, lon];
 }
 let placeTileFailed = false;
+function syncPlaceMapFeedback() {
+ const hasPoints = runtime.points.some(validCoord);
+ $('map-empty').hidden = hasPoints;
+ $('map-tiles-feedback').hidden = mapLevel() !== 'place' || !placeTileFailed || $('map-body').hidden;
+ const status = $('map-tiles-feedback').querySelector?.('[role="status"]');
+ if (status) status.textContent = hasPoints ? '部分底图加载失败，仍可查看标记。' : '部分底图加载失败。';
+}
 $('map-tiles-retry').onclick = () => setProvider();
 $('map-tiles-change').onclick = () => {
  placeToggles.open = true;
@@ -3425,12 +3435,14 @@ function setProvider(redraw = true) {
    setProvider();
   } else if (mapLevel() === 'place') {
    placeTileFailed = true;
-   $('map-tiles-feedback').hidden = false;
+   syncPlaceMapFeedback();
   }
  });
  layer.on('tileload', () => {
   loaded = true;
-  if (tiles === layer && !placeTileFailed) $('map-tiles-feedback').hidden = true;
+  if (tiles === layer && !placeTileFailed) {
+   $('map-tiles-feedback').hidden = true;
+  }
  });
  if (previous && Boolean(previous.gcj02) !== Boolean(provider.gcj02)) {
   const { lat, lng } = map.getCenter();
@@ -3868,8 +3880,13 @@ function showDataTime(key, value) {
   return;
  }
  const clock = [date.getHours(), date.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+ const kind = mobileImport ? '本机保存' : '文件修改';
+ const stamp = dateInputValue(date).replaceAll('-', '/') + ' ' + clock;
  target.hidden = false;
- target.textContent = dateInputValue(date).replaceAll('-', '/') + ' ' + clock;
+ target.innerHTML =
+  '<span class="source-time-kind">' + kind + '</span><span class="source-time-value">' + stamp + '</span>';
+ target.title = kind + ' ' + stamp;
+ target.setAttribute('aria-label', kind + ' ' + stamp);
  target.setAttribute('datetime', date.toISOString());
 }
 async function updateDataTimes(keys = Object.keys(sourceTimeIds)) {
@@ -3945,11 +3962,15 @@ function reportSource(key, error, detail) {
   state.hidden = true;
   state.textContent = mobileImport ? '已导入' : '已读取';
   status.textContent = '';
+  if (key === 'blacklist') $('blacklist-summary').textContent = (rules.blacklist?.length || 0) + ' 条规则';
+  if (key === 'places') $('referenceinfo').textContent = reference.places.length + ' 条';
  } else if (mobileImport && error.status === 404 && !loadedSources.has(key)) {
   state.hidden = false;
   state.removeAttribute?.('data-tone');
   state.textContent = key === 'calendar' ? '未导入' : '未导入（可选）';
   status.textContent = detail || '';
+  if (key === 'blacklist') $('blacklist-summary').textContent = '';
+  if (key === 'places') $('referenceinfo').textContent = '';
  } else {
   state.hidden = false;
   state.setAttribute('data-tone', 'error');
@@ -3957,6 +3978,8 @@ function reportSource(key, error, detail) {
   const hasSavedView = loadedSources.has(key);
   state.textContent = hasSavedView ? label + '，仍显示上次数据' : label;
   status.textContent = detail || sourceErrorHelp(key, error);
+  if (!hasSavedView && key === 'blacklist') $('blacklist-summary').textContent = '';
+  if (!hasSavedView && key === 'places') $('referenceinfo').textContent = '';
   sourceProblems.set(key, state.textContent);
  }
  renderSourceAlert();
@@ -4064,7 +4087,19 @@ async function updateSource(key, button, file) {
  const status = $(sourceStatusIds[key]);
  const { route } = importTypes[key];
  const syncing = !mobileSource && button.id === 'outlook-calendar-sync';
- const label = syncing ? 'Outlook 同步' : file ? '导入' + sourceLabels[key] : '重新读取' + sourceLabels[key];
+ const label = syncing
+  ? '从 Outlook 更新'
+  : file
+    ? '导入' + sourceLabels[key]
+    : '重新读取' + sourceLabels[key];
+ if (
+  syncing &&
+  typeof globalThis.confirm === 'function' &&
+  !globalThis.confirm(
+   '将读取 Windows 经典版 Outlook 的默认日历，替换本地 atlas-data/calendar.ics（替换前自动备份到 atlas-data/.backups/）。此操作只更新本地日历，不会改动 Outlook。是否继续？',
+  )
+ )
+  return;
  const controls = document.querySelectorAll('[data-meta="' + key + '"],[data-upload-source="' + key + '"]');
  busySources.add(key);
  for (const control of controls) control.disabled = true;
@@ -4087,7 +4122,7 @@ async function updateSource(key, button, file) {
   reloading = true;
   await reloadSource(key);
   reportSource(key);
-  if (syncing) showSourceToast('Outlook 日历已同步');
+  if (syncing) showSourceToast('已从 Outlook 更新本地日历');
   else if (file) {
    const detail =
     key === 'calendar'
@@ -4100,14 +4135,16 @@ async function updateSource(key, button, file) {
  } catch (error) {
   if (reloading) {
    const detail = syncResult
-    ? 'Outlook 已同步，页面读取失败。请点击「重新读取」。'
+    ? '已从 Outlook 更新本地日历，但页面未能加载。请点击「重新读取」。'
     : file
-      ? '文件已导入，页面读取失败。请点击「重新读取」。'
+      ? mobileImport
+        ? '文件已保存，但页面未能加载。请刷新页面，无需再次导入。'
+        : '文件已保存，但页面未能加载。请点击「重新读取」。'
       : label + '失败：' + error.message + '。' + sourceErrorHelp(key, error);
    reportSource(key, error, detail);
   } else {
    const help = syncing
-    ? '请打开经典版 Outlook，确认默认日历已同步后重试。也可导出 ICS 并手动选择。'
+    ? '请打开经典版 Outlook，确认默认日历可用后重试。也可导出 ICS 并手动选择。'
     : sourceErrorHelp(key, error);
    status.textContent = label + '失败：' + error.message + '。' + help;
   }
@@ -5111,7 +5148,17 @@ function setupAnnualDetail(report, period, palette, highlight) {
    html:
     '<div class="annual-side-head"><h4>' +
     annualMetricMeta.events.sideTitle +
-    '</h4><span class="annual-side-hint">按事件计数</span></div>' +
+    '</h4><span class="annual-side-hint">' +
+    E(
+     [
+      '按事件计数',
+      '仅列已识别类别',
+      (details.categories?.length || 0) > barLimit() ? '前 ' + barLimit() + ' 项' : '',
+     ]
+      .filter(Boolean)
+      .join(' · '),
+    ) +
+    '</span></div>' +
     (details.categories?.length
      ? barChart(details.categories, { limit: barLimit(), icons: true })
      : emptyState({ icon: 'activity-compass', text: '此范围内没有识别到活动类型。' })),
@@ -5422,7 +5469,7 @@ function annualMostPlacesLabel(report) {
 function reviewHighlights(report, pastTodayEvents) {
  const memories = [];
  const busy = annualMostPlacesLabel(report);
- if (busy) memories.push(['最忙行程', busy, '']);
+ if (busy) memories.push(['单日足迹之最', busy, '']);
  const far = report.farthestPlace;
  if (far) {
   const distance = far.km < 1 ? Math.round(far.km * 1000) + ' 米' : Math.round(far.km) + ' 公里';
@@ -5438,11 +5485,14 @@ function reviewHighlights(report, pastTodayEvents) {
   memories
    .map(
     ([label, value, name]) =>
-     '<div class="annual-memory-item"><span class="annual-memory-label">' +
+     '<div class="annual-memory-item"' +
+     (label === '单日足迹之最' ? ' title="按天去重有效地点，并列取最早一天"' : '') +
+     '><span class="annual-memory-label">' +
      E(label) +
      '</span><b>' +
      E(value) +
      '</b>' +
+     (label === '单日足迹之最' ? '<span class="sr-only">按天去重有效地点，并列取最早一天</span>' : '') +
      (name ? '<span class="annual-memory-name">' + E(name) + '</span>' : '') +
      '</div>',
    )
@@ -5701,28 +5751,48 @@ function annualPeakSummary(report) {
  };
  const eventTotal = events.reduce((sum, value) => sum + value, 0);
  const placeTotal = places.reduce((sum, value) => sum + value, 0);
- if (!eventTotal && !placeTotal) return '';
+ if (!eventTotal && !placeTotal)
+  return report.custom ? '' : '<p class="annual-note">今年暂无记录，试试切换年份。</p>';
  const eventMonth = peakIndex(events);
  const placeMonth = peakIndex(places);
+ const activeMonths = events
+  .map((value, index) => index)
+  .filter((index) => events[index] || places[index] || days[index]);
+ const onlyMonth = activeMonths.length === 1 ? activeMonths[0] : null;
+ const monthDetail = (month) =>
+  events[month] + ' 件事件 · ' + days[month] + ' 个活跃日 · ' + places[month] + ' 个地点';
  let headline;
- if (placeTotal && eventTotal)
-  headline =
-   placeMonth === eventMonth
-    ? placeMonth + 1 + ' 月走得广，活动也多'
-    : placeMonth + 1 + ' 月走得广，' + (eventMonth + 1) + ' 月活动多';
- else if (eventTotal) headline = eventMonth + 1 + ' 月活动多';
- else headline = placeMonth + 1 + ' 月走得广';
- const parts = [];
- if (placeTotal) parts.push(placeMonth + 1 + ' 月记录了 ' + places[placeMonth] + ' 个地点');
- if (eventTotal)
-  parts.push(eventMonth + 1 + ' 月有 ' + events[eventMonth] + ' 件事，活跃日共 ' + days[eventMonth] + ' 天');
- return (
-  '<div class="annual-summary-lead"><h2>' +
-  E(headline) +
-  '</h2><p>' +
-  E(parts.join('。') + '。') +
-  '</p></div>'
- );
+ let detail;
+ if (onlyMonth !== null) {
+  headline = onlyMonth + 1 + ' 月记录';
+  detail = monthDetail(onlyMonth);
+ } else if (placeTotal && eventTotal) {
+  if (placeMonth === eventMonth) {
+   headline = placeMonth + 1 + ' 月最活跃';
+   detail = monthDetail(placeMonth);
+  } else {
+   headline = placeMonth + 1 + ' 月走得广，' + (eventMonth + 1) + ' 月活动多';
+   detail =
+    placeMonth +
+    1 +
+    ' 月 ' +
+    places[placeMonth] +
+    ' 个地点 · ' +
+    (eventMonth + 1) +
+    ' 月 ' +
+    events[eventMonth] +
+    ' 件事件、' +
+    days[eventMonth] +
+    ' 个活跃日';
+  }
+ } else if (eventTotal) {
+  headline = eventMonth + 1 + ' 月活动多';
+  detail = events[eventMonth] + ' 件事件 · ' + days[eventMonth] + ' 个活跃日';
+ } else {
+  headline = placeMonth + 1 + ' 月走得广';
+  detail = places[placeMonth] + ' 个地点';
+ }
+ return '<div class="annual-summary-lead"><h2>' + E(headline) + '</h2><p>' + E(detail) + '</p></div>';
 }
 function renderAnnual(year, custom = $('annual-year-select').value === 'range', selectedMonth = null) {
  annualMapResize?.disconnect();
@@ -5736,7 +5806,7 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
  $('annual-next').disabled = index <= 0;
  $('annual-prev').hidden = $('annual-next').hidden = custom;
  $('annual-range-controls').hidden = !custom;
- $('annual-title').textContent = custom ? '跨年统计' : year + ' 年度回顾';
+ $('annual-title').textContent = custom ? '时段回顾' : year + ' 年度回顾';
  renderAnnualYearSelect(year, custom);
  $('annual-status').textContent = '';
  const period = custom
@@ -5748,7 +5818,8 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
   $('annual-export').onclick = null;
   return;
  }
- if (!$('annual-map-retry').hidden) $('annual-status').textContent = '地图加载失败';
+ if (!$('annual-map-retry').hidden)
+  $('annual-status').textContent = '地图加载失败，暂时无法导出 PNG。联网后重试。';
  const mapsReady = Boolean(annualRenderer && runtime.china && runtime.cityBoundaries && shanghaiLandmarks);
  annualView.mapsReady = mapsReady;
  const report = annualStats(period, mapsReady);
@@ -6124,7 +6195,7 @@ async function loadAnnualMaps(request) {
  ]);
  if (!current()) return;
  if (loads.slice(0, 4).some(({ status }) => status === 'rejected')) {
-  status.textContent = '地图加载失败';
+  status.textContent = '地图加载失败，暂时无法导出 PNG。联网后重试。';
   retry.hidden = false;
   return;
  }
@@ -6334,13 +6405,7 @@ createCommandPalette({
  getPlaces: () => [...new Set(reference.places.map((place) => place.location))],
  getThemes: () => Object.entries(palettes).map(([key, value]) => [key, value.name]),
  clearFilters: resetFilters,
- focusSearch: () => {
-  setMobilePane('home');
-  setSectionCollapsed('eventlist', false);
-  searchOpen = true;
-  applySearchVisibility();
-  $('search').focus?.();
- },
+ focusSearch,
  notify: (message) => toast.show(message),
 });
 
@@ -6397,10 +6462,11 @@ if (mobileImport) {
   if (response.ok) {
    const result = await response.json();
    if (result) {
-    const parts = ['已导入 ' + result.updated.join('、')];
+    const parts = [];
+    if (result.updated.length) parts.push('已导入 ' + result.updated.join('、'));
     if (result.unchanged.length) parts.push(result.unchanged.join('、') + '无变化');
-    if (result.skipped.length) parts.push(result.skipped.join('、') + '未导入');
-    showSourceToast(parts.join('，'));
+    if (result.skipped.length) parts.push('已跳过' + result.skipped.join('、') + '，保留原数据');
+    if (parts.length) showSourceToast(parts.join('，'));
    }
   }
  } catch {}

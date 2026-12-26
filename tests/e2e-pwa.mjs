@@ -102,7 +102,7 @@ try{
  assert.equal(importSerious.length,0,'mobile import a11y violations: '+importSerious.map(v=>v.id).join(','));
 
  await page.click('#imp-package');
- const initial=page.getByRole('dialog',{name:'导入数据包'});
+ const initial=page.getByRole('dialog',{name:'导入电脑数据包'});
  await initial.getByRole('button',{name:'关闭',exact:true}).click();
  assert.ok(await page.locator('#imp-calendar').isVisible());
  const upload=page.locator('[data-upload-source="calendar"] + input[type="file"]');
@@ -144,7 +144,7 @@ try{
 
  assert.equal(await page.locator('#data-package-action').textContent(),'导入数据包');
  await page.evaluate(()=>document.querySelector('#data-package-action').click());
- const importDialog=page.getByRole('dialog',{name:'导入数据包'});
+ const importDialog=page.getByRole('dialog',{name:'导入电脑数据包'});
  const choose=async (data,gzip=false)=>importDialog.locator('input[type=file]').setInputFiles({
   name:'calendar-atlas-update.json'+(gzip?'.gz':''),mimeType:gzip?'application/gzip':'application/json',buffer:Buffer.from(data),
  });
@@ -157,6 +157,9 @@ try{
  assert.equal(await importDialog.getByRole('button',{name:'更新所选数据'}).isDisabled(),true);
  await choose(gzipSync(Buffer.alloc(32*1024*1024+1,65)),true);
  await importDialog.getByText('解压后的数据包超过 32 MiB。',{exact:false}).waitFor();
+ const stale=await context.newPage();
+ await stale.goto(page.url());
+ await stale.waitForSelector('#events [data-event-detail]');
  await choose(compressed,true);
  await importDialog.getByText('确认要更新的数据。').waitFor();
  await importDialog.getByText('日历（无变化）').waitFor();
@@ -165,7 +168,7 @@ try{
  await Promise.all([page.waitForEvent('load'),importDialog.getByRole('button',{name:'更新所选数据'}).click()]);
  assert.equal(await page.evaluate(async()=>(await fetch('api/config')).status),200,'selected config imported');
  assert.equal(await page.evaluate(async()=>(await fetch('api/places')).status),404,'unchecked places skipped');
- await page.getByText('已导入 配置，日历无变化，地点未导入',{exact:true}).waitFor();
+ await page.getByText('已导入 配置，日历无变化，已跳过地点，保留原数据',{exact:true}).waitFor();
  await page.evaluate(()=>document.querySelector('#data-package-action').click());
  const olderDate=new Date(Date.parse(pack.sourceModifiedAt['config.json'])-86400000).toISOString();
  await choose(JSON.stringify({
@@ -176,7 +179,37 @@ try{
  const olderConfig=importDialog.getByRole('checkbox',{name:'配置（可能是旧版本）'});
  assert.equal(await olderConfig.isChecked(),false);
  assert.equal(await importDialog.getByRole('button',{name:'更新所选数据'}).isDisabled(),true);
+ const configPack=(days)=>JSON.stringify({...pack,files:{'calendar.ics':pack.files['calendar.ics'],'config.json':pack.files['config.json']+' '.repeat(days+2)},
+  sourceModifiedAt:{'config.json':new Date(Date.parse(pack.sourceModifiedAt['config.json'])+days*86400000).toISOString()}});
+ await stale.evaluate(()=>document.querySelector('#data-package-action').click());
+ const other=stale.getByRole('dialog',{name:'导入电脑数据包'});
+ const pickOther=days=>other.locator('input[type=file]').setInputFiles({name:'test.json',mimeType:'application/json',buffer:Buffer.from(configPack(days))});
+ await pickOther(-1);
+ await other.getByText('确认要更新的数据。').waitFor();
+ assert.equal(await other.getByRole('checkbox').isChecked(),false);
+ await pickOther(1);
+ await other.getByText('配置（替换）').waitFor();
+ await Promise.all([stale.waitForEvent('load'),other.getByRole('button',{name:'更新所选数据'}).click()]);
  await olderConfig.check();
+ const commit=importDialog.getByRole('button',{name:'更新所选数据'});
+ await commit.click();
+ await importDialog.getByText(/已在其他页面更新/).waitFor({timeout:5000});
+ assert.equal(await olderConfig.isChecked(),false);
+ const savedSource=()=>page.evaluate(()=>new Promise(resolve=>{
+  const open=indexedDB.open('atlas-data');
+  open.onsuccess=()=>{
+   const req=open.result.transaction('files').objectStore('files').get('config.json');
+   req.onsuccess=()=>resolve(req.result);
+  };
+ }));
+ assert.equal(await savedSource(),JSON.parse(configPack(1)).files['config.json']);
+ await olderConfig.check();
+ await Promise.all([page.waitForEvent('load'),commit.click()]);
+ assert.equal(await savedSource(),JSON.parse(configPack(-1)).files['config.json']);
+ await stale.close();
+ await page.evaluate(()=>document.querySelector('#data-package-action').click());
+ await choose(configPack(1));
+ await importDialog.getByText('配置（替换）').waitFor();
  assert.equal(await importDialog.getByRole('button',{name:'更新所选数据'}).isEnabled(),true);
  await choose(JSON.stringify({format:pack.format,version:1,files:pack.files}));
  await importDialog.getByRole('checkbox',{name:'地点（新增）'}).waitFor();

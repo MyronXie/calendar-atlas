@@ -172,7 +172,7 @@ export function createTrips(deps) {
           ' 在地图和分享图中显示" title="切换地图和分享图显示">' +
           entityIcon(hidden ? 'eye-off' : 'eye') +
           '</button>'
-        : '<small>未定位</small>') +
+        : '<small title="地点缺少坐标，暂时无法在地图上显示">缺坐标</small>') +
        '</li>',
      )
      .join('');
@@ -278,7 +278,7 @@ export function createTrips(deps) {
      ? ''
      : hasLocatedStops
        ? '当前没有显示在地图上的地点。'
-       : '暂无已定位的地点。';
+       : '地点缺少坐标，暂时无法在地图上显示。';
   if (!points.length) return;
   const initialize = !tripMap;
   if (initialize) {
@@ -333,6 +333,10 @@ export function createTrips(deps) {
    tabs = $('trip-day-tabs');
   const nav = $('trip-day-nav');
   $('trip-share').hidden = !event;
+  const titleToggle = $('trip-choice-toggle');
+  titleToggle?.closest?.('.trip-title-choice')?.classList?.remove('is-expanded');
+  titleToggle?.setAttribute?.('aria-expanded', 'false');
+  if (titleToggle) titleToggle.title = '展开完整行程名称';
   title.textContent = event?.title || '旅游行程';
   $('trip-choice-title').textContent = event?.title || '行程';
   if (!event) {
@@ -533,6 +537,15 @@ export function createTrips(deps) {
  for (const id of ['trip-share-places', 'trip-share-map', 'trip-share-lines', 'trip-share-people'])
   $(id).onchange = updateTripShareControls;
  $('trip-choice').onchange = () => renderTrip(tripEvents[Number($('trip-choice').value)]);
+ const tripTitleToggle = $('trip-choice-toggle');
+ if (tripTitleToggle)
+  tripTitleToggle.onclick = () => {
+   const wrapper = tripTitleToggle.closest?.('.trip-title-choice');
+   const expanded = !wrapper?.classList?.contains('is-expanded');
+   wrapper?.classList?.toggle('is-expanded', expanded);
+   tripTitleToggle.setAttribute('aria-expanded', String(expanded));
+   tripTitleToggle.title = expanded ? '收起完整行程名称' : '展开完整行程名称';
+  };
  $('trip-close').onclick = () => $('trip-dialog').close();
  $('trip-dialog').onclose = () => {
   if ($('trip-dialog').open) return;
