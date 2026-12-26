@@ -1606,6 +1606,10 @@ try{
     await review.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false,null,{timeout:15000});
     await review.evaluate(()=>document.getElementById('annual').click());
     await review.locator('#annual-body .annual-stats').waitFor();
+    // The app defaults to the local current year; this synthetic year has data in 2024.
+    await review.waitForFunction(()=>{const select=document.querySelector('#annual-year-select');return select&&!select.disabled;},null,{timeout:15000});
+    await review.locator('#annual-year-select').selectOption('2024');
+    await review.waitForFunction(()=>document.querySelector('#annual-body .annual-stat b')?.textContent==='12',null,{timeout:15000});
     // Wait for the map pass to settle so a late re-render does not close the detail.
     await review.waitForFunction(()=>{const b=document.querySelector('#annual-export');const retry=document.querySelector('#annual-map-retry');return (b&&!b.disabled)||(retry&&!retry.hidden);},null,{timeout:20000});
     const readBars=async()=>({

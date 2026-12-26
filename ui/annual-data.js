@@ -35,7 +35,9 @@ export function createAnnualData({
   ensureTimelineYears();
   const { yearMin, yearMax } = getYearBounds();
   const source = getSource();
-  return source.length ? { min: Math.min(now, yearMin), max: Math.max(now, yearMax) } : { min: now, max: now };
+  return source.length
+   ? { min: Math.min(now, yearMin), max: Math.max(now, yearMax) }
+   : { min: now, max: now };
  }
  function renderAnnualYearSelect(year, custom) {
   const select = $('annual-year-select');
@@ -698,8 +700,12 @@ export function createAnnualData({
  // Keep the ranking's tie order. Never substitute an approximate city centre.
  function farthestFromTop(origin, places) {
   if (!origin || places.size < 2) return null;
-  const valid = p => p?.precision === 'exact' && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 &&
-   Number.isFinite(p.lon) && Math.abs(p.lon) <= 180;
+  const valid = (p) =>
+   p?.precision === 'exact' &&
+   Number.isFinite(p.lat) &&
+   Math.abs(p.lat) <= 90 &&
+   Number.isFinite(p.lon) &&
+   Math.abs(p.lon) <= 180;
   const a = pos(origin);
   if (!valid(a)) return null;
   const rad = Math.PI / 180;
@@ -708,8 +714,9 @@ export function createAnnualData({
    if (name === origin) continue;
    const b = pos(name);
    if (!valid(b)) continue;
-   const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lon - a.lon) * rad / 2) ** 2;
+   const h =
+    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lon - a.lon) * rad) / 2) ** 2;
    const km = 2 * 6371.0088 * Math.asin(Math.sqrt(Math.min(1, h)));
    if (!farthest || km > farthest.km) farthest = { name, km };
   }

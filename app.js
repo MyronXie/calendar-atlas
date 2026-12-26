@@ -5789,12 +5789,18 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
        quietBase: false,
        v3: true,
       };
-      const mainMarkers = drawShanghaiMap(shanghai.main, runtime.cityBoundaries, shanghaiLandmarks, report.shanghaiPoints, {
-       ...shanghaiOptions,
-       view: 'center',
-       districtLabels: (shanghai.districtLabels = []),
-       detailDotRadius: 5.6,
-      });
+      const mainMarkers = drawShanghaiMap(
+       shanghai.main,
+       runtime.cityBoundaries,
+       shanghaiLandmarks,
+       report.shanghaiPoints,
+       {
+        ...shanghaiOptions,
+        view: 'center',
+        districtLabels: (shanghai.districtLabels = []),
+        detailDotRadius: 5.6,
+       },
+      );
       drawShanghaiMap(shanghai.locator, runtime.cityBoundaries, shanghaiLandmarks, report.shanghaiPoints, {
        ...shanghaiOptions,
        view: 'city',

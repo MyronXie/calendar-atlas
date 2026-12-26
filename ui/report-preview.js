@@ -31,12 +31,12 @@ export function createReportPreview({ $, clearTripExportMap }) {
   layout.value = ANNUAL_LAYOUTS[next][0];
   return layout.onchange();
  }
- reportPreviewImage.addEventListener('keydown', event => {
+ reportPreviewImage.addEventListener('keydown', (event) => {
   if (!annualPreview || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
   event.preventDefault();
   step(event.key === 'ArrowRight' ? 1 : -1);
  });
- reportPreviewImage.addEventListener('pointerdown', event => {
+ reportPreviewImage.addEventListener('pointerdown', (event) => {
   if (!annualPreview || !event.isPrimary || event.button !== 0) {
    gesture = null;
    return;
@@ -44,15 +44,18 @@ export function createReportPreview({ $, clearTripExportMap }) {
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
   reportPreviewImage.setPointerCapture?.(event.pointerId);
  });
- reportPreviewImage.addEventListener('pointermove', event => {
+ reportPreviewImage.addEventListener('pointermove', (event) => {
   if (gesture?.id !== event.pointerId) return;
   const dy = Math.abs(event.clientY - gesture.y);
   if (dy > 12 && dy > Math.abs(event.clientX - gesture.x)) gesture = null;
  });
- reportPreviewImage.addEventListener('pointercancel', () => { gesture = null; });
- reportPreviewImage.addEventListener('pointerup', event => {
+ reportPreviewImage.addEventListener('pointercancel', () => {
+  gesture = null;
+ });
+ reportPreviewImage.addEventListener('pointerup', (event) => {
   if (gesture?.id !== event.pointerId) return;
-  const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+  const dx = event.clientX - gesture.x,
+   dy = event.clientY - gesture.y;
   gesture = null;
   if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
  });
@@ -148,7 +151,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
    reportPreviewImage.hidden = false;
    if (annualPreview) {
     const index = ANNUAL_LAYOUTS.findIndex(([key]) => key === selected);
-    position.textContent = (index + 1) + ' / ' + ANNUAL_LAYOUTS.length + '　左右滑动切换';
+    position.textContent = index + 1 + ' / ' + ANNUAL_LAYOUTS.length + '　左右滑动切换';
    }
    preparedReport = result;
    void prepareShare(result, current);
