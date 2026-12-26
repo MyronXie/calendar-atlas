@@ -208,7 +208,8 @@ for (const expected of [
  assert.ok(labelsOf(featured).includes(expected), 'monthly chart label: ' + expected);
 }
 assert.ok(featured.rects.some(rect=>rect.color==='#4F93D1'),'places use medium blue columns');
-assert.ok(featured.strokeStyles.includes('#7CC8FF'),'events use bright blue lines and icons');
+assert.ok(featured.strokeStyles.includes('#FF8A6B'),'events use warm coral lines and icons');
+assert.ok(!featured.strokeStyles.includes('#7CC8FF'),'events no longer reuse the blue places hue');
 assert.ok(featured.strokeStyles.includes('#6DF2C5'),'active days keep green lines and icons');
 assert.ok(featured.strokeStyles.includes('#4F93D1'),'places share the medium blue bar and icon colour');
 assert.ok(featured.arcs.some(arc=>arc.radius===7),'event line has round markers');
@@ -360,6 +361,13 @@ assert.ok(credit.y>natImage.y && credit.y<natImage.y+natImage.height);
 assert.ok(Math.abs(natImage.width - 1032) < 0.01, 'map is maximized to the full inner width');
 assert.ok(natImage.height > 700, 'map uses most of the square');
 assert.ok(natImage.y < 200, 'map starts directly below the header/subtitle');
+const nationalWithInset = drawAnnualCard(
+ { ...nationalReport },
+ { width: 976, height: 850, _overseasDrawn: true },
+ palette,
+ 'national',
+);
+assert.ok(!joined(nationalWithInset).includes('境外：'), 'map-drawn overseas overview replaces the duplicate text key');
 
 // National empty state keeps the placeholder and attribution.
 const emptyNational = drawAnnualCard({ ...base, footprints: null }, null, palette, 'national');

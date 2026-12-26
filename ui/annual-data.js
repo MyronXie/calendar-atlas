@@ -644,7 +644,10 @@ export function createAnnualData({
   for (const event of events) {
    const activity = classifyActivity(event, (name) => getBaseCoords().get(normalizePlace(name)));
    if (!activity) continue;
-   counts.set(activity.label, (counts.get(activity.label) || 0) + 1);
+   // Annual highlights fold mahjong into board games without changing the
+   // shared activity classifier used by the rest of the app.
+   const label = activity.label === '打麻将' ? '桌游' : activity.label;
+   counts.set(label, (counts.get(label) || 0) + 1);
   }
   return [...counts].sort((a, b) => b[1] - a[1]);
  }

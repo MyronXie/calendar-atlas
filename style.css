@@ -19,6 +19,10 @@ body {
  --line: #dae4d7;
  --muted: #596d5e;
  --highlight: #d16b3f;
+ --metric-events: #b84224;
+ --metric-days: #007665;
+ --metric-places: #3f7fb3;
+ --metric-partners: var(--accent);
  --radius-xs: 4px;
  --radius-sm: 6px;
  --radius-md: 8px;
@@ -57,6 +61,10 @@ body {
   --muted: #bec9c0;
   --deep: #edf2ee;
   --accent: #91a78d;
+  --metric-events: #ff8a6b;
+  --metric-days: #6df2c5;
+  --metric-places: #4f93d1;
+  --metric-partners: var(--accent);
  }
 }
 :root {
@@ -3313,16 +3321,40 @@ button.annual-stat + .annual-stat::before {
 button.annual-stat:hover {
  background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
+button.annual-stat[data-annual-stat='events'] {
+ --stat-color: var(--metric-events);
+}
+button.annual-stat[data-annual-stat='days'] {
+ --stat-color: var(--metric-days);
+}
+button.annual-stat[data-annual-stat='places'] {
+ --stat-color: var(--metric-places);
+}
+button.annual-stat[data-annual-stat='partners'] {
+ --stat-color: var(--metric-partners);
+}
+.annual-stat-label {
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ gap: 4px;
+}
+.annual-stat-glyph {
+ flex: none;
+ width: 14px;
+ height: 14px;
+ color: var(--stat-color, var(--accent));
+}
 button.annual-stat:is(:hover, :focus-visible) b {
- color: var(--accent);
+ color: var(--stat-color, var(--accent));
 }
 button.annual-stat:focus-visible {
- outline: 2px solid var(--accent);
+ outline: 2px solid var(--stat-color, var(--accent));
  outline-offset: -3px;
 }
 button.annual-stat[aria-expanded='true'] b,
 button.annual-stat[aria-expanded='true'] span {
- color: var(--accent);
+ color: var(--stat-color, var(--accent));
 }
 button.annual-stat[aria-expanded='true'] span {
  font-weight: 600;
@@ -3335,7 +3367,7 @@ button.annual-stat[aria-expanded='true']::after {
  bottom: 0;
  height: 2px;
  border-radius: 2px;
- background: var(--accent);
+ background: var(--stat-color, var(--accent));
 }
 @media (max-width: 380px) {
  button.annual-stat {
@@ -3560,6 +3592,9 @@ button.annual-stat[aria-expanded='true']::after {
  border-radius: 4px 4px 0 0;
  background: var(--mid);
 }
+.annual-detail[data-metric='events'] .annual-bar:not(.is-empty) .annual-bar-stem {
+ background: color-mix(in srgb, var(--annual-metric) 52%, var(--surface));
+}
 .annual-bar.is-empty .annual-bar-stem {
  background: none;
 }
@@ -3721,6 +3756,28 @@ button:is(.detail-text-action, .annual-row):active {
  color: var(--muted);
  font-weight: 500;
 }
+.annual-map-key {
+ display: flex;
+ flex: none;
+ flex-wrap: wrap;
+ align-items: center;
+ gap: 4px 10px;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.annual-map-key span {
+ display: inline-flex;
+ align-items: center;
+ gap: 4px;
+ white-space: nowrap;
+}
+.annual-map-key i {
+ display: inline-block;
+ width: 9px;
+ height: 9px;
+ border: 1px solid var(--line);
+ border-radius: 2px;
+}
 @media (max-width: 480px) {
  .annual-card.atlas-dialog {
   padding: 12px;
@@ -3745,8 +3802,21 @@ button:is(.detail-text-action, .annual-row):active {
 }
 .annual-summary {
  --annual-plot-height: 104px;
+ --annual-metric: var(--metric-events);
  display: grid;
  gap: var(--space-2);
+}
+.annual-summary[data-metric='events'] {
+ --annual-metric: var(--metric-events);
+}
+.annual-summary[data-metric='days'] {
+ --annual-metric: var(--metric-days);
+}
+.annual-summary[data-metric='places'] {
+ --annual-metric: var(--metric-places);
+}
+.annual-summary[data-metric='partners'] {
+ --annual-metric: var(--metric-partners);
 }
 .annual-summary-layout {
  display: grid;
@@ -3856,8 +3926,99 @@ button:is(.detail-text-action, .annual-row):active {
 .annual-ranking {
  min-width: 0;
 }
+.annual-highlights {
+ display: grid;
+ gap: var(--space-3);
+ margin: var(--space-3) 0;
+}
+.annual-highlight-panel {
+ min-width: 0;
+ padding: 10px 12px;
+ border: 1px solid var(--line);
+ border-radius: var(--panel-radius);
+ background: var(--surface);
+}
+.annual-highlight-panel h3 {
+ margin: 0 0 8px;
+}
+.annual-featured-list {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 6px 8px;
+ align-items: center;
+}
+.annual-featured-chip {
+ display: inline-flex;
+ align-items: center;
+ gap: 4px;
+ padding: 4px 8px;
+ border-radius: 999px;
+ background: var(--soft);
+ color: var(--deep);
+ font-size: var(--annotation-font);
+}
+.annual-featured-chip b {
+ color: var(--muted);
+ font-variant-numeric: tabular-nums;
+}
+.annual-featured-icon {
+ flex: none;
+ width: 14px;
+ height: 14px;
+ color: var(--highlight);
+}
+.annual-memory-list {
+ display: grid;
+ grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+ gap: 8px;
+}
+.annual-memory-item {
+ display: grid;
+ gap: 1px;
+ min-width: 0;
+ padding: 7px 9px;
+ border-radius: var(--radius-md);
+ background: var(--soft);
+}
+.annual-memory-label {
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.annual-memory-item b {
+ color: var(--deep);
+ font-weight: 650;
+ overflow-wrap: anywhere;
+}
+.annual-memory-name {
+ display: -webkit-box;
+ overflow: hidden;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ overflow-wrap: anywhere;
+ -webkit-box-orient: vertical;
+ -webkit-line-clamp: 2;
+}
+@media (min-width: 900px) {
+ .annual-highlights {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: start;
+ }
+}
 .annual-summary h3 {
  margin-bottom: 0;
+}
+.annual-month-head h3 {
+ display: flex;
+ align-items: center;
+ gap: 6px;
+}
+.annual-month-head h3::before {
+ content: '';
+ flex: none;
+ width: 8px;
+ height: 8px;
+ border-radius: 50%;
+ background: var(--annual-metric);
 }
 .annual-months {
  display: grid;
@@ -3894,16 +4055,16 @@ button:is(.detail-text-action, .annual-row):active {
  display: block;
  width: 70%;
  height: calc(var(--annual-plot-height) * var(--month-ratio));
- background: var(--mid);
+ background: color-mix(in srgb, var(--annual-metric) 52%, var(--surface));
  border-radius: 4px 4px 0 0;
  flex: none;
 }
 .annual-months .annual-month-bar.active {
- border-color: var(--mid);
- background: var(--soft);
+ border-color: color-mix(in srgb, var(--annual-metric) 45%, var(--line));
+ background: color-mix(in srgb, var(--annual-metric) 10%, var(--surface));
 }
 .annual-month-bar:is(.active, [aria-pressed='true']) i {
- background: var(--accent);
+ background: var(--annual-metric);
 }
 .annual-month-bar:focus-visible {
  outline-offset: -2px;
@@ -4601,6 +4762,10 @@ body:has(.trip-dialog[open], .annual-card[open]) {
  max-width: min(94vw, var(--dialog-width-base));
  padding: 20px;
 }
+.report-preview-dialog.annual-grid {
+ width: min(97vw, 1540px);
+ max-width: min(97vw, 1540px);
+}
 .report-preview-dialog[open] {
  display: flex;
  flex-direction: column;
@@ -4647,6 +4812,40 @@ body:has(.trip-dialog[open], .annual-card[open]) {
  border: 1px solid var(--line);
  border-radius: var(--panel-radius);
  background: var(--canvas);
+}
+.report-preview-image.annual-grid {
+ display: grid;
+ grid-template-columns: repeat(3, minmax(0, 1fr));
+ align-items: start;
+ gap: 12px;
+ padding: 12px;
+}
+.report-preview-image.annual-grid .annual-slide-card {
+ display: block;
+ min-width: 0;
+ padding: 0;
+ border: 2px solid transparent;
+ border-radius: var(--panel-radius);
+ background: transparent;
+ cursor: pointer;
+}
+.report-preview-image.annual-grid .annual-slide-card:hover {
+ border-color: var(--mid);
+ background: transparent;
+}
+.report-preview-image.annual-grid .annual-slide-card[aria-pressed='true'] {
+ border-color: var(--accent);
+ box-shadow: var(--shadow-1);
+}
+.report-preview-image.annual-grid .annual-slide-card:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 2px;
+}
+.report-preview-image.annual-grid .annual-slide-card canvas {
+ border-radius: calc(var(--panel-radius) - 2px);
+}
+.report-preview-image.annual-slides:not(.annual-grid) canvas {
+ cursor: pointer;
 }
 .report-preview-image.annual-slides {
  touch-action: pan-y pinch-zoom;
@@ -5373,6 +5572,10 @@ body[data-color-mode='night'] {
  --map-label-halo: #131815;
  --region-ink: var(--deep);
  --river-ink: #b5d8ec;
+ --metric-events: #ff8a6b;
+ --metric-days: #6df2c5;
+ --metric-places: #4f93d1;
+ --metric-partners: var(--accent);
 }
 [data-color-mode='night']
  :is(
@@ -6617,4 +6820,624 @@ button.places-main:hover b {
  color: var(--deep);
  background: var(--surface, #fff);
  outline: 1px solid var(--accent);
+}
+
+/* V12 annual review: one overview, one always-selected metric workspace,
+   inline history subviews and one consistent set of headings/controls. */
+@media (min-width: 651px) {
+ .annual-card.atlas-dialog {
+  width: min(92vw, 860px);
+ }
+}
+.annual-summary-lead {
+ margin: 2px 0 0;
+ gap: 4px;
+}
+.annual-summary-lead h2 {
+ font-size: clamp(20px, calc(var(--app-font-size) + 7px), 28px);
+ letter-spacing: -0.01em;
+}
+.annual-summary-lead p {
+ line-height: 1.55;
+}
+.annual-stats {
+ gap: 4px;
+ margin: 10px 0 12px;
+ padding: 4px;
+ border: 1px solid var(--line);
+ border-radius: var(--panel-radius);
+ background: var(--surface);
+}
+.annual-stat {
+ border-radius: var(--radius-md);
+}
+button.annual-stat {
+ min-height: 64px;
+ padding: 10px 4px 10px;
+ border-radius: var(--radius-md);
+}
+button.annual-stat + .annual-stat::before {
+ display: none;
+}
+button.annual-stat:hover {
+ background: color-mix(in srgb, var(--stat-color, var(--accent)) 6%, var(--surface));
+}
+button.annual-stat[aria-pressed='true'] {
+ background: color-mix(in srgb, var(--stat-color, var(--accent)) 9%, var(--surface));
+ box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--stat-color, var(--accent)) 28%, transparent);
+}
+button.annual-stat[aria-pressed='true'] b,
+button.annual-stat[aria-pressed='true'] span {
+ color: var(--stat-color, var(--accent));
+}
+button.annual-stat[aria-pressed='true'] span {
+ font-weight: 600;
+}
+button.annual-stat[aria-pressed='true']::after {
+ content: '';
+ position: absolute;
+ left: 26%;
+ right: 26%;
+ bottom: 4px;
+ height: 3px;
+ border-radius: 3px;
+ background: var(--stat-color, var(--accent));
+}
+.annual-stats.large .annual-stat:nth-child(3)::before {
+ display: none;
+}
+.annual-detail {
+ --annual-metric: var(--metric-events);
+ margin: 0 0 12px;
+ padding: 14px;
+ border: 1px solid var(--line);
+ border-radius: var(--panel-radius);
+ background: var(--surface);
+}
+.annual-detail[data-metric='events'] {
+ --annual-metric: var(--metric-events);
+}
+.annual-detail[data-metric='days'] {
+ --annual-metric: var(--metric-days);
+}
+.annual-detail[data-metric='places'] {
+ --annual-metric: var(--metric-places);
+}
+.annual-detail[data-metric='partners'] {
+ --annual-metric: var(--metric-partners);
+}
+.annual-detail-head {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 10px;
+ padding-bottom: 10px;
+ border-bottom: 1px solid var(--divider);
+}
+.annual-detail-heading {
+ display: flex;
+ align-items: center;
+ gap: 10px;
+ min-width: 0;
+}
+.annual-detail-glyph {
+ display: grid;
+ place-items: center;
+ flex: none;
+ width: 32px;
+ height: 32px;
+ border-radius: 10px;
+ background: color-mix(in srgb, var(--annual-metric) 13%, var(--surface));
+ color: var(--annual-metric);
+}
+.annual-detail-icon {
+ width: 18px;
+ height: 18px;
+ color: currentColor;
+}
+.annual-detail-title-group {
+ display: flex;
+ align-items: baseline;
+ flex-wrap: wrap;
+ gap: 2px 8px;
+ min-width: 0;
+}
+.annual-detail-title-group h3 {
+ margin: 0;
+ font-size: clamp(16px, calc(var(--app-font-size) + 2px), 19px);
+ line-height: 1.3;
+ overflow: visible;
+ text-overflow: clip;
+ white-space: normal;
+ overflow-wrap: anywhere;
+}
+.annual-detail-unit {
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ font-weight: 500;
+ white-space: nowrap;
+}
+.annual-detail-change {
+ flex: none;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ white-space: nowrap;
+}
+.annual-detail-body {
+ display: grid;
+ gap: 16px;
+ margin-top: 14px;
+}
+@media (min-width: 720px) {
+ .annual-detail-body {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+ }
+}
+.annual-summary {
+ --annual-plot-height: 104px;
+ gap: 10px;
+ min-width: 0;
+}
+.annual-month-head {
+ align-items: center;
+ flex-wrap: wrap;
+ gap: 4px 8px;
+}
+.annual-month-title-group {
+ display: flex;
+ align-items: baseline;
+ flex-wrap: wrap;
+ gap: 2px 7px;
+ min-width: 0;
+}
+.annual-month-head h3 {
+ margin: 0;
+ color: var(--deep);
+ font-size: clamp(14px, calc(var(--app-font-size) + 1px), 15px);
+}
+.annual-month-head h3::before {
+ width: 7px;
+ height: 7px;
+}
+.annual-month-head #annual-month-stats {
+ margin-inline-start: auto;
+}
+#annual-month-stats .annual-month-stat {
+ display: inline-flex;
+ align-items: center;
+ gap: 3px;
+ padding: 2px 7px;
+ border-radius: 999px;
+ background: color-mix(in srgb, var(--stat-color) 11%, var(--surface));
+ color: var(--deep);
+ font-weight: 600;
+ font-size: var(--annotation-font);
+}
+.annual-month-glyph {
+ width: 13px;
+ height: 13px;
+ color: var(--stat-color);
+}
+.annual-month-stat b {
+ color: var(--deep);
+ font-variant-numeric: tabular-nums;
+}
+.annual-month-unit {
+ color: var(--muted);
+ font-size: 11px;
+ font-weight: 500;
+}
+.annual-metric-side {
+ display: grid;
+ gap: 10px;
+ align-content: start;
+ min-width: 0;
+}
+.annual-side-head {
+ display: flex;
+ align-items: baseline;
+ justify-content: space-between;
+ gap: 6px 8px;
+ flex-wrap: wrap;
+ min-width: 0;
+}
+.annual-side-head h4 {
+ margin: 0;
+ min-width: 0;
+ color: var(--deep);
+ font-size: clamp(14px, calc(var(--app-font-size) + 1px), 15px);
+ font-weight: 650;
+ overflow-wrap: anywhere;
+}
+.annual-side-hint {
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.annual-side-head .annual-mini-switch-group {
+ margin-inline-start: auto;
+}
+.annual-detail-body .annual-detail-note {
+ margin: 0;
+ line-height: 1.6;
+}
+.annual-bar-label {
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ gap: 3px;
+ max-width: 100%;
+}
+.annual-bar-label .annual-featured-icon {
+ width: 12px;
+ height: 12px;
+}
+.annual-bar-label .annual-featured-icon,
+.annual-bar-label > * {
+ flex: none;
+}
+.annual-bar-name {
+ min-width: 0;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+}
+.annual-split-bars {
+ display: grid;
+ grid-template-columns: repeat(2, minmax(0, 1fr));
+ gap: 8px;
+}
+.annual-split-bars > span {
+ display: grid;
+ grid-template-columns: minmax(0, 1fr) auto;
+ align-items: center;
+ gap: 2px 8px;
+ min-width: 0;
+ padding: 8px 10px;
+ border: 1px solid var(--line);
+ border-radius: var(--radius-md);
+ background: var(--soft);
+}
+.annual-split-bars small {
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.annual-split-bars b {
+ color: var(--deep);
+ font-weight: 650;
+ font-variant-numeric: tabular-nums;
+}
+.annual-split-bars i {
+ grid-column: 1 / -1;
+ height: 4px;
+ border-radius: 999px;
+ background: linear-gradient(
+  to right,
+  var(--annual-metric) calc(var(--ratio) * 100%),
+  color-mix(in srgb, var(--annual-metric) 18%, var(--surface)) 0
+ );
+}
+.annual-place-actions {
+ display: grid;
+ gap: 4px;
+ justify-items: start;
+}
+.annual-place-actions .annual-detail-more {
+ margin: 0;
+ width: auto;
+}
+.annual-top-list .annual-row {
+ padding: 5px 2px;
+}
+:is(.annual-map-switch, .annual-mini-switch-group) {
+ display: inline-flex;
+ gap: 2px;
+ padding: 2px;
+ border: 1px solid var(--line);
+ border-radius: 999px;
+ background: var(--soft);
+}
+.annual-mini-switch-group {
+ margin-bottom: 0;
+}
+:is(.annual-map-switch-btn, .annual-mini-switch) {
+ min-height: var(--control-compact);
+ padding: 4px 12px;
+ border: 0;
+ border-radius: 999px;
+ background: transparent;
+ color: var(--muted);
+ font: inherit;
+ font-size: var(--annotation-font);
+ font-weight: 600;
+ cursor: pointer;
+ touch-action: manipulation;
+}
+:is(.annual-map-switch-btn, .annual-mini-switch):is(.is-active, [aria-pressed='true']) {
+ background: var(--surface);
+ color: var(--accent);
+ box-shadow: 0 1px 4px #0001;
+}
+:is(.annual-map-switch-btn, .annual-mini-switch):focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
+}
+.annual-memory-panel {
+ display: grid;
+ gap: 8px;
+ margin: 0 0 12px;
+ padding: 12px 14px;
+ border: 1px solid var(--line);
+ border-radius: var(--panel-radius);
+ background: var(--surface);
+}
+.annual-panel-head h3 {
+ margin: 0;
+ color: var(--deep);
+ font-size: clamp(15px, calc(var(--app-font-size) + 1px), 16px);
+}
+.annual-memory-panel .annual-memory-list {
+ grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+.annual-panel-head {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 4px 8px;
+ flex-wrap: wrap;
+}
+.annual-addenda {
+ margin-left: auto;
+ min-width: 0;
+ max-width: 100%;
+ justify-content: flex-end;
+ padding-inline: 0;
+}
+.annual-expense {
+ min-width: 0;
+ max-width: 100%;
+}
+.annual-expense button,
+.annual-expense input {
+ max-width: 100%;
+ overflow-wrap: anywhere;
+}
+.annual-memory-list:empty {
+ display: none;
+}
+.annual-drilldown {
+ display: grid;
+ gap: 12px;
+}
+.annual-drilldown-head {
+ display: flex;
+ align-items: flex-start;
+ gap: 10px;
+ padding-bottom: 10px;
+ border-bottom: 1px solid var(--divider);
+}
+.annual-drilldown-back {
+ display: inline-flex;
+ align-items: center;
+ gap: 3px;
+ flex: none;
+ min-height: var(--control-compact);
+ padding: 4px 9px;
+ border: 1px solid var(--line);
+ border-radius: 999px;
+ background: var(--surface);
+ color: var(--accent);
+ font-size: var(--annotation-font);
+ font-weight: 600;
+}
+.annual-drilldown-back:hover {
+ background: var(--soft);
+}
+.annual-drilldown-back svg {
+ width: 14px;
+ height: 14px;
+}
+.annual-drilldown-heading {
+ display: grid;
+ gap: 2px;
+ min-width: 0;
+}
+.annual-drilldown-kicker {
+ color: var(--muted);
+ font-size: 11px;
+ font-weight: 600;
+ letter-spacing: 0.04em;
+}
+.annual-drilldown-heading h3 {
+ margin: 0;
+ color: var(--deep);
+ font-size: clamp(17px, calc(var(--app-font-size) + 3px), 20px);
+ line-height: 1.3;
+ overflow-wrap: anywhere;
+}
+.annual-drilldown-body {
+ display: grid;
+ gap: 12px;
+}
+.annual-drill-stats {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 8px;
+}
+.annual-drill-stats > span {
+ display: grid;
+ gap: 1px;
+ min-width: 0;
+ padding: 7px 10px;
+ border-radius: var(--radius-md);
+ background: var(--soft);
+}
+.annual-drill-stats b {
+ color: var(--deep);
+ font-weight: 650;
+ overflow-wrap: anywhere;
+}
+.annual-drill-stats small {
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.annual-drill-range {
+ flex: 1 1 170px;
+}
+.annual-drill-meta {
+ display: grid;
+ grid-template-columns: max-content minmax(0, 1fr);
+ gap: 5px 12px;
+ margin: 0;
+ font-size: var(--app-font-size);
+}
+.annual-drill-meta dt {
+ color: var(--muted);
+}
+.annual-drill-meta dd {
+ margin: 0;
+ min-width: 0;
+ color: var(--deep);
+ overflow-wrap: anywhere;
+}
+.annual-drill-list {
+ display: grid;
+ gap: 2px;
+}
+.annual-drill-row {
+ display: flex;
+ align-items: center;
+ gap: 8px;
+ width: 100%;
+ padding: 8px 4px;
+ border: 0;
+ border-bottom: 1px solid var(--divider);
+ border-radius: 0;
+ background: transparent;
+ color: var(--deep);
+ text-align: start;
+}
+.annual-drill-row:hover {
+ background: var(--soft);
+}
+.annual-drill-row-main {
+ display: grid;
+ gap: 1px;
+ flex: 1 1 auto;
+ min-width: 0;
+}
+.annual-drill-row-main strong {
+ color: var(--deep);
+ font-weight: 600;
+ overflow-wrap: anywhere;
+}
+.annual-drill-row-main span {
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.annual-drill-chevron {
+ flex: none;
+ color: var(--muted);
+}
+.annual-drill-section {
+ display: grid;
+ gap: 6px;
+}
+.annual-drill-section-head {
+ display: flex;
+ align-items: baseline;
+ justify-content: space-between;
+ gap: 8px;
+}
+.annual-drill-section-head h4 {
+ margin: 0;
+ color: var(--deep);
+ font-size: var(--app-font-size);
+}
+.annual-drill-section-head span {
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.annual-drill-events {
+ display: grid;
+ gap: 4px;
+ max-height: min(46dvh, 420px);
+ margin: 0;
+ padding: 0;
+ overflow: auto;
+ list-style: none;
+}
+.annual-drill-events li {
+ display: grid;
+ grid-template-columns: max-content minmax(0, 1fr);
+ gap: 8px;
+ align-items: baseline;
+ padding: 5px 0;
+ border-bottom: 1px solid var(--divider);
+}
+.annual-drill-events time {
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ font-variant-numeric: tabular-nums;
+ white-space: nowrap;
+}
+.annual-drill-events span {
+ min-width: 0;
+ color: var(--deep);
+ overflow-wrap: anywhere;
+}
+.annual-drill-actions {
+ display: flex;
+ justify-content: flex-start;
+}
+.annual-drill-primary {
+ min-height: var(--control-height);
+ padding: 6px 14px;
+ border: 1px solid var(--accent);
+ border-radius: 999px;
+ background: var(--accent);
+ color: var(--selected-ink, #fff);
+ font-weight: 600;
+}
+.annual-drill-primary:hover {
+ background: color-mix(in srgb, var(--accent) 88%, var(--deep));
+}
+@media (max-width: 650px) {
+ .annual-summary {
+  --annual-plot-height: 82px;
+ }
+ .annual-detail {
+  padding: 12px;
+ }
+ .annual-detail-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+ }
+ .annual-detail-change {
+  margin-inline-start: 42px;
+  white-space: normal;
+ }
+}
+@media (max-width: 380px) {
+ button.annual-stat {
+  padding: 8px 2px;
+ }
+ .annual-detail {
+  padding: 10px;
+ }
+ .annual-detail-glyph {
+  width: 28px;
+  height: 28px;
+ }
+ .annual-drilldown-head {
+  flex-wrap: wrap;
+ }
+ .annual-drill-meta {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+ }
+ .annual-drill-meta dd {
+  margin-bottom: 6px;
+ }
 }

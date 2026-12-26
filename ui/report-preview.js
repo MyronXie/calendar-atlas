@@ -17,30 +17,105 @@ export function createReportPreview({ $, clearTripExportMap }) {
   ['full', '完整'],
   ['card', '4:5'],
  ];
+ const GRID_MIN_CARD = 300;
+ const GRID_GAP = 12;
+ const GRID_MAX_WIDTH = 1540;
  let annualPreview = false;
+ let tripPreview = false;
+ let annualIndex = 0;
+ let gridMode = false;
+ let preparedSlides = [];
+ let previewRender = null;
+ let gesture = null;
+ let suppressClick = false;
+ let lastPointerType = '';
+ let pointerSlide = null;
+ let resizeTimer = 0;
+ let shareVersion = 0;
  function setLayoutOptions(options, selected) {
   layout.innerHTML = options
    .map(([value, label]) => '<option value="' + value + '">' + label + '</option>')
    .join('');
   layout.value = selected;
  }
- let gesture = null;
- function step(delta) {
+ function canShowGrid() {
+  if (!annualPreview || typeof window === 'undefined') return false;
+  const viewport =
+   Number(globalThis.document?.documentElement?.clientWidth) || Number(window.innerWidth) || 0;
+  if (!viewport) return false;
+  const padding = viewport <= 650 ? 24 : 40;
+  const available = Math.min(viewport * 0.97, GRID_MAX_WIDTH) - padding;
+  return available >= GRID_MIN_CARD * ANNUAL_LAYOUTS.length + GRID_GAP * (ANNUAL_LAYOUTS.length - 1);
+ }
+ function updatePosition() {
+  if (!annualPreview) return;
+  const hint = gridMode ? '　点击卡片或左右滑动切换' : '　左右滑动或点击切换';
+  position.textContent = annualIndex + 1 + ' / ' + ANNUAL_LAYOUTS.length + hint;
+ }
+ function applyActiveSlide() {
+  if (!gridMode || preparedSlides.length !== ANNUAL_LAYOUTS.length) return;
+  for (const card of reportPreviewImage.querySelectorAll('[data-slide]')) {
+   card.setAttribute('aria-pressed', String(Number(card.dataset.slide) === annualIndex));
+  }
+  const result = preparedSlides[annualIndex];
+  preparedReport = result;
+  reportPreviewSave.disabled = !result;
+  updatePosition();
+  resetShare();
+  if (!result) return;
+  void prepareShare(
+   result,
+   () =>
+    reportPreviewDialog.open &&
+    gridMode &&
+    preparedReport === result &&
+    preparedSlides[annualIndex] === result,
+   ANNUAL_LAYOUTS[annualIndex][0],
+  );
+ }
+ function selectAnnualSlide(index) {
   if (!annualPreview || !reportPreviewDialog.open) return;
-  const next = (layout.selectedIndex + delta + ANNUAL_LAYOUTS.length) % ANNUAL_LAYOUTS.length;
-  layout.value = ANNUAL_LAYOUTS[next][0];
-  return layout.onchange();
+  const next = ((index % ANNUAL_LAYOUTS.length) + ANNUAL_LAYOUTS.length) % ANNUAL_LAYOUTS.length;
+  if (next === annualIndex) return;
+  annualIndex = next;
+  if (gridMode && preparedSlides.length === ANNUAL_LAYOUTS.length) {
+   applyActiveSlide();
+   return;
+  }
+  updatePosition();
+  if (previewRender) void previewRender();
+ }
+ function step(delta) {
+  selectAnnualSlide(annualIndex + delta);
  }
  reportPreviewImage.addEventListener('keydown', (event) => {
-  if (!annualPreview || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-  event.preventDefault();
-  step(event.key === 'ArrowRight' ? 1 : -1);
+  if (!annualPreview || !reportPreviewDialog.open) return;
+  if (event.target?.closest?.('[data-slide]')) return;
+  if (event.key === 'ArrowLeft') {
+   event.preventDefault();
+   step(-1);
+  } else if (event.key === 'ArrowRight') {
+   event.preventDefault();
+   step(1);
+  } else if (event.key === 'Home') {
+   event.preventDefault();
+   selectAnnualSlide(0);
+  } else if (event.key === 'End') {
+   event.preventDefault();
+   selectAnnualSlide(ANNUAL_LAYOUTS.length - 1);
+  } else if ((event.key === 'Enter' || event.key === ' ') && !gridMode) {
+   event.preventDefault();
+   step(1);
+  }
  });
  reportPreviewImage.addEventListener('pointerdown', (event) => {
   if (!annualPreview || !event.isPrimary || event.button !== 0) {
    gesture = null;
    return;
   }
+  lastPointerType = event.pointerType || '';
+  const slideTarget = event.target?.closest?.('[data-slide]');
+  pointerSlide = slideTarget ? Number(slideTarget.dataset.slide) : null;
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
   reportPreviewImage.setPointerCapture?.(event.pointerId);
  });
@@ -57,26 +132,52 @@ export function createReportPreview({ $, clearTripExportMap }) {
   const dx = event.clientX - gesture.x,
    dy = event.clientY - gesture.y;
   gesture = null;
-  if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+  if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+   suppressClick = true;
+   setTimeout(() => {
+    suppressClick = false;
+   }, 0);
+   step(dx < 0 ? 1 : -1);
+  }
+ });
+ reportPreviewImage.addEventListener('click', (event) => {
+  if (!annualPreview || !reportPreviewDialog.open || suppressClick) return;
+  const card = event.target?.closest?.('[data-slide]');
+  if (gridMode) {
+   const slide = card ? Number(card.dataset.slide) : pointerSlide;
+   if (Number.isFinite(slide)) selectAnnualSlide(slide);
+   return;
+  }
+  if (lastPointerType === 'touch') return;
+  const rect = reportPreviewImage.getBoundingClientRect?.() || { left: 0, width: 0 };
+  const leftHalf =
+   rect.width > 0 && typeof event.clientX === 'number' && event.clientX < rect.left + rect.width / 2;
+  step(leftHalf ? -1 : 1);
  });
  function resetShare() {
+  shareVersion++;
   share.hidden = true;
   share.onclick = null;
  }
- async function prepareShare(result, current) {
+ async function prepareShare(result, current, layoutKey) {
+  share.hidden = true;
+  share.onclick = null;
+  // Data insights shares the download path only; map cards and trips keep native sharing.
+  if (!result || (annualPreview && layoutKey === 'card')) return;
   if (!navigator.share || !navigator.canShare || !globalThis.isSecureContext) return;
+  const version = ++shareVersion;
   try {
    const png = await encodePng(result.canvas);
-   if (!current()) return;
+   if (version !== shareVersion || !current()) return;
    const files = [new File([png], safeFilename(result.filename) + '.png', { type: 'image/png' })];
    if (!navigator.canShare({ files })) return;
    share.hidden = false;
    share.onclick = async () => {
-    if (!current()) return;
+    if (version !== shareVersion || !current()) return;
     try {
      await navigator.share({ files });
     } catch (error) {
-     if (current() && error.name !== 'AbortError')
+     if (version === shareVersion && current() && error.name !== 'AbortError')
       reportPreviewStatus.textContent = '分享不可用，请下载 PNG。';
     }
    };
@@ -114,13 +215,33 @@ export function createReportPreview({ $, clearTripExportMap }) {
   $('report-preview-title').textContent = title;
   $('trip-share-options').hidden = !trip;
   annualPreview = !trip;
+  tripPreview = trip;
+  previewRender = renderPreview;
+  annualIndex = 0;
+  gridMode = false;
+  preparedSlides = [];
   gesture = null;
+  suppressClick = false;
+  lastPointerType = '';
+  pointerSlide = null;
+  resetShare();
+  reportPreviewDialog.classList.remove('annual-grid');
+  reportPreviewImage.classList.remove('annual-grid');
   position.hidden = trip;
   position.textContent = '';
   reportPreviewImage.classList.toggle('annual-slides', annualPreview);
-  setLayoutOptions(trip ? TRIP_LAYOUTS : ANNUAL_LAYOUTS, trip ? 'full' : 'card');
+  reportPreviewImage.hidden = false;
+  if (trip) {
+   layout.hidden = false;
+   setLayoutOptions(TRIP_LAYOUTS, 'full');
+   layout.onchange = () => renderPreview();
+  } else {
+   layout.hidden = true;
+   layout.innerHTML = '';
+   layout.onchange = null;
+  }
   reportPreviewSave.disabled = true;
-  layout.onchange = () => renderPreview();
+  reportPreviewStatus.textContent = '';
   reportPreviewDialog.showModal();
   return renderPreview();
  }
@@ -128,6 +249,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   const request = ++reportPreviewRequest;
   const current = () => reportPreviewDialog.open && request === reportPreviewRequest;
   preparedReport = null;
+  preparedSlides = [];
   resetShare();
   reportPreviewSave.disabled = true;
   reportPreviewStatus.textContent = '正在生成预览…';
@@ -136,31 +258,62 @@ export function createReportPreview({ $, clearTripExportMap }) {
    reportPreviewImage.innerHTML =
     '<div class="loading-placeholder preview-placeholder" aria-hidden="true"></div>';
   }
-  reportPreviewImage.hidden = false;
   try {
    if (typeof requestAnimationFrame === 'function')
     await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
    if (!current()) return;
-   const selected = layout.value;
-   const result = await render(current, selected);
-   if (!current()) return;
-   result.canvas.setAttribute('role', 'img');
-   result.canvas.setAttribute('aria-label', result.label);
-   reportPreviewImage.replaceChildren(result.canvas);
-   reportPreviewImage.scrollTop = 0;
-   reportPreviewImage.hidden = false;
-   if (annualPreview) {
-    const index = ANNUAL_LAYOUTS.findIndex(([key]) => key === selected);
-    position.textContent = index + 1 + ' / ' + ANNUAL_LAYOUTS.length + '　左右滑动切换';
+   gridMode = canShowGrid();
+   reportPreviewDialog.classList.toggle('annual-grid', gridMode);
+   reportPreviewImage.classList.toggle('annual-grid', gridMode);
+   if (annualPreview && gridMode) {
+    const results = [];
+    for (const [key] of ANNUAL_LAYOUTS) {
+     const result = await render(current, key);
+     if (!current()) return;
+     results.push(result);
+    }
+    preparedSlides = results;
+    const nodes = results.map((result, index) => {
+     const button = document.createElement('button');
+     button.type = 'button';
+     button.className = 'annual-slide-card';
+     button.dataset.slide = String(index);
+     button.setAttribute('aria-pressed', String(index === annualIndex));
+     button.setAttribute('aria-label', (result.label || ANNUAL_LAYOUTS[index][1]) + '，查看并下载');
+     const canvas = result.canvas;
+     canvas.setAttribute('role', 'img');
+     canvas.setAttribute('aria-label', result.label || ANNUAL_LAYOUTS[index][1]);
+     button.append(canvas);
+     return button;
+    });
+    reportPreviewImage.replaceChildren(...nodes);
+    reportPreviewImage.scrollTop = 0;
+    reportPreviewImage.hidden = false;
+    applyActiveSlide();
+    reportPreviewStatus.textContent = preparedReport?.notice || '';
+   } else {
+    const selected = tripPreview ? layout.value : ANNUAL_LAYOUTS[annualIndex][0];
+    const result = await render(current, selected);
+    if (!current()) return;
+    result.canvas.setAttribute('role', 'img');
+    result.canvas.setAttribute('aria-label', result.label);
+    reportPreviewImage.replaceChildren(result.canvas);
+    reportPreviewImage.scrollTop = 0;
+    reportPreviewImage.hidden = false;
+    preparedSlides = [result];
+    preparedReport = result;
+    if (annualPreview) updatePosition();
+    void prepareShare(result, current, selected);
+    reportPreviewSave.disabled = false;
+    reportPreviewStatus.textContent = result.notice || '';
    }
-   preparedReport = result;
-   void prepareShare(result, current);
-   reportPreviewSave.disabled = false;
-   reportPreviewStatus.textContent = result.notice || '';
   } catch {
    if (!current()) return;
    reportPreviewImage.replaceChildren();
    reportPreviewImage.hidden = true;
+   reportPreviewDialog.classList.remove('annual-grid');
+   reportPreviewImage.classList.remove('annual-grid');
+   preparedReport = null;
    position.textContent = '';
    reportPreviewStatus.textContent = errorMessage();
   } finally {
@@ -172,12 +325,20 @@ export function createReportPreview({ $, clearTripExportMap }) {
   if (reportPreviewDialog.open) return;
   ++reportPreviewRequest;
   preparedReport = null;
+  preparedSlides = [];
   resetShare();
   layout.onchange = null;
   annualPreview = false;
+  tripPreview = false;
+  gridMode = false;
+  annualIndex = 0;
+  previewRender = null;
   gesture = null;
+  clearTimeout(resizeTimer);
   position.hidden = true;
   position.textContent = '';
+  reportPreviewDialog.classList.remove('annual-grid');
+  reportPreviewImage.classList.remove('annual-grid');
   reportPreviewImage.classList.remove('annual-slides');
   clearTripExportMap();
   reportPreviewImage.replaceChildren();
@@ -204,5 +365,15 @@ export function createReportPreview({ $, clearTripExportMap }) {
    if (current()) reportPreviewSave.disabled = false;
   }
  };
+ if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('resize', () => {
+   if (!annualPreview || !reportPreviewDialog.open) return;
+   clearTimeout(resizeTimer);
+   resizeTimer = setTimeout(() => {
+    if (!annualPreview || !reportPreviewDialog.open || !previewRender) return;
+    if (canShowGrid() !== gridMode) void previewRender();
+   }, 120);
+  });
+ }
  return { openReportPreview, prepareReportPreview };
 }

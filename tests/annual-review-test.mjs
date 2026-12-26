@@ -267,9 +267,10 @@ const locatorRiverIndex=locatorCanvas.strokes.indexOf(locatorPalette.river);
 assert.ok(locatorRiverIndex>=0,'locator draws the Huangpu River with the same city projection');
 assert.ok(locatorCanvas.widths[locatorRiverIndex]>=4,'locator river stays visible at small size');
 const locatorMetroIndex=locatorCanvas.strokes.findIndex(
- (color,index)=>landmarks.metro.some(layer=>layer.color===color)&&locatorCanvas.widths[index]>=2&&locatorCanvas.alphas[index]>=0.5,
+ (color,index)=>landmarks.metro.some(layer=>layer.color===color)&&locatorCanvas.alphas[index]>=0.5,
 );
 assert.ok(locatorMetroIndex>=0,'locator draws metro lines with enhanced visibility');
+assert.equal(locatorCanvas.widths[locatorMetroIndex],3.2,'locator metro lines are 1px wider without changing the main map');
 assert.ok(locatorMetroIndex<locatorRiverIndex+2||locatorCanvas.strokes.indexOf(locatorPalette.dark)>locatorMetroIndex,
  'locator reference lines are drawn beneath the exact dots and heat');
 const cityOnly=recordingCanvas();
@@ -376,6 +377,113 @@ const emptyFootprintInfo=drawNationalFootprintMap(emptyFootprint,provinces,bound
 assert.equal(emptyFootprintInfo.direct.length,0);
 assert.equal(emptyFootprintInfo.index.length,0);
 assert.equal(emptyFootprint.texts.length,0);
+// Overseas footprints: a local world-data inset replaces the plain text key,
+// draws only visited foreign countries (never China) and falls back cleanly.
+{
+ const box=(w,s,e,n)=>[[[w,s],[e,s],[e,n],[w,n],[w,s]]];
+ const worldFeature=(name,iso,rings)=>({
+  type:'Feature',properties:{name,'ISO3166-1-Alpha-2':iso},
+  geometry:{type:'MultiPolygon',coordinates:rings},
+ });
+ const world={features:[
+  worldFeature('China','CN',[box(73,18,135,53)]),
+  worldFeature('Japan','JP',[box(129,31,146,46)]),
+  worldFeature('Thailand','TH',[box(97,5,106,21)]),
+ ]};
+ const nationalPalette=annualV3Palette('national');
+ const singleReport={
+  ...footprintReport,
+  footprints:{...footprintReport.footprints,overseas:[footprintReport.footprints.overseas[0]]},
+ };
+ const singleCanvas=recordingCanvas();
+ const single=drawNationalFootprintMap(singleCanvas,provinces,boundaries,singleReport,nationalPalette,{
+  width:976,height:550,focusVisitedCities:true,world,
+ });
+ assert.equal(single.overseas.overview,true,'overseas world overview is drawn');
+ assert.deepEqual(single.overseas.countries,['日本'],'only the visited foreign country is shown');
+ assert.ok(singleCanvas.texts.some(t=>t.text==='境外足迹'));
+ assert.ok(singleCanvas.texts.some(t=>t.text.includes('日本')));
+ assert.ok(!singleCanvas.texts.some(t=>t.text.includes('中国')),'the overseas inset never draws China');
+ assert.equal(singleCanvas._overseasDrawn,true);
+ assert.equal(singleCanvas._overseasOverview,true);
+ const multiCanvas=recordingCanvas();
+ const multi=drawNationalFootprintMap(multiCanvas,provinces,boundaries,{
+  ...footprintReport,
+  footprints:{...footprintReport.footprints,overseas:[
+   ...footprintReport.footprints.overseas,
+   {country:'泰国',name:'曼谷',label:'泰国·曼谷',months:[{year:2026,month:8}],days:2,events:1,firstDay:Date.UTC(2026,7,1)},
+  ]},
+ },nationalPalette,{width:976,height:550,focusVisitedCities:true,world});
+ assert.deepEqual(multi.overseas.countries,['日本','泰国'],'multi-country overview keeps all visited countries');
+ assert.equal(multi.overseas.cells.length,2,'multi-country locator uses separate cells');
+ assert.ok(multiCanvas.texts.some(t=>t.text==='各国独立比例'),'multi-country cells label their independent scale');
+ assert.ok(multiCanvas.texts.some(t=>t.text.includes('日本')),'multi-country caption lists Japan');
+ assert.ok(multiCanvas.texts.some(t=>t.text.includes('泰国')),'multi-country caption keeps Thailand whole');
+ const o=multi.overseas.box;
+ for(const {box:labelBox} of multi.labels){
+  assert.ok(labelBox.right<=o.left||labelBox.left>=o.right||labelBox.bottom<=o.top||labelBox.top>=o.bottom,
+   'domestic city labels avoid the overseas inset');
+ }
+ const fallbackCanvas=recordingCanvas();
+ const fallback=drawNationalFootprintMap(fallbackCanvas,provinces,boundaries,singleReport,nationalPalette,{
+  width:976,height:550,focusVisitedCities:true,world:null,
+ });
+ assert.equal(fallback.overseas.overview,false,'missing world data falls back to the text key');
+ assert.ok(fallbackCanvas.texts.some(t=>t.text.includes('境外：')),'fallback keeps the overseas text');
+ assert.equal(fallbackCanvas._overseasOverview,false);
+ assert.equal(crossFootprintInfo.overseas,null,'no overseas records draw no locator');
+ const remoteWorld={features:[worldFeature('日本','JP',[box(130,31,142,45),box(150,24,154,26)])]};
+ const remoteCanvas=recordingCanvas();
+ const remote=drawNationalFootprintMap(remoteCanvas,provinces,boundaries,singleReport,nationalPalette,{
+  width:976,height:550,focusVisitedCities:true,world:remoteWorld,
+ });
+ assert.equal(remote.overseas.cells.length,1);
+ assert.ok(remote.overseas.cells[0].bounds[2]<148,'compact fit drops a remote outlying island from bounds');
+ const northwest=boundaries.features.find(feature=>{
+  const center=feature.properties.center||feature.properties.centroid;
+  return feature.properties.level==='city'&&center&&center[0]<95&&center[1]>35;
+ });
+ assert.ok(northwest,'synthetic northwest city exists');
+ const northwestCenter=northwest.properties.center||northwest.properties.centroid;
+ const northwestKey=cityKey(northwest.properties.province,northwest.properties.name);
+ const cornerReport={
+  visits:{
+   provinces:new Set([northwest.properties.province]),
+   cities:new Set([northwestKey]),
+   cityPoints:new Map(),
+  },
+  footprints:{
+   cities:[{
+    key:northwestKey,province:northwest.properties.province,city:northwest.properties.name,
+    name:'西北角',lon:northwestCenter[0],lat:northwestCenter[1],
+    months:[{year:2026,month:5}],days:1,events:1,firstDay:Date.UTC(2026,4,1),
+   }],
+   overseas:[footprintReport.footprints.overseas[0]],
+   unlocatedCities:[],
+  },
+  start:new Date(2026,0,1),end:new Date(2026,11,31),
+ };
+ const cornerCanvas=recordingCanvas();
+ const crowded=drawNationalFootprintMap(cornerCanvas,provinces,boundaries,cornerReport,nationalPalette,{
+  width:976,height:550,focusVisitedCities:false,world,
+ });
+ assert.equal(crowded.overseas.overview,true);
+ assert.notEqual(crowded.overseas.corner,'top-left','a crowded top-left corner is avoided automatically');
+ const cornerBox=crowded.overseas.box;
+ for(const {box:labelBox} of crowded.labels){
+  assert.ok(labelBox.right<=cornerBox.left||labelBox.left>=cornerBox.right||labelBox.bottom<=cornerBox.top||labelBox.top>=cornerBox.bottom,
+   'labels follow the automatically chosen locator corner');
+ }
+ const pageCanvas=recordingCanvas();
+ const pageMap=drawAnnualMap(pageCanvas,provinces,boundaries,cornerReport.visits,nationalPalette,true,false,{
+  width:1120,height:810,fontSize:20,overseas:{report:cornerReport,world},
+ });
+ assert.equal(pageMap.overseas?.overview,true,'annual page national map also draws the compact overseas inset');
+ assert.notEqual(pageMap.overseas.corner,'top-left','annual page map avoids the crowded corner');
+ assert.ok(pageCanvas.texts.some(t=>t.text==='境外足迹'));
+ assert.ok(pageCanvas.texts.some(t=>t.text.includes('日本')));
+ assert.ok(!pageCanvas.texts.some(t=>t.text==='中国'),'annual page inset never labels China');
+}
 const seaFootprint=recordingCanvas(),noSeaFootprint=recordingCanvas();
 drawNationalFootprintMap(seaFootprint,provinces,boundaries,footprintReport,palette,{width:976,height:550,includeSouthChinaSea:true});
 drawNationalFootprintMap(noSeaFootprint,provinces,boundaries,footprintReport,palette,{width:976,height:550,includeSouthChinaSea:false});
@@ -597,6 +705,23 @@ const withNote=(event,note)=>({...event,note});
  assert.equal(report.details.places.newSamples[0].first,Date.UTC(2025,1,2));
  assert.deepEqual(report.details.partners,[['小赵',3],['小钱',2]],'partners are tallied per occurrence row');
  assert.doesNotThrow(()=>JSON.stringify(report.details),'the structured summary is JSON serialisable for a future PNG');
+}
+
+// Annual highlights merge mahjong into board games without changing the shared
+// activity classifier or other breakdown statistics.
+{
+ const now=day(2025,12,31);
+ const events=[
+  withNote(mkEvent(2025,1,5,['甲']),'活动：桌游'),
+  withNote(mkEvent(2025,1,6,['乙']),'活动：打麻将'),
+  withNote(mkEvent(2025,1,7,['丙']),'活动：看电影'),
+ ];
+ const data=annualHarness(events,{yearMin:2024,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ assert.deepEqual(report.details.categories,[['桌游',2],['电影',1]],'mahjong folds into board games in annual highlights');
+ assert.equal(report.details.days.total,3,'unrelated day totals stay unchanged');
+ const {classifyActivity}=await import('../lib/activity.js');
+ assert.equal(classifyActivity(events[1],()=>null).label,'打麻将','the shared classifier keeps its original label');
 }
 
 // Custom periods keep the same breakdown but never compare or list new places.
