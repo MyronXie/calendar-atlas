@@ -146,52 +146,56 @@ export function createPlaceInsights({
   if (cachedRows.has(places)) return cachedRows.get(places);
   const rows = [];
   // first/last 来自日历逐日记录（placeSummaries），不使用地点主库的 firstShown/lastShown。
-  for (const [name, { count, first, last, recordState }] of places) {
-   const raw = getBaseCoords().get(normalizePlace(name)) || {};
-
-   const geo = pos(name) || {};
-   const pick = (key) => geo[key] || raw[key] || '';
-   const businessArea = String(raw.business_area || '')
-    .normalize('NFKC')
-    .trim();
-   rows.push({
-    name,
-    excluded: isExcluded(name, raw),
-    count,
-    first: occurrenceDate(first),
-    last: occurrenceDate(last),
-    recordState,
-    country: pick('country'),
-    province: pick('province'),
-    city: pick('city'),
-    address: raw.address?.trim(),
-    aliases: raw.aliases || '',
-    labels: raw.labels || '',
-    district: geo.district || '',
-    provinceCode: geo.provinceCode,
-    cityCode: geo.cityCode,
-    districtCode: geo.districtCode,
-    searchTerms: [
-     name,
-     raw.address,
-     raw.aliases,
-     raw.labels,
-     businessArea,
-     placeTypes?.[raw.type],
-     pick('country'),
-     pick('province'),
-     pick('city'),
-     geo.district,
-    ].filter(Boolean),
-    type: raw.type || '',
-    businessArea,
-    valid: raw.valid,
-    precision: geo.precision || '',
-    located: geo.lat != null && geo.lon != null,
-   });
-  }
+  for (const [name, info] of places) rows.push(buildRow(name, info));
   cachedRows.set(places, rows);
   return rows;
+ }
+
+ function buildRow(name, info = {}) {
+  const raw = getBaseCoords().get(normalizePlace(name)) || {};
+  const geo = pos(name) || {};
+  const pick = (key) => geo[key] || raw[key] || '';
+  const businessArea = String(raw.business_area || '')
+   .normalize('NFKC')
+   .trim();
+  return {
+   name,
+   excluded: isExcluded(name, raw),
+   count: info.count,
+   first: occurrenceDate(info.first),
+   last: occurrenceDate(info.last),
+   recordState: info.recordState,
+   country: pick('country'),
+   province: pick('province'),
+   city: pick('city'),
+   address: raw.address?.trim(),
+   aliases: raw.aliases || '',
+   labels: raw.labels || '',
+   district: geo.district || '',
+   provinceCode: geo.provinceCode,
+   cityCode: geo.cityCode,
+   districtCode: geo.districtCode,
+   searchTerms: [name, raw.address, raw.aliases].filter(Boolean),
+   type: raw.type || '',
+   businessArea,
+   valid: raw.valid,
+   precision: geo.precision || '',
+   located: geo.lat != null && geo.lon != null,
+  };
+ }
+
+ function placeRowHtml(row, { attributes = '', nameOnly = false } = {}) {
+  return (
+   '<div class="places-item"><button type="button" class="places-main"' +
+   (attributes ? ' ' + attributes : '') +
+   '><span class="places-text"><b>' +
+   glyph(row.name, row.type) +
+   E(row.name) +
+   lockIcon(row) +
+   '</b>' +
+   (nameOnly ? '' : placeMeta(row)) +
+   '</span></button></div>'
+  );
  }
 
  // Occurrence days are stored as UTC calendar dates, independent of the local timezone.
@@ -601,13 +605,13 @@ export function createPlaceInsights({
    ? detailPeriod.custom
      ? '回顾范围'
      : detailPeriod.start.getFullYear() + ' 年'
-   : '当前结果';
+   : '当前';
   const switcher = same
    ? ''
    : '<div class="visit-scope" role="group" aria-label="到访范围">' +
      [
       [scopeLabel, local],
-      ['全部历史', all],
+      ['全部', all],
      ]
       .map(
        ([label, item], i) =>
@@ -639,19 +643,29 @@ export function createPlaceInsights({
       )
       .join('')
    : '<div class="empty">没有相关事件</div>';
-  const coords = lat != null && lon != null ? String(lat) + ', ' + String(lon) : '';
+  const coords =
+   lat != null && lon != null && String(lat).trim() && String(lon).trim()
+    ? String(lat).trim() + ', ' + String(lon).trim()
+    : '';
   const typeText = placeTypes?.[row.type] || '地点';
   const metadata = [
    ['类型', typeText],
    ['地址', row.address || (geo?.precision === 'exact' ? '—' : '')],
-   ['商圈', row.business_area],
-   ['状态', isClosed(row.valid) ? '已停业' : ''],
    ['坐标', geo?.precision === 'exact' ? coords : ''],
+   ['状态', isClosed(row.valid) ? '已停业' : ''],
+   ['商圈', String(row.business_area || '').trim()],
   ];
   const first = history ? formatFullDate(occurrenceDate(history.first)) : '';
   const last = history ? formatFullDate(occurrenceDate(history.last)) : '';
   const rangeText = first && last ? (first === last ? first : first + '~' + last) : first || last;
   const counts = E('到访 ' + (history?.count || 0) + ' 次' + (rangeText ? ' · ' + rangeText : ''));
+  const summary =
+   '<div class="places-detail-summary">' +
+   '<div class="places-detail-counts">' +
+   (same ? counts : E(rangeText.replace('~', ' 至 '))) +
+   '</div>' +
+   switcher +
+   '</div>';
   $('place-detail-title').textContent = name;
   $('place-detail-actions').innerHTML =
    iconButton('filter', name, 'filter', '筛选') + (canEdit() ? iconButton('edit', name, 'edit', '编辑') : '');
@@ -676,10 +690,7 @@ export function createPlaceInsights({
     .join('') +
    '</dl>' +
    '<section class="places-detail-events">' +
-   switcher +
-   '<div class="places-detail-counts">' +
-   (same ? counts : E(rangeText.replace('~', ' 至 '))) +
-   '</div>' +
+   summary +
    '<div class="places-events">' +
    eventsHtml +
    (events.length > eventLimit
@@ -778,7 +789,7 @@ export function createPlaceInsights({
   const isAllScope = scope === 'all';
   const desc = '地点范围：' + (isAllScope ? '全部范围' : '当前范围');
   setButtonLabel(button, isAllScope ? '全部' : '当前');
-  setButtonIcon(button, isAllScope ? 'place' : 'target');
+  setButtonIcon(button, isAllScope ? 'expand' : 'target');
   button.setAttribute('aria-pressed', String(isAllScope));
   button.setAttribute('aria-label', desc);
   button.title = desc;
@@ -869,16 +880,12 @@ export function createPlaceInsights({
   );
  }
 
- // 结果行可用于高亮与命中说明的字段；别名/标签/地址/商圈/类型/地区都能定位到具体字段。
+ // 与搜索框提示中的名称、地址、别名保持一致。
  function searchFields(row) {
   return [
    { label: '名称', value: row.name },
    { label: '别名', value: row.aliases },
-   { label: '标签', value: row.labels },
    { label: '地址', value: row.address },
-   { label: '商圈', value: row.businessArea },
-   { label: '类型', value: placeTypes?.[row.type] || '' },
-   { label: '地区', value: [row.country, row.province, row.city, row.district].filter(Boolean).join('') },
   ].filter((field) => field.value);
  }
 
@@ -1119,19 +1126,7 @@ export function createPlaceInsights({
    const visible = sortRows(source);
    content = visible
     .slice(0, placeLimit)
-    .map(
-     (row) =>
-      '<div class="places-item"><button type="button" class="places-main" data-insight-open="' +
-      E(row.name) +
-      '"><span class="places-text"><b>' +
-      glyph(row.name, row.type) +
-      E(row.name) +
-      lockIcon(row) +
-      '</b>' +
-      placeMeta(row) +
-      '</span></button>' +
-      '</div>',
-    )
+    .map((row) => placeRowHtml(row, { attributes: 'data-insight-open="' + E(row.name) + '"' }))
     .join('');
    if (visible.length > placeLimit)
     content +=
@@ -1320,7 +1315,8 @@ export function createPlaceInsights({
   modalDetailName = name;
   renderDetail(name);
   const dialog = $('place-detail-dialog');
-  if (!dialog.open) dialog.showModal();
+  if (dialog.open) dialog.close();
+  dialog.showModal();
  }
 
  return {
@@ -1329,5 +1325,7 @@ export function createPlaceInsights({
   invalidate,
   clearDetail,
   showPlace,
+  placeRow: buildRow,
+  placeRowHtml,
  };
 }

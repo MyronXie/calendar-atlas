@@ -108,6 +108,58 @@ try{
  const upload=page.locator('[data-upload-source="calendar"] + input[type="file"]');
  await upload.setInputFiles(path.join(root,'tests','fixtures','fixture.ics'));
  await page.waitForFunction(()=>document.querySelector('#source-calendar-state')?.textContent==='已导入');
+ // Exercise the native dialog stack on the imported synthetic calendar.
+ await page.evaluate(()=>document.querySelector('#annual').click());
+ const review=page.locator('#annual-review');
+ await review.locator('[data-annual-stat="places"]').click({timeout:6000});
+ const firstPlace=review.locator('[data-annual-new-place]').first();
+ await firstPlace.press('Enter',{timeout:6000});
+ assert.equal(await page.locator('#place-detail-dialog').isVisible(),true);
+ await page.keyboard.press('Escape');
+ await page.waitForFunction(node=>document.activeElement===node,await firstPlace.elementHandle(),{timeout:5000});
+ await review.locator('[data-annual-stat="partners"]').click();
+ const partner=review.locator('[data-annual-partner]').first();
+ await partner.tap({timeout:6000});
+ const partnerDialog=page.locator('#partner-detail-dialog');
+ await partnerDialog.waitFor({timeout:4000});
+ assert.match(await partnerDialog.innerText(),/2026\/01\/01/);
+ assert.equal(await partnerDialog.locator('#partner-detail-filter').getAttribute('aria-label'),'筛选同伴');
+ const partnerText=await partnerDialog.locator('#partner-detail-body').innerText();
+ assert.ok(partnerText.indexOf('共同时间：')>=0&&partnerText.indexOf('共同时间：')<partnerText.indexOf('共同地点：'),'common time comes before common places');
+ assert.match(await partnerDialog.locator('#partner-events-title').textContent(),/^共同时间：\d+次，2026\/01\/01/);
+ assert.match(await partnerDialog.locator('#partner-places-title').textContent(),/^共同地点：\d+个$/);
+ assert.equal(await partnerDialog.locator('[data-partner-more]').count(),0,'small partner lists show no load-more button');
+ for(const kind of ['place','event']){
+  const child=partnerDialog.locator('[data-partner-'+kind+']').first();
+  await child.press('Enter',{timeout:4000});
+  assert.equal(await page.locator('#'+kind+'-detail-dialog').isVisible(),true);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(node=>document.activeElement===node,await child.elementHandle(),{timeout:5000});
+ }
+ await page.keyboard.press('Escape');
+ await page.waitForFunction(node=>document.activeElement===node,await partner.elementHandle(),{timeout:5000});
+ await review.locator('[data-partner-view="months"]').tap({timeout:4000});
+ await partner.press('Enter',{timeout:4000});
+ assert.equal(await partnerDialog.isVisible(),true);
+ assert.equal(await partnerDialog.locator('h2').textContent(),await partner.getAttribute('data-annual-partner'));
+ await page.keyboard.press('Escape');
+ await review.locator('[data-annual-month="0"]').click();
+ await review.locator('[data-annual-month-partner]').first().tap({timeout:4000});
+ await partnerDialog.locator('#partner-detail-close').click({timeout:4000});
+ assert.equal(await review.locator('[data-annual-month="0"]').getAttribute('aria-pressed'),'true');
+ assert.equal(await review.locator('#annual-close').evaluate(el=>getComputedStyle(el).display),'none','390px review hides the close button');
+ assert.equal(await page.evaluate(()=>history.state?.atlasAnnual===true),true,'mobile review pushes a history entry');
+ await page.evaluate(()=>history.back());
+ await page.waitForFunction(()=>!document.querySelector('#annual-review')?.open,null,{timeout:5000});
+ await page.waitForFunction(()=>history.state?.atlasAnnual!==true,null,{timeout:5000});
+ assert.equal(await page.locator('#annual-review[open], #place-detail-dialog[open], #event-detail-dialog[open], #partner-detail-dialog[open]').count(),0,'leaving the review closes the review and child dialogs');
+ await page.locator('#atlas-import-card #imp-close').click();
+ await page.waitForFunction(()=>!document.querySelector('#atlas-import-card'));
+ assert.equal(await page.locator('dialog[open]').count(),0,'original page is ready for further interaction');
+ assert.notEqual(await page.evaluate(()=>getComputedStyle(document.body).overflow),'hidden','leaving the review restores page scroll');
+ await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]').click();
+ assert.equal(await page.evaluate(()=>document.body.dataset.mobilePane),'home');
+ assert.ok(await page.locator('#events [data-event-detail]').first().isVisible(),'original page stays operable after leaving the review');
  const data=path.join(fixtureRoot,'atlas-data');
  await fs.mkdir(data);
  await Promise.all([['fixture.ics','calendar.ics'],['place.csv','place.csv'],['config.json','config.json']]
@@ -164,6 +216,16 @@ try{
  await importDialog.getByText('确认要更新的数据。').waitFor();
  await importDialog.getByText('日历（无变化）').waitFor();
  await importDialog.getByText('数据包生成时间：',{exact:false}).waitFor();
+ const comparison=importDialog.locator('.package-source-row').filter({hasText:'日历（无变化）'}).locator('.package-file-times');
+ const cells=await comparison.locator('span').evaluateAll(nodes=>nodes.map(node=>{
+  const {x,y,right}=node.getBoundingClientRect();
+  return {text:node.textContent,x,y,right};
+ }));
+ assert.deepEqual(cells.filter((_,i)=>i%2===0).map(cell=>cell.text),['包内修改时间','本机文件时间']);
+ assert.equal(cells[1].x,cells[3].x);
+ assert.ok(cells[1].y<cells[3].y&&cells[3].right<=390);
+ assert.match(cells[1].text,/\d+:\d{2}:\d{2}/);
+ assert.equal(await importDialog.locator('.package-source-row').filter({hasText:'地点（新增）'}).locator('.package-file-times span').count(),2);
  await importDialog.getByRole('checkbox',{name:'地点（新增）'}).uncheck();
  await Promise.all([page.waitForEvent('load'),importDialog.getByRole('button',{name:'更新所选数据'}).click()]);
  assert.equal(await page.evaluate(async()=>(await fetch('api/config')).status),200,'selected config imported');
@@ -214,6 +276,7 @@ try{
  await choose(JSON.stringify({format:pack.format,version:1,files:pack.files}));
  await importDialog.getByRole('checkbox',{name:'地点（新增）'}).waitFor();
  await importDialog.getByText('数据包生成时间：未知',{exact:true}).waitFor();
+ assert.equal(await comparison.locator('span').nth(1).textContent(),'未知');
  await importDialog.getByRole('button',{name:'关闭',exact:true}).click();
 
 

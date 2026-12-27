@@ -333,10 +333,6 @@ export function createTrips(deps) {
    tabs = $('trip-day-tabs');
   const nav = $('trip-day-nav');
   $('trip-share').hidden = !event;
-  const titleToggle = $('trip-choice-toggle');
-  titleToggle?.closest?.('.trip-title-choice')?.classList?.remove('is-expanded');
-  titleToggle?.setAttribute?.('aria-expanded', 'false');
-  if (titleToggle) titleToggle.title = '展开完整行程名称';
   title.textContent = event?.title || '旅游行程';
   $('trip-choice-title').textContent = event?.title || '行程';
   if (!event) {
@@ -537,15 +533,6 @@ export function createTrips(deps) {
  for (const id of ['trip-share-places', 'trip-share-map', 'trip-share-lines', 'trip-share-people'])
   $(id).onchange = updateTripShareControls;
  $('trip-choice').onchange = () => renderTrip(tripEvents[Number($('trip-choice').value)]);
- const tripTitleToggle = $('trip-choice-toggle');
- if (tripTitleToggle)
-  tripTitleToggle.onclick = () => {
-   const wrapper = tripTitleToggle.closest?.('.trip-title-choice');
-   const expanded = !wrapper?.classList?.contains('is-expanded');
-   wrapper?.classList?.toggle('is-expanded', expanded);
-   tripTitleToggle.setAttribute('aria-expanded', String(expanded));
-   tripTitleToggle.title = expanded ? '收起完整行程名称' : '展开完整行程名称';
-  };
  $('trip-close').onclick = () => $('trip-dialog').close();
  $('trip-dialog').onclose = () => {
   if ($('trip-dialog').open) return;

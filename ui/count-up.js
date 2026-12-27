@@ -5,8 +5,11 @@ const previousLabels = new WeakMap();
 const animations = new WeakMap();
 function motionCountDuration() {
  try {
-  const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--motion-count'));
-  return Number.isFinite(value) ? value : 480;
+  // CSS minification can rewrite 480ms as .48s. Animation frames use milliseconds.
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--motion-count').trim();
+  const value = parseFloat(raw);
+  if (!Number.isFinite(value)) return 480;
+  return /^[-+.\d]+s$/i.test(raw) ? value * 1000 : value;
  } catch {
   return 480;
  }
@@ -15,7 +18,7 @@ function animateCount(el, from, target, duration, set) {
  const animation = {};
  animations.set(el, animation);
  const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
- if (reduced || typeof requestAnimationFrame !== 'function' || from === target) {
+ if (reduced || duration <= 0 || typeof requestAnimationFrame !== 'function' || from === target) {
   set(target);
   return;
  }

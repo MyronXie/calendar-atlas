@@ -13,11 +13,13 @@ export function createEventDetail({
  rankValues,
  onViewDay,
  openPlace,
+ openPartner,
  filterValue,
 }) {
  let trigger;
  function show(event, triggerEl, { day: occurrenceDay, fromPlace } = {}) {
   const dialog = $('event-detail-dialog');
+  if (dialog.open) dialog.close();
   trigger = triggerEl;
   const activity = eventActivity(event);
   const note = displayEventNote(event.note);
@@ -58,7 +60,11 @@ export function createEventDetail({
             '"' +
             (field === 'places'
              ? ' aria-haspopup="dialog" data-event-place'
-             : ' title="' + E('筛选' + label + '：' + name) + '"') +
+             : field === 'partners'
+               ? ' aria-haspopup="dialog" aria-controls="partner-detail-dialog" data-event-partner title="' +
+                 E('查看同伴详情：' + name) +
+                 '"'
+               : ' title="' + E('筛选' + label + '：' + name) + '"') +
             '>' +
             E(name) +
             '</button>'
@@ -97,6 +103,7 @@ export function createEventDetail({
    button.onclick = () => {
     const { field, name } = actions[Number(button.dataset.detailAction)];
     if (field === 'places') openPlace(name, button);
+    else if (field === 'partners') openPartner(name, button);
     else {
      trigger = null;
      dialog.close();
@@ -129,5 +136,11 @@ export function createEventDetail({
   if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   trigger = null;
  };
- return { show };
+ function close({ restoreFocus = true } = {}) {
+  const dialog = $('event-detail-dialog');
+  if (!dialog.open) return;
+  if (!restoreFocus) trigger = null;
+  dialog.close();
+ }
+ return { show, close };
 }

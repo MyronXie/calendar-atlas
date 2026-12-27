@@ -6,6 +6,33 @@ assert.ok(!matchesFilters(taggedNote,[searchCriterion('note','博物馆',[])]));
 assert.ok(!matchesFilters(taggedNote,[searchCriterion('note','甲',[])]));
 assert.ok(matchesFilters(taggedNote,[searchCriterion('all','博物馆',[])]));
 
+import {parseCalendar} from '../lib/core.js';
+import {visibleEvents,expandVisible} from '../lib/visibility.js';
+import {eventListDays,occurrenceDays} from '../lib/travel.js';
+{
+ const today=new Date(2025,11,31,9), tomorrow=new Date(2026,0,1), later=new Date(2025,11,31,23);
+ const trip={...e,title:'合成之旅',start:new Date(2025,11,30),end:new Date(2026,0,3),
+  allDay:true,note:'【12/30】\nPlace: A\n【1/1】\nPlace: B'};
+ const source=[trip,{...e,start:later,end:tomorrow},{...e,start:tomorrow,end:tomorrow}];
+ const view=visibleEvents(source,today);
+ assert.equal(view.length,2);
+ assert.equal(view[1],source[1],'today evening and exclusive midnight are retained');
+ assert.equal(+view[0].end,+tomorrow);
+ assert.deepEqual(view[0].places,['A']);
+ assert.equal(eventListDays(view[0],trip.start,trip.end).length,2);
+ assert.equal([...occurrenceDays([view[0]],trip.start,trip.end,true)].length,2);
+ assert.equal(trip.end.getDate(),3);
+ assert.deepEqual(visibleEvents(source,tomorrow)[0].places,['A','B']);
+ const series=parseCalendar(['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:fixture',
+  'DTSTART:20251231T230000','DTEND:20260101T020000','RRULE:FREQ=DAILY;COUNT=2',
+  'SUMMARY:fixture','END:VEVENT','END:VCALENDAR'].join('\r\n'));
+ const expanded=now=>expandVisible(series,today,trip.end,true,now).events;
+ assert.equal(expanded(today).length,1);
+ assert.equal(+expanded(today)[0].end,+tomorrow);
+ assert.equal(expanded(tomorrow).length,2,'re-expansion retains the next occurrence');
+ assert.equal(expandVisible(series,tomorrow,trip.end,true,today).events.length,0);
+}
+
 const exact=searchCriterion('place','a',[e]);
 assert.equal(exact.id,criterion('place','A').id);
 assert.deepEqual(criterionDisplay(exact),{label:'地点',icon:'place',value:'A'});

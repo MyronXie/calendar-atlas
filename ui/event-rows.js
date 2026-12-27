@@ -68,6 +68,7 @@ export function createEventRows({
      '" aria-pressed="' +
      activeCriteria.some((c) => c.id === criterion(kind, name).id) +
      '"' +
+     (kind === 'person' ? ' aria-haspopup="dialog" aria-controls="partner-detail-dialog"' : '') +
      (matched ? ' data-place-match="1"' : '') +
      '>' +
      E(name) +

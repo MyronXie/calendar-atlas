@@ -10,7 +10,7 @@ const html = [
  '<button id="report-preview-save" disabled></button>',
  '<button id="report-preview-close"></button>',
  '<fieldset id="trip-share-options" hidden><input id="trip-share-people" type="checkbox"></fieldset>',
- '<small id="report-preview-position" hidden></small>',
+ '<div id="report-preview-nav" hidden><button id="report-preview-prev">←</button><small id="report-preview-position"></small><button id="report-preview-next">→</button></div>',
  '<div id="report-preview-image"></div>',
  '<small id="report-preview-status"></small>',
  '</dialog>',
@@ -81,8 +81,11 @@ test('annual preview removes the layout dropdown and keeps a resettable position
  assert.equal(layout.hidden, true, 'annual preview hides the trip layout dropdown');
  assert.deepEqual(options(), [], 'annual preview no longer builds layout options');
  assert.match(position.textContent, /1 \/ 3/);
- assert.match(position.textContent, /左右滑动/);
- assert.match(position.textContent, /轻点左侧／右侧翻图/);
+ assert.equal(position.textContent, '1 / 3');
+ $('report-preview-prev').click();
+ await slideReady('shanghai');
+ $('report-preview-next').click();
+ await slideReady('card');
  assert.equal(activeLabel(), 'card');
  key('ArrowRight');
  await slideReady('national');
@@ -183,7 +186,7 @@ test('wide desktop renders three cards side by side and switching updates downlo
  assert.ok(cards.every((card) => card.querySelector('canvas').getAttribute('aria-hidden') === 'true'));
  assert.equal(cards[0].querySelector('canvas').getAttribute('aria-label'), null);
  assert.equal($('report-preview-save').getAttribute('aria-label'), '下载数据洞察 PNG');
- assert.match(position.textContent, /点选卡片或用方向键切换/);
+ assert.equal(position.textContent, '1 / 3');
  assert.equal(share.hidden, true, 'data insights preview does not expose the extra share button');
  click(cards[1]);
  await until(() => !share.hidden, 'map share');
@@ -227,7 +230,7 @@ test('trip layout options and touch controls remain independent', async () => {
  swipe(-90);
 
  assert.equal(layout.value, 'full');
- assert.ok(position.hidden);
+ assert.ok($('report-preview-nav').hidden);
  assert.equal($('trip-share-options').hidden, false);
  layout.value = 'card';
  await layout.onchange();

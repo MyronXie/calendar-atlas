@@ -1,15 +1,14 @@
-// Lazy fuzzy / pinyin matching. The heavy dictionaries are loaded on demand via
-// dynamic import so first paint and offline shell stay small.
+// Lazy pinyin matching. The heavy dictionary is loaded on demand via dynamic
+// import so first paint and offline shell stay small. Text matching is limited
+// to contiguous tokens plus explicit pinyin/initial sequences.
 let ready = null,
- pinyinFn = null,
- FuseCtor = null;
+ pinyinFn = null;
 const cache = new Map();
 
 export function ensureFuzzy() {
  ready ??= (async () => {
-  const [py, fu] = await Promise.all([import('../vendor/pinyin-pro.mjs'), import('../vendor/fuse.mjs')]);
+  const py = await import('../vendor/pinyin-pro.mjs');
   pinyinFn = py.pinyin || py.default?.pinyin || null;
-  FuseCtor = fu.default || fu.Fuse || null;
   cache.clear();
  })().catch(() => {
   ready = null;
@@ -37,41 +36,21 @@ function pinyinKeys(text) {
 function keyOf(text) {
  const raw = String(text || '');
  if (cache.has(raw)) return cache.get(raw);
- const base = raw.toLowerCase();
- const { full, initials } = pinyinKeys(raw);
- const candidates = [base, full, initials].filter(Boolean);
- const key = { base, full, initials, fuse: null };
- if (FuseCtor && candidates.length)
-  key.fuse = new FuseCtor(candidates, { threshold: 0.34, ignoreLocation: true, minMatchCharLength: 2 });
+ const key = pinyinKeys(raw);
  cache.set(raw, key);
  return key;
 }
 
 export function matchPinyin(value, query) {
  if (!/^[a-z]{2,}$/i.test(query)) return false;
+ const q = String(query).toLowerCase();
  const { full, initials } = keyOf(value);
- return full.includes(query) || initials.includes(query);
+ return full.includes(q) || initials.includes(q);
 }
 export function matchText(value, query) {
  if (!value || !query) return false;
- const q = String(query).trim().toLowerCase();
- if (q.length < 2) return false;
- const vk = keyOf(value),
-  qk = keyOf(q);
- if (vk.base.includes(q)) return true;
- for (const p of [qk.base, qk.full, qk.initials]) {
-  if (
-   p &&
-   (vk.full.includes(p) || vk.initials.includes(p) || vk.full.startsWith(p) || vk.initials.startsWith(p))
-  )
-   return true;
- }
- if (vk.fuse) {
-  try {
-   return vk.fuse.search(q).length > 0;
-  } catch {
-   return false;
-  }
- }
- return false;
+ const tokens = String(query).normalize('NFKC').trim().toLowerCase().split(/\s+/).filter(Boolean);
+ if (!tokens.length) return false;
+ const base = String(value).normalize('NFKC').toLowerCase();
+ return tokens.every((token) => base.includes(token) || matchPinyin(value, token));
 }

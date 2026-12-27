@@ -277,7 +277,16 @@ function showPackageImport(){
      label.append(checkbox,packageLabels[name]+(older?'（可能是旧版本）':present?'（替换）':'（新增）'));
     }
     const times=document.createElement('small');
-    times.textContent='包内文件修改时间：'+formattedTime(incoming)+(present?' · 本机文件来源时间：'+formattedTime(saved):'');
+    times.className='package-file-times';
+    const addTime=(title,value)=>{
+     const key=document.createElement('span');
+     const stamp=document.createElement('span');
+     key.textContent=title;
+     stamp.textContent=formattedTime(value);
+     times.append(key,stamp);
+    };
+    addTime('包内修改时间',incoming);
+    if(present)addTime('本机文件时间',saved);
     row.append(label);
     if(!same){
      const counts=document.createElement('small');

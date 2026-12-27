@@ -1,0 +1,484 @@
+// Page-only helpers for the interactive annual review dialog.
+// They derive month details, the weekday breakdown and extra memories from the
+// same occurrence rows as the shared report, keeping the interactive additions
+// out of the report object and the PNG renderers.
+import { occurrenceCounts } from '../lib/travel.js';
+import { classifyActivity } from '../lib/activity.js';
+
+export const annualWeekdayLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const DAY_MS = 86400000;
+
+export function annualWeekdayCounts(rows) {
+ const days = new Set();
+ for (const row of rows || []) if (Number.isFinite(row.day)) days.add(row.day);
+ const counts = Array(7).fill(0);
+ for (const day of days) counts[(new Date(day).getUTCDay() + 6) % 7]++;
+ return {
+  counts,
+  labels: annualWeekdayLabels,
+  weekend: counts[5] + counts[6],
+  total: days.size,
+ };
+}
+
+export function annualDayText(day, includeYear = false) {
+ const date = new Date(day);
+ if (!Number.isFinite(date.getTime())) return '';
+ return (
+  (includeYear ? date.getUTCFullYear() + '年' : '') +
+  (date.getUTCMonth() + 1) +
+  '月' +
+  date.getUTCDate() +
+  '日'
+ );
+}
+
+export function annualDayRangeText(start, end, includeYear = false) {
+ const first = new Date(start),
+  last = new Date(end);
+ if (!Number.isFinite(first.getTime()) || !Number.isFinite(last.getTime())) return '';
+ if (includeYear) return annualDayText(start, true) + '–' + annualDayText(end, true);
+ if (first.getUTCMonth() === last.getUTCMonth()) return annualDayText(start) + '–' + last.getUTCDate() + '日';
+ return annualDayText(start) + '–' + annualDayText(end);
+}
+
+// Monthly breakdown behind the clickable month bars: events are anchored to
+// their first valid in-period day, days are distinct dates, places reuse the
+// occurrence count keys, and partners are distinct names per month. Months
+// merge across years, so day details keep both years when the period crosses
+// a year boundary.
+export function annualMonthDetails(rows, mergeSameDay = false) {
+ const events = Array.from({ length: 12 }, () => []);
+ const days = Array.from({ length: 12 }, () => new Set());
+ const monthRows = Array.from({ length: 12 }, () => []);
+ const anchors = new Map();
+ for (const row of rows || []) {
+  if (!Number.isFinite(row.day)) continue;
+  const month = new Date(row.day).getUTCMonth();
+  if (!Number.isInteger(month) || month < 0 || month > 11) continue;
+  monthRows[month].push(row);
+  days[month].add(row.day);
+  const previous = anchors.get(row.event);
+  if (previous === undefined || row.day < previous) anchors.set(row.event, row.day);
+ }
+ for (const [event, day] of anchors) {
+  const month = new Date(day).getUTCMonth();
+  events[month].push({ day, title: event?.title || '事件', event });
+ }
+ const order = (map) =>
+  [...map].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN')).map(([name]) => name);
+ const places = [],
+  partners = [];
+ for (let month = 0; month < 12; month++) {
+  events[month].sort((a, b) => a.day - b.day || a.title.localeCompare(b.title, 'zh-CN'));
+  places.push(order(occurrenceCounts(monthRows[month], (row) => row.places || [], mergeSameDay)));
+  partners.push(order(occurrenceCounts(monthRows[month], (row) => row.event?.partners || [], mergeSameDay)));
+ }
+ return {
+  events,
+  days: days.map((set) => [...set].sort((a, b) => a - b)),
+  places,
+  partners,
+ };
+}
+
+// Monthly overview rows reuse the review口径: events count once at their
+// earliest valid day, days are distinct dates, places/partners use occurrence
+// counts. Standard years always list twelve months; custom ranges list each
+// calendar month they touch and keep different years apart.
+export function annualOverviewRows(rows, period, mergeSameDay = false) {
+ const { start, end, custom } = period;
+ const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+ const endDay = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
+ const list = [];
+ const index = new Map();
+ const add = (year, month) => {
+  const key = year + '-' + month;
+  if (index.has(key)) return;
+  index.set(key, list.length);
+  list.push({ year, month, events: 0, days: 0, places: 0, partners: 0, rows: [] });
+ };
+ if (!custom) {
+  for (let month = 0; month < 12; month++) add(start.getFullYear(), month);
+ } else {
+  const last = end.getFullYear() * 12 + end.getMonth();
+  for (let total = start.getFullYear() * 12 + start.getMonth(); total <= last; total++)
+   add(Math.floor(total / 12), total % 12);
+ }
+ const anchors = new Map();
+ for (const row of rows || []) {
+  if (!Number.isFinite(row.day) || row.day < startDay || row.day > endDay) continue;
+  const date = new Date(row.day);
+  const bucket = list[index.get(date.getUTCFullYear() + '-' + date.getUTCMonth())];
+  if (!bucket) continue;
+  bucket.rows.push(row);
+  const previous = anchors.get(row.event);
+  if (previous === undefined || row.day < previous) anchors.set(row.event, row.day);
+ }
+ for (const day of anchors.values()) {
+  const date = new Date(day);
+  const bucket = list[index.get(date.getUTCFullYear() + '-' + date.getUTCMonth())];
+  if (bucket) bucket.events++;
+ }
+ for (const bucket of list) {
+  const { rows: monthRows } = bucket;
+  bucket.days = new Set(monthRows.map((row) => row.day)).size;
+  bucket.places = occurrenceCounts(monthRows, (row) => row.places || [], mergeSameDay).size;
+  bucket.partners = occurrenceCounts(monthRows, (row) => row.event?.partners || [], mergeSameDay).size;
+  delete bucket.rows;
+ }
+ return list;
+}
+
+export function annualHeatLevel(count, maxCount = count) {
+ if (!Number.isFinite(count) || !Number.isFinite(maxCount) || count <= 0 || maxCount <= 0) return 0;
+ return Math.min(1, count / maxCount);
+}
+
+export function annualHeatStrength(level) {
+ if (!Number.isFinite(level) || level <= 0) return 0;
+ return Math.round(18 + 82 * Math.min(1, level));
+}
+
+function normalizeHeatCharts(charts, { future = false } = {}) {
+ const visible = charts.flatMap((chart) =>
+  chart.cells.filter((cell) => cell.inRange && !(future && cell.future)),
+ );
+ const maxCount = Math.max(0, ...visible.map((cell) => cell.count));
+ for (const chart of charts) {
+  chart.maxCount = maxCount;
+  chart.cells = chart.cells.map((cell) => {
+   const active = cell.inRange && !(future && cell.future) && cell.count > 0;
+   const level = active ? annualHeatLevel(cell.count, maxCount) : 0;
+   const strength = active ? annualHeatStrength(level) : 0;
+   return { ...cell, level, intensity: level, strength, strong: strength >= 72 };
+  });
+ }
+ return maxCount;
+}
+
+// One Monday-first calendar for a year/month. Days outside the selected period
+// stay on the grid as out-of-range cells; in-range days carry their distinct
+// event count so the page can show both shading and a readable number.
+export function annualDayHeatmap(rows, year, month, startDay, endDay) {
+ const first = Date.UTC(year, month, 1);
+ const total = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+ const counts = new Map();
+ for (const row of rows || []) {
+  if (!Number.isFinite(row.day) || row.day < startDay || row.day > endDay) continue;
+  const date = new Date(row.day);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month) continue;
+  const day = date.getUTCDate();
+  if (!counts.has(day)) counts.set(day, new Set());
+  counts.get(day).add(row.event ?? row);
+ }
+ const raw = [];
+ for (let day = 1; day <= total; day++) {
+  const time = Date.UTC(year, month, day);
+  const inRange = time >= startDay && time <= endDay;
+  const count = inRange ? (counts.get(day)?.size ?? 0) : 0;
+  raw.push({
+   day,
+   time,
+   count,
+   inRange,
+   weekday: (new Date(time).getUTCDay() + 6) % 7,
+  });
+ }
+ const maxCount = Math.max(0, ...raw.filter((cell) => cell.inRange).map((cell) => cell.count));
+ const cells = raw.map((cell) => {
+  const level = cell.inRange ? annualHeatLevel(cell.count, maxCount) : 0;
+  const strength = annualHeatStrength(level);
+  return { ...cell, level, intensity: level, strength, strong: strength >= 72 };
+ });
+ return {
+  year,
+  month,
+  offset: (new Date(first).getUTCDay() + 6) % 7,
+  total,
+  cells,
+  maxCount,
+ };
+}
+
+export function annualMonthHeatmaps(rows, month, period) {
+ const { start, end, custom } = period;
+ const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+ const endDay = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
+ const years = custom ? [] : [start.getFullYear()];
+ if (custom) for (let year = start.getFullYear(); year <= end.getFullYear(); year++) years.push(year);
+ const charts = years
+  .filter((year) => Date.UTC(year, month + 1, 0) >= startDay && Date.UTC(year, month, 1) <= endDay)
+  .map((year) => annualDayHeatmap(rows, year, month, startDay, endDay));
+ normalizeHeatCharts(charts);
+ return charts;
+}
+
+// Continuous calendar months across the selected period for the full-year
+// active-day heatmap. Past days carry distinct event counts, future days stay
+// marked even when they are technically inside the current year, and days
+// outside a custom range remain distinguishable from zero-record days.
+export function annualPeriodHeatmaps(rows, period, now = new Date()) {
+ const { start, end } = period;
+ const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+ const endDay = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
+ const todayDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+ const charts = [];
+ const last = end.getFullYear() * 12 + end.getMonth();
+ for (let total = start.getFullYear() * 12 + start.getMonth(); total <= last; total++) {
+  const year = Math.floor(total / 12),
+   month = total % 12;
+  const chart = annualDayHeatmap(rows, year, month, startDay, endDay);
+  chart.cells = chart.cells.map((cell) => {
+   if (!cell.inRange || cell.time <= todayDay) return { ...cell, future: false };
+   return { ...cell, future: true, count: 0, level: 0, intensity: 0, strength: 0, strong: false };
+  });
+  charts.push(chart);
+ }
+ normalizeHeatCharts(charts, { future: true });
+ return charts;
+}
+
+// Compact continuous calendar data for the full-year heatmap: weeks are
+// columns and Monday-first weekdays are rows. Only in-range days are emitted;
+// padding positions stay null so the week grid stays aligned.
+export function annualCompactHeatmap(rows, period, now = new Date()) {
+ const charts = annualPeriodHeatmaps(rows, period, now);
+ const days = [];
+ for (const chart of charts) {
+  // Week one contains January 1. A column spanning New Year can carry two year-relative numbers.
+  const jan1 = Date.UTC(chart.year, 0, 1);
+  const firstMonday = jan1 - ((new Date(jan1).getUTCDay() + 6) % 7) * DAY_MS;
+  for (const cell of chart.cells) {
+   if (!cell.inRange) continue;
+   days.push({
+    time: cell.time,
+    weekNumber: 1 + Math.floor((cell.time - firstMonday) / (7 * DAY_MS)),
+    year: chart.year,
+    month: chart.month,
+    dayNum: cell.day,
+    date:
+     chart.year + '-' + String(chart.month + 1).padStart(2, '0') + '-' + String(cell.day).padStart(2, '0'),
+    count: cell.count,
+    level: cell.level,
+    intensity: cell.intensity ?? cell.level,
+    strength: cell.strength ?? annualHeatStrength(cell.level),
+    strong: Boolean(cell.strong),
+    future: Boolean(cell.future),
+   });
+  }
+ }
+ const maxCount = Math.max(0, ...days.filter((day) => !day.future).map((day) => day.count));
+ if (!days.length) return { days, weeks: [], maxCount: 0 };
+ const offset = (new Date(days[0].time).getUTCDay() + 6) % 7;
+ const weekCount = Math.ceil((offset + days.length) / 7);
+ const byTime = new Map(days.map((day) => [day.time, day]));
+ const first = days[0].time - offset * DAY_MS;
+ const weeks = Array.from({ length: weekCount }, (_, week) =>
+  Array.from({ length: 7 }, (_, weekday) => byTime.get(first + (week * 7 + weekday) * DAY_MS) || null),
+ );
+ return { days, weeks, maxCount };
+}
+
+// Same compact week grid, but keeps every calendar day of the touched months so
+// custom ranges can draw out-of-range days separately from zero-record days.
+export function annualCompactCalendarHeatmap(rows, period, now = new Date()) {
+ const charts = annualPeriodHeatmaps(rows, period, now);
+ const days = [];
+ for (const chart of charts) {
+  const jan1 = Date.UTC(chart.year, 0, 1);
+  const firstMonday = jan1 - ((new Date(jan1).getUTCDay() + 6) % 7) * DAY_MS;
+  for (const cell of chart.cells) {
+   const active = cell.inRange && !cell.future && cell.count > 0;
+   days.push({
+    time: cell.time,
+    weekNumber: 1 + Math.floor((cell.time - firstMonday) / (7 * DAY_MS)),
+    year: chart.year,
+    month: chart.month,
+    dayNum: cell.day,
+    date:
+     chart.year + '-' + String(chart.month + 1).padStart(2, '0') + '-' + String(cell.day).padStart(2, '0'),
+    count: active ? cell.count : 0,
+    inRange: Boolean(cell.inRange),
+    level: active ? cell.level : 0,
+    intensity: active ? (cell.intensity ?? cell.level) : 0,
+    strength: active ? (cell.strength ?? annualHeatStrength(cell.level)) : 0,
+    strong: active && Boolean(cell.strong),
+    future: Boolean(cell.future),
+   });
+  }
+ }
+ const maxCount = Math.max(0, ...days.filter((day) => !day.future && day.inRange).map((day) => day.count));
+ if (!days.length) return { days, weeks: [], maxCount: 0 };
+ const offset = (new Date(days[0].time).getUTCDay() + 6) % 7;
+ const weekCount = Math.ceil((offset + days.length) / 7);
+ const byTime = new Map(days.map((day) => [day.time, day]));
+ const first = days[0].time - offset * DAY_MS;
+ const weeks = Array.from({ length: weekCount }, (_, week) =>
+  Array.from({ length: 7 }, (_, weekday) => byTime.get(first + (week * 7 + weekday) * DAY_MS) || null),
+ );
+ return { days, weeks, maxCount };
+}
+
+// Explicit stage-performance categories from the existing activity classifier;
+// ambiguous or broad labels are intentionally omitted from this list.
+export const annualPerformanceLabels = ['音乐剧', '话剧', '脱口秀', '现场音乐', '现场演出', '晚会'];
+
+// Unique events from the selected period whose existing activity classification
+// is an explicit performance category, ordered by their earliest valid day.
+export function annualPerformanceEvents(rows, lookupPlace = () => null, includeYear = false) {
+ const unique = new Map();
+ for (const row of rows || []) {
+  if (!row?.event || !Number.isFinite(row.day)) continue;
+  const previous = unique.get(row.event);
+  if (previous === undefined || row.day < previous) unique.set(row.event, row.day);
+ }
+ const items = [];
+ for (const [event, day] of unique) {
+  const activity = classifyActivity(event, lookupPlace);
+  if (!activity || !annualPerformanceLabels.includes(activity.label)) continue;
+  items.push({
+   event,
+   day,
+   label: activity.label,
+   source: activity.source || '',
+   dateText: annualDayText(day, includeYear),
+  });
+ }
+ return items.sort(
+  (a, b) =>
+   a.day - b.day || String(a.event?.title || '').localeCompare(String(b.event?.title || ''), 'zh-CN'),
+ );
+}
+
+// Additional annual memories for the interactive page only: longest active
+// streak, busiest single day by distinct events, and the event with the most
+// companions. Each needs at least two days/events/companions to be meaningful;
+// the two extra findings (busiest month, most frequent companion) reuse the
+// same rows and only appear when the data is strong enough.
+export function annualExtraMemories(rows, includeYear = false) {
+ const activeDays = new Set();
+ const dayEvents = new Map();
+ let companions = null;
+ for (const row of rows || []) {
+  if (!Number.isFinite(row.day)) continue;
+  activeDays.add(row.day);
+  if (!dayEvents.has(row.day)) dayEvents.set(row.day, new Set());
+  dayEvents.get(row.day).add(row.event);
+  const partners = new Set(row.event?.partners || []);
+  if (!partners.size) continue;
+  const title = row.event?.title || '事件';
+  if (
+   !companions ||
+   partners.size > companions.count ||
+   (partners.size === companions.count &&
+    (row.day < companions.day ||
+     (row.day === companions.day && title.localeCompare(companions.title, 'zh-CN') < 0)))
+  )
+   companions = { count: partners.size, day: row.day, title };
+ }
+ const items = [];
+ const days = [...activeDays].sort((a, b) => a - b);
+ let streak = null,
+  runStart,
+  runLength = 0;
+ for (let index = 0; index < days.length; index++) {
+  if (!runLength || days[index] - days[index - 1] !== DAY_MS) {
+   runStart = days[index];
+   runLength = 1;
+  } else {
+   runLength++;
+  }
+  if (!streak || runLength > streak.length) streak = { length: runLength, start: runStart, end: days[index] };
+ }
+ if (streak && streak.length >= 2)
+  items.push({
+   theme: 'time',
+   label: '最长连续活跃',
+   value: streak.length + ' 天',
+   name: annualDayRangeText(streak.start, streak.end, includeYear),
+  });
+ const monthEvents = new Map();
+ for (const [event, day] of anchors(rows)) {
+  const date = new Date(day);
+  const key = date.getUTCFullYear() * 12 + date.getUTCMonth();
+  if (!monthEvents.has(key)) monthEvents.set(key, new Set());
+  monthEvents.get(key).add(event);
+ }
+ let activeMonth = null;
+ for (const [key, events] of monthEvents) {
+  const count = events.size;
+  if (
+   count >= 2 &&
+   (!activeMonth || count > activeMonth.count || (count === activeMonth.count && key < activeMonth.key))
+  )
+   activeMonth = { key, count };
+ }
+ if (activeMonth) {
+  const year = Math.floor(activeMonth.key / 12),
+   month = activeMonth.key % 12;
+  items.push({
+   theme: 'time',
+   label: '最活跃月份',
+   value: activeMonth.count + ' 件',
+   name: (includeYear ? year + '年 ' : '') + (month + 1) + ' 月',
+  });
+ }
+ let busyDay = null;
+ for (const [day, events] of dayEvents) {
+  const count = events.size;
+  if (count >= 2 && (!busyDay || count > busyDay.count || (count === busyDay.count && day < busyDay.day)))
+   busyDay = { day, count };
+ }
+ if (busyDay)
+  items.push({
+   theme: 'activity',
+   label: '单日事件之最',
+   value: busyDay.count + ' 件',
+   name: annualDayText(busyDay.day, includeYear),
+  });
+ if (companions && companions.count >= 2)
+  items.push({
+   theme: 'companions',
+   label: '同行人数之最',
+   value: companions.count + ' 位',
+   name: companions.title,
+  });
+ const companionDays = new Map();
+ for (const row of rows || []) {
+  if (!Number.isFinite(row.day)) continue;
+  for (const name of new Set(row.event?.partners || [])) {
+   if (!companionDays.has(name)) companionDays.set(name, new Set());
+   companionDays.get(name).add(row.day);
+  }
+ }
+ let frequent = null;
+ for (const [name, days] of companionDays) {
+  const count = days.size;
+  if (
+   count >= 2 &&
+   (!frequent ||
+    count > frequent.count ||
+    (count === frequent.count && name.localeCompare(frequent.name, 'zh-CN') < 0))
+  )
+   frequent = { name, count };
+ }
+ if (frequent)
+  items.push({
+   theme: 'companions',
+   label: '最常同行',
+   value: frequent.count + ' 天',
+   name: frequent.name,
+  });
+ return items;
+}
+
+function anchors(rows) {
+ const map = new Map();
+ for (const row of rows || []) {
+  if (!Number.isFinite(row.day)) continue;
+  const previous = map.get(row.event);
+  if (previous === undefined || row.day < previous) map.set(row.event, row.day);
+ }
+ return map;
+}

@@ -124,6 +124,7 @@ const base = {
 
 // ---- V3 featured card: 1080 square, deep sea blue, primary stats only ----
 const featured = drawAnnualCard({ ...base }, nationalMap, palette, 'card');
+assert.doesNotMatch(joined(featured),/最长连续活跃|单日事件之最|同行人数之最|最活跃月份|最常同行|地铁费用|事件明细|周一至周日活跃日/);
 assert.equal(featured.width, 1080, 'all three V3 cards are 1080 square');
 assert.equal(featured.height, 1080);
 assert.ok(
@@ -362,13 +363,15 @@ assert.ok(credit.y>natImage.y && credit.y<natImage.y+natImage.height);
 assert.ok(Math.abs(natImage.width - 1032) < 0.01, 'map is maximized to the full inner width');
 assert.ok(natImage.height > 700, 'map uses most of the square');
 assert.ok(natImage.y < 200, 'map starts directly below the header/subtitle');
+const insetMap = { width: 2064, height: 1914, _overseasDrawn: true };
 const nationalWithInset = drawAnnualCard(
  { ...nationalReport },
- { width: 976, height: 850, _overseasDrawn: true },
+ insetMap,
  palette,
  'national',
 );
 assert.ok(!joined(nationalWithInset).includes('境外：'), 'map-drawn overseas overview replaces the duplicate text key');
+assert.equal(nationalWithInset.images.filter(entry=>entry.image===insetMap).length,1,'the card embeds the same high-DPI map with its overseas points exactly once');
 
 // National empty state keeps the placeholder and attribution.
 const emptyNational = drawAnnualCard({ ...base, footprints: null }, null, palette, 'national');

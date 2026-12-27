@@ -2,7 +2,7 @@ import {runtimeCalendar} from './fixtures/runtime-calendar.mjs';
 import {fileURLToPath} from 'node:url';
 const fixtures=new URL('./fixtures/',import.meta.url);
 import fs from 'node:fs/promises';import assert from 'node:assert/strict';import {parseCSV} from '../server/csv-store.mjs';
-class Element{constructor(){this.value='';this.checked=true;this.style={setProperty(name,value){this[name]=value;}};this.classList={toggle(){},add(){},remove(){}};this.children=[];this.dataset={};this.elements={};this.min=0;this.max=0;}set innerHTML(s){this.html=s;this.queryCache={};}get innerHTML(){return this.html||'';}querySelectorAll(selector){if(!['[data-period]','[data-frequency-bucket]','[data-remove-date]','[data-event-day]','[data-clear-event-day]','[data-filter-place]','[data-filter-person]','[data-rank-name]','[data-edit-rank]','[data-rank-toggle]','[data-edit]','[data-event-detail]','[data-remove-filter]','[data-rule-toggle]','[data-rule-delete]','[data-rule-edit]','[data-theme-choice]'].includes(selector))return [];this.queryCache||={};if(this.queryCache[selector])return this.queryCache[selector];const attr=selector.slice(1,-1),key=attr.slice(5).replace(/-([a-z])/g,(_,x)=>x.toUpperCase());const decode=x=>x.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');return this.queryCache[selector]=[...this.innerHTML.matchAll(new RegExp(attr+'="([^"]*)"','g'))].map(m=>{const el=new Element();el.dataset[key]=decode(m[1]);return el;});}querySelector(){return null;}showModal(){this.open=true;}close(){this.open=false;}removeAttribute(k){if(this.attributes)delete this.attributes[k];}setAttribute(k,v){this.attributes||={};this.attributes[k]=v;}getAttribute(k){return this.attributes&&Object.hasOwn(this.attributes,k)?this.attributes[k]:(this[k]??null);}addEventListener(type,handler){this.listeners||={};this.listeners[type]=handler;}setPointerCapture(){}getBoundingClientRect(){return {width:900,height:490,left:0,top:0};}}
+class Element{constructor(){this.value='';this.checked=true;this.style={setProperty(name,value){this[name]=value;}};this.classList={toggle(){},add(){},remove(){}};this.children=[];this.dataset={};this.elements={};this.min=0;this.max=0;}set innerHTML(s){this.html=s;this.queryCache={};}get innerHTML(){return this.html||'';}querySelectorAll(selector){if(!['[data-annual-partner]','[data-annual-month-partner]','[data-partner-place]','[data-partner-event]','[data-partner-more]','[data-period]','[data-frequency-bucket]','[data-remove-date]','[data-event-day]','[data-clear-event-day]','[data-filter-place]','[data-filter-person]','[data-rank-name]','[data-edit-rank]','[data-rank-toggle]','[data-edit]','[data-event-detail]','[data-remove-filter]','[data-rule-toggle]','[data-rule-delete]','[data-rule-edit]','[data-theme-choice]','[data-shanghai-map-view]'].includes(selector))return [];this.queryCache||={};if(this.queryCache[selector])return this.queryCache[selector];const attr=selector.slice(1,-1),key=attr.slice(5).replace(/-([a-z])/g,(_,x)=>x.toUpperCase());const decode=x=>x.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');return this.queryCache[selector]=[...this.innerHTML.matchAll(new RegExp(attr+'="([^"]*)"','g'))].map(m=>{const el=new Element();el.dataset[key]=decode(m[1]);return el;});}querySelector(){return null;}showModal(){this.open=true;}close(){this.open=false;}removeAttribute(k){if(this.attributes)delete this.attributes[k];}setAttribute(k,v){this.attributes||={};this.attributes[k]=v;}getAttribute(k){return this.attributes&&Object.hasOwn(this.attributes,k)?this.attributes[k]:(this[k]??null);}addEventListener(type,handler){this.listeners||={};this.listeners[type]=handler;}setPointerCapture(){}getBoundingClientRect(){return {width:900,height:490,left:0,top:0};}}
 const shanghaiInputs=['metro','roads','boundaries','landmarks','aggregate'].map(name=>Object.assign(new Element(),{name}));
 const shanghaiControl=new Element();
 const placeInputs=['heatmap','aggregate'].map(name=>Object.assign(new Element(),{name}));
@@ -84,7 +84,7 @@ assert.match(rangeText(),/^\d{4}\/\d{2}\/\d{2}~\d{4}\/\d{2}\/\d{2}$/);
 selectMode(false);
 el('collapse-timeline').onclick();
 editTimeRange(...originalDates);
-els.get('showplaces').onclick();assert.ok(ev.innerHTML.includes('class="event-entities event-places" hidden'));els.get('showpeople').onclick();assert.ok(ev.innerHTML.includes('class="event-entities event-people" hidden'));els.get('showplaces').onclick();els.get('showpeople').onclick();const place=ev.querySelectorAll('[data-filter-place]')[0];assert.ok(place);place.onclick();assert.equal(el('place-detail-dialog').open,true);el('place-detail-dialog').close();const person=ev.querySelectorAll('[data-filter-person]')[0];assert.ok(person);person.onclick();assert.ok(els.get('activefilters').innerHTML.includes('#icon-person'));els.get('unselect').onclick();assert.ok(els.get('activefilters').innerHTML==='');mapClicks[0]();assert.equal(el('place-detail-dialog').open,true);el('place-detail-dialog').close();const ranked=els.get('ranking').querySelectorAll('[data-rank-name]')[0];assert.ok(ranked);ranked.onclick();const matching=ev.querySelectorAll('[data-filter-place]').find(x=>x.dataset.filterPlace===ranked.dataset.rankName);assert.ok(matching);matching.onclick();assert.equal(el('place-detail-dialog').open,true);el('place-detail-dialog').close();els.get('search').value='nonexistent-fixture-search-8251';els.get('search').oninput();assert.ok(els.get('activefilters').innerHTML.includes('data-remove-draft'));assert.ok(els.get('events').innerHTML.includes('无事件'));els.get('unselect').onclick();assert.equal(els.get('search').value,'');assert.ok(!els.get('events').innerHTML.includes('data-place='));assert.ok(!ev.innerHTML.includes('data-filter-event'));const addEvent=ev.querySelectorAll('[data-event-detail]')[0];assert.ok(addEvent);addEvent.onclick();assert.ok(el('event-detail-dialog').open);el('event-detail-filter').onclick();assert.ok(els.get('activefilters').innerHTML.includes('#icon-event'));const person2=els.get('events').querySelectorAll('[data-filter-person]')[0];if(person2){person2.onclick();assert.ok(els.get('activefilters').innerHTML.includes('#icon-event'));assert.ok(els.get('activefilters').innerHTML.includes('#icon-person'));}const removeIndex=els.get('activefilters').innerHTML.includes('#icon-group')?'1':'0';const remove=els.get('activefilters').querySelectorAll('[data-remove-filter]').find(x=>x.dataset.removeFilter===removeIndex);remove.onclick();assert.ok(!els.get('activefilters').innerHTML.includes('#icon-event'));els.get('unselect').onclick();els.get('searchscope').value='event';els.get('search').value='fixture-search-999';els.get('searchform').onsubmit({preventDefault(){}});assert.ok(els.get('activefilters').innerHTML.includes('#icon-event'));assert.equal(els.get('search').value,'');els.get('unselect').onclick();assert.equal(document.getElementById('placelist').innerHTML,'');
+els.get('showplaces').onclick();assert.ok(ev.innerHTML.includes('class="event-entities event-places" hidden'));els.get('showpeople').onclick();assert.ok(ev.innerHTML.includes('class="event-entities event-people" hidden'));els.get('showplaces').onclick();els.get('showpeople').onclick();const place=ev.querySelectorAll('[data-filter-place]')[0];assert.ok(place);place.onclick();assert.equal(el('place-detail-dialog').open,true);el('place-detail-dialog').close();const person=ev.querySelectorAll('[data-filter-person]')[0];assert.ok(person);person.onclick();assert.equal(el('partner-detail-dialog').open,true,'event list partner opens the partner popup');assert.equal(els.get('activefilters').innerHTML,'','opening the partner popup does not filter');el('partner-detail-filter').onclick();assert.equal(el('partner-detail-dialog').open,false,'partner popup filter button closes the popup');assert.ok(els.get('activefilters').innerHTML.includes('#icon-person'));els.get('unselect').onclick();assert.ok(els.get('activefilters').innerHTML==='');mapClicks[0]();assert.equal(el('place-detail-dialog').open,true);el('place-detail-dialog').close();const ranked=els.get('ranking').querySelectorAll('[data-rank-name]')[0];assert.ok(ranked);ranked.onclick();const matching=ev.querySelectorAll('[data-filter-place]').find(x=>x.dataset.filterPlace===ranked.dataset.rankName);assert.ok(matching);matching.onclick();assert.equal(el('place-detail-dialog').open,true);el('place-detail-dialog').close();els.get('search').value='nonexistent-fixture-search-8251';els.get('search').oninput();assert.ok(els.get('activefilters').innerHTML.includes('data-remove-draft'));assert.ok(els.get('events').innerHTML.includes('无事件'));els.get('unselect').onclick();assert.equal(els.get('search').value,'');assert.ok(!els.get('events').innerHTML.includes('data-place='));assert.ok(!ev.innerHTML.includes('data-filter-event'));const addEvent=ev.querySelectorAll('[data-event-detail]')[0];assert.ok(addEvent);addEvent.onclick();assert.ok(el('event-detail-dialog').open);el('event-detail-filter').onclick();assert.ok(els.get('activefilters').innerHTML.includes('#icon-event'));const person2=els.get('events').querySelectorAll('[data-filter-person]')[0];if(person2){person2.onclick();assert.equal(el('partner-detail-dialog').open,true);assert.ok(!els.get('activefilters').innerHTML.includes('#icon-person'),'partner click opens the popup without directly filtering');el('partner-detail-filter').onclick();assert.ok(els.get('activefilters').innerHTML.includes('#icon-event'));assert.ok(els.get('activefilters').innerHTML.includes('#icon-person'));}const removeIndex=els.get('activefilters').innerHTML.includes('#icon-group')?'1':'0';const remove=els.get('activefilters').querySelectorAll('[data-remove-filter]').find(x=>x.dataset.removeFilter===removeIndex);remove.onclick();assert.ok(!els.get('activefilters').innerHTML.includes('#icon-event'));els.get('unselect').onclick();els.get('searchscope').value='event';els.get('search').value='fixture-search-999';els.get('searchform').onsubmit({preventDefault(){}});assert.ok(els.get('activefilters').innerHTML.includes('#icon-event'));assert.equal(els.get('search').value,'');els.get('unselect').onclick();assert.equal(document.getElementById('placelist').innerHTML,'');
 els.get('toggle-settings').onclick();
 els.get('toggle-settings').onclick();
 const overviewBars=el('yearbars');
@@ -124,6 +124,19 @@ const allRange=[el('from').value,el('to').value];
 el('timeline-range-form').onsubmit({preventDefault(){}});
 assert.equal(rangeText(),allRange.map(value=>value.replaceAll('-','/')).join('~'));
 const overviewRange=rangeText();
+{
+ const may=new Element();
+ may.dataset.period=String(2023*12+4);
+ may.hasAttribute=name=>name==='data-period';
+ overviewBars.listeners.click({target:{closest:()=>may}});
+ el('overview-view').onclick();
+ assert.equal(rangeText(),overviewRange);
+ assert.match(el('timeline-date-conditions').innerHTML,/2023年/);
+ assert.match(el('timeline-date-conditions').innerHTML,/5月/);
+ el('timeline-clear-dates').onclick();
+ assert.equal(rangeText(),overviewRange);
+ assert.equal(el('timeline-clear-dates').hidden,true);
+}
 selectMode(true);
 assert.equal(el('timeline-mode-focus').attributes['aria-pressed'],'true');
 const monthBars=el('day-frequency-bars');
@@ -189,13 +202,28 @@ const annualBody=document.getElementById('annual-body').innerHTML;
 assert.ok(annualBody.includes('id="annual-shanghai-map"'));
 assert.equal((annualBody.match(/class="annual-stat"/g)||[]).length,4);
 assert.ok(annualBody.includes('id="annual-detail"'));
-assert.ok(annualBody.includes('aria-pressed="true" aria-controls="annual-detail"'),'默认选中事件指标');
+assert.equal((annualBody.match(/class="annual-stat"[^>]*aria-pressed="true"/g)||[]).length,0,'进入回顾时四项均未选');
+assert.ok(annualBody.includes('id="annual-overview"'));
+assert.ok(annualBody.includes('class="annual-overview-table"'),'总览使用语义表格');
+assert.ok(!annualBody.includes('<th scope="col">月份</th>')&&annualBody.includes('class="annual-overview-corner"'),'月度概览去掉多余的月份表头并保留列结构');
+assert.ok(annualBody.includes('<time datetime="2026-01">1月</time>'),'月度概览保留可辨识的行标');
+assert.equal((annualBody.match(/<tr><th scope="row">/g)||[]).length,12,'标准年度总览列齐12个月');
+assert.ok(annualBody.includes('data-annual-month-event')===false,'初始总览不显示分项明细');
+assert.equal(el('annual-detail').hidden,true);
+assert.equal(el('annual-overview').hidden,false);
+assert.equal(el('annual-footprint').hidden,true);
+assert.ok(annualBody.includes('id="annual-metro-expense"')&&!annualBody.includes('id="annual-metro-edit"'),'地铁费用直接位于总览卡片内');
+assert.ok(annualBody.includes('data-memory-theme="time"')||annualBody.includes('data-memory-theme="activity"'));
 assert.ok(!annualBody.includes('annual-detail-collapse'),'指标详情始终在同页显示');
 assert.ok(annualBody.includes('class="annual-summary-lead"'),'年度摘要峰值区存在');
 assert.match(annualBody,/class="annual-summary-lead"><h2>[^<]+<\/h2><p>[^<]+<\/p>/);
-assert.ok(annualBody.includes('id="annual-maps"')&&annualBody.includes('data-annual-map-view="china"'),'地图两态容器默认全国');
-assert.ok(annualBody.includes('class="annual-map-switch"')&&annualBody.includes('data-annual-map="china"')&&annualBody.includes('data-annual-map="shanghai"'),'全国/上海两态按钮');
-assert.ok(annualBody.includes('data-annual-map-panel="china"')&&annualBody.includes('data-annual-map-panel="shanghai"'),'地图面板两态');
+assert.ok(annualBody.indexOf('class="annual-stats')<annualBody.indexOf('id="annual-peak"')&&annualBody.indexOf('id="annual-peak"')<annualBody.indexOf('id="annual-overview"'),'动态摘要位于四项导航下方作为总览标题');
+assert.ok(annualBody.indexOf('class="annual-memory-panel"')<annualBody.indexOf('id="annual-overview-table"'),'总览先显示年度记忆再显示月度概览');
+assert.ok(annualBody.includes('id="annual-maps"'),'年度地图容器存在');
+assert.ok(!annualBody.includes('data-annual-map-panel="global"'),'纯国内回顾不渲染全球足迹空框');
+assert.ok(annualBody.includes('data-shanghai-map-view="city"')&&annualBody.includes('data-shanghai-map-view="center"'),'上海地图提供全市/核心切换');
+assert.ok(annualBody.includes('class="annual-map-panel annual-module" data-annual-map-panel="china"')&&annualBody.includes('class="annual-map-panel annual-module" data-annual-map-panel="shanghai"'),'全国/上海为两个独立地图卡片');
+assert.ok(!annualBody.includes('annual-detail-head')&&!annualBody.includes('annual-detail-change')&&annualBody.includes('id="annual-detail-title" class="sr-only"'),'移除可见分项标题和同比提示并保留无障碍名称');
 assert.ok(!/新地点 \d+ 个/.test(annualBody),'新地点入口移入地点详情，不再作为孤立提示');
 assert.ok(!/常同行同伴|地点类型|最长连续天数/.test(annualBody));
 assert.ok(annualBody.includes('id="annual-summary"')&&annualBody.includes('data-metric="events"'),'年度摘要指标配色容器存在');
@@ -203,55 +231,127 @@ assert.match(annualBody,/class="annual-stat-label">.*?地点<\/span>/,'统计标
 assert.ok(annualBody.includes('class="annual-memory-panel"')&&annualBody.includes('annual-memory-list'),'年度记忆模块存在且不再重复特色活动');
 assert.ok(annualBody.includes('class="annual-map-key"'),'全国地图图例存在');
 assert.equal((annualBody.match(/class="annual-month-bar"[^>]+><strong[^>]*>\d+<\/strong>/g)||[]).length,12);
-const annualMonthStats=el('annual-month-stats');
 const june=annualMonthButtons[5];
+const december=annualMonthButtons[11];
+annualStatButtons[0].onclick();
+assert.equal(annualStatButtons[0].attributes['aria-pressed'],'true','选中事件指标');
+assert.equal(el('annual-detail').hidden,false);
+assert.equal(el('annual-overview').hidden,true,'选中分项时隐藏总览');
+assert.equal(el('annual-peak').hidden,true);
+assert.equal(el('annual-detail-title').textContent,'事件详情');
+assert.equal(el('annual-month-title').textContent,'月度分布','四个分项月柱标题统一');
+assert.ok(el('annual-metric-side').innerHTML.includes('类别排行')&&!el('annual-metric-side').innerHTML.includes('事件类别排行'),'类别排行使用精简标题');
+const eventsSide=el('annual-metric-side').innerHTML;
+if(eventsSide.includes('annual-bar-more')){
+ assert.ok(!eventsSide.includes('其余'),'其余类别去掉多余引导文字');
+ assert.ok(eventsSide.includes('annual-bar-more-item')&&eventsSide.includes('annual-bar-more-icon')&&eventsSide.includes('aria-label="'),'其余类别保留图标、数值、提示与读屏名称');
+}
+assert.ok(el('annual-metric-side').innerHTML.includes('annual-performance-panel')&&!el('annual-metric-side').innerHTML.includes('annual-performance-meta'),'演出活动不再显示类型和理由文字');
 june.onpointerenter({pointerType:'mouse'});
-assert.match(annualMonthStats.innerHTML,/6 月：.*#icon-event.*<b>\d+<\/b><span class="annual-month-unit">件<\/span>/);
 assert.equal(june.attributes['aria-pressed'],'false');
 june.onclick();
 el('annual-months').onpointerleave();
-assert.match(annualMonthStats.innerHTML,/6 月：.*#icon-event/);
 assert.equal(june.attributes['aria-pressed'],'true');
+const eventDetailHtml=el('annual-month-detail').innerHTML;
+assert.match(eventDetailHtml,/6 月事件明细/);
+assert.ok(!eventDetailHtml.includes('data-annual-month-close')&&!eventDetailHtml.includes('annual-month-detail-head')&&!/·\s*\d+\s*件/.test(eventDetailHtml),'明细不再有标题数量行和收起按钮');
+assert.equal(el('annual-footprint').hidden,true);
 june.onclick();
+assert.equal(el('annual-month-detail').innerHTML,'');
+assert.equal(el('annual-month-detail').hidden,true);
+december.onclick();
+const decemberEvents=el('annual-month-detail').innerHTML;
+assert.match(decemberEvents,/12 月事件明细/);
+assert.ok(decemberEvents.includes('data-annual-month-event="0"'),'事件行可点击打开已有弹窗');
+assert.ok(decemberEvents.includes('aria-haspopup="dialog"')&&decemberEvents.includes('aria-controls="event-detail-dialog"'));
+assert.ok(decemberEvents.includes('class="annual-month-event-title detail-text-action"'),'只有事件标题是触发弹窗的按钮');
 annualStatButtons[1].onclick();
 assert.equal(el('annual-detail-title').textContent,'天数详情');
 assert.equal(el('annual-detail-unit').textContent,'单位：天');
-assert.match(el('annual-metric-side').innerHTML,/周末 \d+ 天 · 周一至周五 \d+ 天/);
+const annualDaysHtml=el('annual-metric-side').innerHTML;
+assert.ok(annualDaysHtml.includes('class="annual-heatmap-panel annual-year-heatmap"'),'天数为全年活跃日热力图');
+assert.ok(annualDaysHtml.includes('data-heat-date="2026-12-31"'),'全年热力图按实际日期连续呈现');
+assert.ok(!annualDaysHtml.includes('annual-week-bar'),'不再显示旧周构成');
+assert.ok(annualDaysHtml.includes('class="annual-year-weeks"')&&annualDaysHtml.includes('class="annual-year-weekdays"'),'全年热力图按周为列、星期为行');
+assert.match(annualDaysHtml,/class="annual-heatmap-year annual-year-month" style="grid-column:\d+ \/ \d+"/,'月份名跨越实际周列区间');
+assert.ok(!annualDaysHtml.includes('annual-heatmap-table'),'全年层不再重复十二张详表');
+const heatmapHtml=el('annual-month-detail').innerHTML;
+assert.match(heatmapHtml,/活跃日/);
+assert.ok(heatmapHtml.includes('class="annual-heatmap-table"')&&heatmapHtml.includes('data-heat-date="2026-12-'),'天数明细为月历热力图');
+assert.ok(heatmapHtml.includes('周一</th>')&&heatmapHtml.includes('周日</th>'),'热力图按周一至周日排列');
+assert.ok(heatmapHtml.includes('class="annual-heatmap-count"')&&heatmapHtml.includes('无记录'),'热力图提供可读数量和状态');
+assert.ok(heatmapHtml.includes('is-level-'),'热力图按当日事件数着色');
 assert.equal(el('annual-summary').attributes['data-metric'],'days');
 annualStatButtons[2].onclick();
+assert.equal(el('annual-footprint').hidden,false);
 assert.equal(el('annual-detail-title').textContent,'地点详情');
-assert.match(el('annual-metric-side').innerHTML,/全年常去地点 Top 5/);
+assert.ok(el('annual-month-detail').innerHTML.includes('annual-month-detail-title')&&el('annual-month-detail').innerHTML.includes('地点'));
+assert.ok(el('annual-month-detail').innerHTML.includes('data-annual-month-place="0"'),'地点行可点击打开已有弹窗');
+assert.ok(el('annual-month-detail').innerHTML.includes('aria-controls="place-detail-dialog"'));
+assert.doesNotMatch(el('annual-metric-side').innerHTML,/重访/);
+assert.match(el('annual-metric-side').innerHTML,/常去地点/);
+assert.doesNotMatch(el('annual-metric-side').innerHTML,/全年常去地点|Top 5/,'地点标题不再带全年或 Top 5');
 const annualMonthPlaces=el('annual-top-places');
 assert.ok((annualMonthPlaces.innerHTML.match(/class="annual-row"/g)||[]).length<=5);
 annualStatButtons[3].onclick();
+assert.equal(el('annual-footprint').hidden,true);
+assert.ok(el('annual-month-detail').innerHTML.includes('同伴'));
 assert.equal(el('annual-detail-title').textContent,'同伴详情');
 assert.ok(el('annual-metric-side').innerHTML.includes('annual-partner-body')||el('annual-metric-side').innerHTML.includes('empty'));
+for(const [container,selector] of [['annual-metric-side','[data-annual-partner]'],['annual-month-detail','[data-annual-month-partner]']]){
+ const entry=el(container).querySelectorAll(selector)[0];
+ entry.onclick();
+ assert.equal(el('partner-detail-dialog').open,true);
+ const partnerBody=el('partner-detail-body');
+ assert.doesNotMatch(partnerBody.innerHTML,/共同月份|首次同行|最近同行|去重地点数/,'old five-row summary and separate partner tags are removed');
+  assert.ok(partnerBody.innerHTML.indexOf('共同时间：')<partnerBody.innerHTML.indexOf('共同地点：'),'common time comes before common places');
+  assert.match(partnerBody.innerHTML,/共同时间：8次，\d{4}\/\d{2}\/\d{2}~\d{4}\/\d{2}\/\d{2}<\/h4>/,'common time heading carries the real count and date range');
+  assert.match(partnerBody.innerHTML,/共同地点：3个<\/h4>/);
+ assert.equal(partnerBody.querySelectorAll('[data-partner-place]').length,3);
+ assert.equal(partnerBody.querySelectorAll('[data-partner-event]').length,8);
+  assert.equal(partnerBody.querySelectorAll('[data-partner-more]').length,0,'small partner sections show no load-more button');
+ const dates=[...partnerBody.innerHTML.matchAll(/<time>([^<]+)<\/time><button[^>]*data-partner-event/g)].map(match=>match[1]);
+ assert.equal(dates.length,8);
+ assert.deepEqual(dates,[...dates].sort().reverse());
+  assert.ok(partnerBody.innerHTML.includes('>共同时间：8次，'+dates.at(-1)+'~'+dates[0]+'</h4>'));
+ assert.match(partnerBody.innerHTML,/partner-place-count">5 次<\/span>/,'common places show co-occurrence counts on the left');
+ assert.equal(partnerBody.innerHTML.includes('data-visit-scope'),false,'partner popup has no current/all toggle');
+ assert.equal(typeof el('partner-detail-filter').onclick,'function');
+ el('partner-detail-close').onclick();
+ assert.equal(el('partner-detail-dialog').open,false);
+}
+annualStatButtons[3].onclick();
+assert.equal(annualStatButtons[3].attributes['aria-pressed'],'false','再点同一项回到总览');
+assert.equal(el('annual-detail').hidden,true);
+assert.equal(el('annual-overview').hidden,false);
+assert.equal(el('annual-peak').hidden,false);
+assert.equal(el('annual-month-detail').hidden,true,'回到总览收起旧月份明细');
 annualStatButtons[0].onclick();
 assert.equal(el('annual-detail-title').textContent,'事件详情');
 assert.equal(el('annual-detail-unit').textContent,'单位：件');
-assert.ok(annualBody.includes('id="annual-metro-edit"'));
 assert.ok(annualBody.includes('全国足迹：'));
 assert.match(annualBody,/上海足迹：<span><strong>\d+<\/strong> 个地点/);
-assert.match(annualBody,/全国足迹：<span>(?:<strong>\d+<\/strong> 个国家\/地区 · )?<strong>\d+<\/strong> 个省份 · <strong>\d+<\/strong> 个城市/);
+assert.match(annualBody,/全国足迹：<span><strong>\d+<\/strong> 个省份 · <strong>\d+<\/strong> 个城市/);
+assert.ok(!annualBody.includes('个国家/地区'),'全国足迹去掉国家/地区统计');
 assert.ok(!annualBody.includes('指定事件范围总结'));
 assert.equal(document.getElementById('annual-export').disabled,false);
 const annualExpense=document.getElementById('annual-metro-expense');
-const editExpense=document.getElementById('annual-metro-edit');
-annualExpense.focus=()=>{};
-assert.equal(editExpense.textContent,'填写地铁费用');
-assert.equal(annualExpense.hidden,true);
-editExpense.onclick();
-assert.equal(annualExpense.hidden,false);
+assert.equal(annualExpense.value,'');
+annualExpense.value='-5';annualExpense.onblur();
+assert.equal(annualExpense.value,'','负金额不会被保留');
+assert.match(document.getElementById('annual-status').textContent,/非负数/);
+annualExpense.value='12.345';annualExpense.onblur();
+assert.equal(annualExpense.value,'','超过两位小数不会被保留');
 annualExpense.value='38.50';annualExpense.onblur();
-assert.equal(annualExpense.hidden,true);
-assert.equal(editExpense.textContent,'地铁 38.50 元');
+assert.equal(annualExpense.value,'38.50');
+assert.equal(localStorage.getItem('atlas-metro-expense:2026-年度回顾'),'38.50');
 const annualYear=document.getElementById('annual-year-select');
 const annualDialog=document.getElementById('annual-review');
 const startRange=document.getElementById('annual-range-from'),endRange=document.getElementById('annual-range-to');
 
 const calendar=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas test//EN'];
 for(const [i,stamp] of ['20251230T235900','20251231T000000','20260101T235959','20260102T000000'].entries()){
- calendar.push('BEGIN:VEVENT','UID:range-'+i,'DTSTAMP:20260101T000000Z','DTSTART:'+stamp,'SUMMARY:范围测试','END:VEVENT');
+ calendar.push('BEGIN:VEVENT','UID:range-'+i,'DTSTAMP:20260101T000000Z','DTSTART:'+stamp,'SUMMARY:范围测试','DESCRIPTION:Partner: '+(i===1?'同伴甲；同伴甲乙':'同伴甲'),'END:VEVENT');
 }
 calendar.push('END:VCALENDAR');
 calendarContent=calendar.join('\r\n')+'\r\n';
@@ -300,27 +400,57 @@ selectMode(false);
 assert.ok(el('timeline-focus').hidden);
 annualDialog.close();
 await document.getElementById('annual').onclick();
-assert.equal(editExpense.textContent,'地铁 38.50 元');
+assert.equal(document.getElementById('annual-metro-expense').value,'38.50');
+annualStatButtons[0].onclick();
+assert.equal(annualStatButtons[0].attributes['aria-pressed'],'true');
 assert.match(annualYear.innerHTML,/^<option value="range">自选日期<\/option><option value="2026">2026年<\/option>/);
 assert.equal(annualYear.value,'2026');
 annualYear.value='range';
 annualYear.onchange({target:annualYear});
 assert.equal(document.getElementById('annual-title').textContent,'时段回顾');
+assert.equal(document.getElementById('annual-title-display').textContent,'时段回顾');
+assert.equal(annualStatButtons.filter(button=>button.attributes?.['aria-pressed']==='true').length,1,'切换范围保留当前分项');
+assert.equal(annualStatButtons[0].attributes['aria-pressed'],'true');
+assert.equal(el('annual-detail').hidden,false);
+assert.equal(el('annual-overview').hidden,true);
+annualStatButtons[0].onclick();
+assert.equal(el('annual-overview').hidden,false);
 startRange.value='2025-12-31';endRange.value='2026-01-01';endRange.onchange();
 const scopedBody=document.getElementById('annual-body').innerHTML;
 assert.match(scopedBody,/<b>2<\/b><span class="annual-stat-label">.*?事件<\/span>/);
 assert.ok(scopedBody.includes('annual-stats-range'));
 assert.ok(!scopedBody.includes('地铁费用')&&!scopedBody.includes('新地点'));
+assert.equal((scopedBody.match(/<tr><th scope="row">/g)||[]).length,2,'跨年范围总览按年月分行');
+assert.ok(scopedBody.includes('2025年')&&scopedBody.includes('2026年'),'跨年范围不混同不同年份');
 assert.ok(scopedBody.includes('月度分布（不同年份的同一月份合并统计）'));
 assert.ok(scopedBody.includes('id="annual-map"')&&scopedBody.includes('id="annual-shanghai-map"'));
+annualStatButtons[3].onclick();
+const scopedPartners=el('annual-metric-side').querySelectorAll('[data-annual-partner]');
+scopedPartners.find(button=>button.dataset.annualPartner==='同伴甲').onclick();
+assert.match(el('partner-detail-body').innerHTML,/共同时间：4次，2025\/12\/30~2026\/01\/02<\/h4>/);
+assert.equal(el('partner-detail-body').querySelectorAll('[data-partner-event]').length,4);
+el('partner-detail-close').onclick();
+scopedPartners.find(button=>button.dataset.annualPartner==='同伴甲乙').onclick();
+assert.equal(el('partner-detail-body').querySelectorAll('[data-partner-event]').length,1);
+ assert.ok(el('partner-detail-body').innerHTML.includes('共同时间：1次，2025/12/31</h4>'),'same-day partner range is not repeated');
+el('partner-detail-close').onclick();
+annualMonthButtons[0].onclick();
+el('annual-month-detail').querySelectorAll('[data-annual-month-partner]')[0].onclick();
+assert.match(el('partner-detail-body').innerHTML,/共同时间：4次，2025\/12\/30~2026\/01\/02<\/h4>/,'monthly entry uses the current calendar range');
+assert.equal(el('partner-detail-body').querySelectorAll('[data-partner-event]').length,4);
+el('partner-detail-close').onclick();
+annualStatButtons[3].onclick();
 endRange.value='2025-12-30';endRange.onchange();
 assert.ok(document.getElementById('annual-body').innerHTML.includes('结束日期须不早于开始日期'));
 assert.equal(document.getElementById('annual-export').disabled,true);
 endRange.value='2026-01-01';endRange.onchange();
 assert.equal(document.getElementById('annual-export').disabled,false);
+annualStatButtons[1].onclick();
 annualYear.value='2026';
 annualYear.onchange({target:annualYear});
-assert.equal(editExpense.textContent,'地铁 38.50 元');
+assert.equal(document.getElementById('annual-metro-expense').value,'38.50');
+assert.equal(annualStatButtons.filter(button=>button.attributes?.['aria-pressed']==='true').length,1,'切换年份保留当前分项');
+assert.equal(annualStatButtons[1].attributes['aria-pressed'],'true');
 
 assert.match(html,/<option value="place">地点<\/option><option value="shanghai">上海<\/option><option value="domestic">全国<\/option>/);
 const metroColors=[];
@@ -354,11 +484,13 @@ const afterShanghaiFits=mapFits.length;
 const focusVisitedCities=document.getElementById('annual-focus-visited');
 const includeSouthChinaSea=document.getElementById('annual-include-south-china-sea');
 const includeChongming=document.getElementById('annual-include-chongming');
-const innerRing=document.getElementById('annual-inner-ring');
+const annualViewButtons=()=>el('annual-body').querySelectorAll('[data-shanghai-map-view]');
 includeSouthChinaSea.checked=false;includeSouthChinaSea.onchange();
 focusVisitedCities.checked=true;focusVisitedCities.onchange();
 assert.ok(includeSouthChinaSea.disabled);
 includeChongming.checked=false;includeChongming.onchange();
+annualViewButtons().find(button=>button.dataset.shanghaiMapView==='center').onclick();
+const innerRing=document.getElementById('annual-inner-ring');
 innerRing.checked=true;innerRing.onchange();
 assert.deepEqual(JSON.parse(localStorage.getItem('atlas-review-map-options')),{focusVisitedCities:true,includeSouthChinaSea:false,includeChongming:false,innerRing:true,aggregateShanghai:false});
 assert.equal(mapFits.length,afterShanghaiFits);
@@ -371,7 +503,23 @@ assert.ok(includeSouthChinaSea.disabled);
 focusVisitedCities.checked=false;focusVisitedCities.onchange();
 assert.equal(includeSouthChinaSea.disabled,false);
 assert.equal(includeSouthChinaSea.checked,false);
-assert.equal(innerRing.checked,true);
+const shanghaiViewButtons=annualViewButtons();
+assert.deepEqual(shanghaiViewButtons.map(button=>button.dataset.shanghaiMapView),['city','center']);
+const shanghaiTogglesEl=el('annual-shanghai-toggles'),shanghaiEastEl=el('annual-shanghai-east-toggles');
+assert.ok(shanghaiTogglesEl.innerHTML.includes('annual-include-chongming'),'city view keeps Chongming in the left slot');
+assert.ok(shanghaiEastEl.innerHTML.includes('annual-aggregate-shanghai'),'city view puts aggregate in the right slot');
+assert.ok(!shanghaiTogglesEl.innerHTML.includes('annual-inner-ring')&&!shanghaiEastEl.innerHTML.includes('annual-inner-ring'),'city view omits the ineffective inner-ring option');
+shanghaiViewButtons.find(button=>button.dataset.shanghaiMapView==='center').onclick();
+assert.equal(el('annual-shanghai-map').dataset.view,'center');
+assert.ok(!shanghaiTogglesEl.innerHTML.includes('annual-include-chongming'),'core view omits the out-of-scope Chongming option');
+assert.ok(shanghaiTogglesEl.innerHTML.includes('annual-inner-ring')&&shanghaiEastEl.innerHTML.includes('annual-aggregate-shanghai'),'core view swaps inner-ring into the left slot and keeps aggregate on the right');
+assert.equal(el('annual-inner-ring').checked,true,'core view restores its persisted inner-ring state');
+assert.match(el('annual-shanghai-map').getAttribute('aria-label'),/核心/);
+shanghaiViewButtons.find(button=>button.dataset.shanghaiMapView==='city').onclick();
+assert.equal(el('annual-shanghai-map').dataset.view,'city');
+assert.ok(shanghaiTogglesEl.innerHTML.includes('annual-include-chongming')&&shanghaiEastEl.innerHTML.includes('annual-aggregate-shanghai'));
+assert.equal(el('annual-include-chongming').checked,false,'city view restores its persisted option state');
+assert.ok(!shanghaiTogglesEl.innerHTML.includes('annual-inner-ring'),'returning to city drops the core-only inner-ring option');
 
 const tripCalendar=[
  'BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:synthetic-dated-trip','DTSTAMP:20260101T000000Z',
@@ -546,6 +694,136 @@ calendarContent = scopeCalendar(scopeEvents);
 await reloadCalendarButton.onclick();
 console.log(JSON.stringify({placeScopeCurrentVsAll:'passed',recordStatesFour:'passed',aliasToPrimary:'passed',emptyCalendarLibrary:'passed',testDataOnly:true}));
 
+// --- 同伴详情：当前日历范围、真实身份、同日合并与同次数拼音排序 ---
+{
+ const partnerCalendar = (events) => ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas partner detail//EN',
+  ...events.flatMap(([uid,start,summary,location,description])=>['BEGIN:VEVENT','UID:'+uid,'DTSTAMP:20260101T000000Z','DTSTART:'+start,'SUMMARY:'+summary,'LOCATION:'+location,'DESCRIPTION:'+description,'END:VEVENT']),
+  'END:VCALENDAR',''].join('\r\n');
+ el('search').value='';
+ el('search').oninput();
+ el('unselect').onclick();
+ el('exclude').checked=false;
+ el('merge-same-day').checked=true;
+ el('split-trip-days').checked=true;
+ calendarContent = partnerCalendar([
+  ['partner-a1','20210501T100000Z','共同事件一','场地','Partner: 同伴甲；同伴乙'],
+  ['partner-a2','20210501T100000Z','共同事件二','波地','Partner: 同伴甲'],
+  ['partner-b1','20210502T100000Z','共同事件三','场地','Partner: 同伴甲；同伴甲乙\\nPlace: 阿地；安地；暗地'],
+  ['partner-b2','20210503T100000Z','相似姓名事件','阿地','Partner: 同伴甲乙'],
+  ['partner-empty','20210504T100000Z','无地点事件','','Partner: 同伴空'],
+ ]);
+ await reloadCalendarButton.onclick();
+ editTimeRange('2019-01-01','2022-12-31');
+ const partnerChip = [...el('events').querySelectorAll('[data-filter-person]')].find(button=>button.dataset.filterPerson==='同伴甲');
+ assert.ok(partnerChip,'expected a partner link for 同伴甲');
+ partnerChip.onclick();
+ assert.equal(el('partner-detail-dialog').open,true);
+ let partnerHtml = el('partner-detail-body').innerHTML;
+ assert.match(partnerHtml,/共同时间：2次，2021\/05\/01~2021\/05\/02<\/h4>/,'same-day occurrences merge into one partner count');
+ assert.equal((partnerHtml.match(/data-partner-event=/g)||[]).length,3,'similar names are matched by real identity only');
+ assert.ok(!partnerHtml.includes('相似姓名事件'));
+ const placeOrder = [...partnerHtml.matchAll(/data-partner-place="\d+"[^>]*>([^<]+)<\/button>/g)].map(match=>match[1]);
+ assert.deepEqual(placeOrder,['场地','阿地','安地','暗地','波地'],'places sort by count descending then Chinese pinyin ascending, stably for homophones');
+ assert.match(partnerHtml,/共同地点：5个<\/h4>/);
+ el('partner-detail-close').onclick();
+ el('merge-same-day').checked=false;
+ partnerChip.onclick();
+ assert.match(el('partner-detail-body').innerHTML,/共同时间：3次，2021\/05\/01~2021\/05\/02<\/h4>/,'same-day occurrences count separately when same-day merge is off');
+ el('partner-detail-close').onclick();
+ el('merge-same-day').checked=true;
+ const emptyChip = [...el('events').querySelectorAll('[data-filter-person]')].find(button=>button.dataset.filterPerson==='同伴空');
+ assert.ok(emptyChip,'expected partner without places');
+ emptyChip.onclick();
+ const emptyHtml = el('partner-detail-body').innerHTML;
+ assert.match(emptyHtml,/共同时间：1次，2021\/05\/04<\/h4>/,'single event shows its real day without inventing a range');
+ assert.match(emptyHtml,/共同地点：0个<\/h4>/,'empty places show the real zero total');
+ assert.ok(emptyHtml.includes('没有共同地点'),'empty places keep their empty message');
+ assert.equal((emptyHtml.match(/data-partner-event=/g)||[]).length,1,'events stay listed even when places are empty');
+ el('partner-detail-close').onclick();
+ console.log(JSON.stringify({partnerIdentityRangeAndSorting:'passed',testDataOnly:true}));
+}
+
+// --- 同伴详情分页：少量/刚好上限/超过上限、独立加载、无重复、重置与换人隔离 ---
+{
+ const partnerCalendar = (events) => ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas partner pagination//EN',
+  ...events.flatMap(([uid,start,summary,location,description])=>['BEGIN:VEVENT','UID:'+uid,'DTSTAMP:20260101T000000Z','DTSTART:'+start,'SUMMARY:'+summary,'LOCATION:'+location,'DESCRIPTION:'+description,'END:VEVENT']),
+  'END:VCALENDAR',''].join('\r\n');
+ el('search').value='';
+ el('search').oninput();
+ el('unselect').onclick();
+ el('exclude').checked=false;
+ el('merge-same-day').checked=true;
+ el('split-trip-days').checked=true;
+ const bulk=[];
+ for(let i=0;i<13;i++){
+  bulk.push(['bulk-'+i,'202105'+String(1+i).padStart(2,'0')+'T100000Z','分页事件'+i,'共同场地'+(i+1),'Partner: 同伴甲'+(i<12?'；同伴乙':'')]);
+ }
+ for(let i=0;i<10;i++){
+  bulk.push(['limit-'+i,'202205'+String(1+i).padStart(2,'0')+'T100000Z','上限事件'+i,'上限场地'+(i+1),'Partner: 同伴丙']);
+ }
+ calendarContent = partnerCalendar(bulk);
+ await reloadCalendarButton.onclick();
+ editTimeRange('2019-01-01','2022-12-31');
+ const chips = name => el('events').querySelectorAll('[data-filter-person]').filter(button=>button.dataset.filterPerson===name);
+ const body=el('partner-detail-body');
+ const chipA=chips('同伴甲')[0];
+ assert.ok(chipA,'expected the over-limit partner link');
+ chipA.onclick();
+ assert.equal(el('partner-detail-dialog').open,true);
+ assert.match(body.innerHTML,/共同时间：13次，2021\/05\/01~2021\/05\/13<\/h4>/,'initial count shows the full event total');
+ assert.match(body.innerHTML,/共同地点：13个<\/h4>/,'initial count shows the full place total');
+ assert.equal(body.querySelectorAll('[data-partner-event]').length,10,'over-limit events start at ten rows');
+ assert.equal(body.querySelectorAll('[data-partner-place]').length,10,'over-limit places start at ten rows');
+ assert.equal(body.querySelectorAll('[data-partner-more]').length,2,'each over-limit section gets its own button');
+ assert.match(body.innerHTML,/data-partner-more="events"[^>]*>加载剩余事件（剩余 3）<\/button>/);
+ assert.match(body.innerHTML,/data-partner-more="places"[^>]*>加载剩余地点（剩余 3）<\/button>/);
+ const moreEvents=body.querySelectorAll('[data-partner-more]').find(button=>button.dataset.partnerMore==='events');
+ moreEvents.onclick();
+ assert.match(body.innerHTML,/共同时间：13次，2021\/05\/01~2021\/05\/13<\/h4>/,'event count stays full after loading');
+ assert.equal(body.querySelectorAll('[data-partner-event]').length,13,'clicking events loads only the event remainder');
+ assert.equal(body.querySelectorAll('[data-partner-place]').length,10,'loading events leaves the place section untouched');
+ assert.deepEqual(body.querySelectorAll('[data-partner-more]').map(button=>button.dataset.partnerMore),['places'],'events button hides once every event is shown');
+ const eventIndexes=body.querySelectorAll('[data-partner-event]').map(button=>Number(button.dataset.partnerEvent));
+ assert.deepEqual(eventIndexes,[0,1,2,3,4,5,6,7,8,9,10,11,12],'event loading appends the remainder without duplicates or reordering');
+ body.querySelectorAll('[data-partner-more]')[0].onclick();
+ assert.equal(body.querySelectorAll('[data-partner-place]').length,13,'clicking places loads only the place remainder');
+ assert.equal(body.querySelectorAll('[data-partner-more]').length,0,'both buttons hide when every item is shown');
+ assert.match(body.innerHTML,/共同地点：13个<\/h4>/,'place count stays full after loading');
+ const placeIndexes=body.querySelectorAll('[data-partner-place]').map(button=>Number(button.dataset.partnerPlace));
+ assert.deepEqual(placeIndexes,[0,1,2,3,4,5,6,7,8,9,10,11,12],'place loading appends the remainder without duplicates or reordering');
+ el('partner-detail-close').onclick();
+ chipA.onclick();
+ assert.equal(body.querySelectorAll('[data-partner-event]').length,10,'reopening resets event expansion');
+ assert.equal(body.querySelectorAll('[data-partner-place]').length,10,'reopening resets place expansion');
+ assert.equal(body.querySelectorAll('[data-partner-more]').length,2,'reopening restores both load-more buttons');
+ body.querySelectorAll('[data-partner-more]').find(button=>button.dataset.partnerMore==='events').onclick();
+ assert.equal(body.querySelectorAll('[data-partner-event]').length,13);
+ body.querySelectorAll('[data-partner-event]')[0].onclick();
+ assert.equal(el('event-detail-dialog').open,true,'event detail opens above the partner popup');
+ const chipB=chips('同伴乙')[0];
+ assert.ok(chipB,'expected the second partner link');
+ chipB.onclick();
+ assert.equal(el('partner-detail-dialog').open,true,'nested partner click keeps the partner popup open');
+ assert.equal(el('event-detail-dialog').open,false,'nested partner click closes the event detail');
+ assert.equal(el('partner-detail-title').textContent,'同伴乙');
+ assert.match(body.innerHTML,/共同时间：12次，2021\/05\/01~2021\/05\/12<\/h4>/,'new partner shows its own full count and time range');
+ assert.equal(body.querySelectorAll('[data-partner-event]').length,10,'switching partner resets event expansion');
+ assert.equal(body.querySelectorAll('[data-partner-place]').length,10,'switching partner resets place expansion');
+ assert.equal(body.querySelectorAll('[data-partner-more]').length,2,'switching partner restores load-more buttons');
+ assert.ok(!body.innerHTML.includes('分页事件12'),'previous partner rows do not leak into the new popup');
+ el('partner-detail-close').onclick();
+ const chipC=chips('同伴丙')[0];
+ assert.ok(chipC,'expected the exact-limit partner link');
+ chipC.onclick();
+ assert.match(body.innerHTML,/共同时间：10次，2022\/05\/01~2022\/05\/10<\/h4>/);
+ assert.match(body.innerHTML,/共同地点：10个<\/h4>/);
+ assert.equal(body.querySelectorAll('[data-partner-event]').length,10,'exact-limit events all show initially');
+ assert.equal(body.querySelectorAll('[data-partner-place]').length,10,'exact-limit places all show initially');
+ assert.equal(body.querySelectorAll('[data-partner-more]').length,0,'exact-limit sections show no load-more button');
+ el('partner-detail-close').onclick();
+ console.log(JSON.stringify({partnerPaginationAndIsolation:'passed',testDataOnly:true}));
+}
+
 // --- 并行 UI 对接：index.html 的地点工具栏与设置列表移除 ---
 // #places-header-controls 直接子元素依次为 button#places-scope、label#places-sort-picker、
 // button#places-view、button#places-search；#places-levels 已移除；#places-filter 留在标题数量旁。
@@ -557,6 +835,11 @@ const indexHtml = await fs.readFile(new URL('../index.html', import.meta.url), '
  const order = [...controlsHtml.matchAll(/id="(places-scope|places-sort-picker|places-view|places-search)"/g)].map(m => m[1]);
  assert.deepEqual(order, ['places-scope', 'places-sort-picker', 'places-view', 'places-search'], 'header controls render in order');
  assert.ok(!indexHtml.includes('id="places-levels"'), 'place level tabs are removed');
+ for (const name of ['search', 'sort', 'target', 'expand', 'eye', 'activity-compass']) {
+  const symbol = new RegExp('<symbol id="icon-' + name + '"[^>]*>').exec(indexHtml)?.[0] || '';
+  assert.match(symbol, /viewBox="0 0 24 24"/, name + ' icon keeps the shared 24px viewBox');
+  assert.match(symbol, /stroke-width="1\.8"/, name + ' icon uses the shared toolbar stroke width');
+ }
  const innerOf = (id) => {
   const m = new RegExp('<button[^>]*id="' + id + '"[^>]*>([\\s\\S]*?)</button>').exec(indexHtml);
   return m ? m[1] : '';
@@ -596,8 +879,12 @@ const indexHtml = await fs.readFile(new URL('../index.html', import.meta.url), '
  assert.ok(!indexHtml.includes('place-list-details'));
 }
 
-// 事件搜索框右侧单一清除按钮：只清空当前输入并回焦，保留已叠加条件。
+// Clear both submitted and draft keywords while keeping unrelated conditions.
 {
+ el('timeline-current').onclick();
+ const independentDate=el('timeline-date-conditions').innerHTML;
+ assert.ok(independentDate.length>0,'date filter is active before searching');
+ const beforeSearch=el('activefilters').innerHTML;
  el('searchscope').value='event';
  el('search').value='stacked-clear-fixture';
  el('search').oninput();
@@ -606,10 +893,12 @@ const indexHtml = await fs.readFile(new URL('../index.html', import.meta.url), '
  assert.ok(stacked.length>0,'stacked criterion is applied before testing clear');
  el('search').value='draft-only';
  el('search').oninput();
+ assert.equal(el('event-search-clear').hidden,false,'non-empty draft shows the clear button');
  assert.ok(el('activefilters').innerHTML.includes('data-remove-draft'),'typing shows the draft preview');
  el('event-search-clear').onclick();
  assert.equal(el('search').value,'','clear empties the event search input');
- assert.equal(el('activefilters').innerHTML,stacked,'clear keeps the stacked criterion and drops only the draft');
+ assert.equal(el('activefilters').innerHTML,beforeSearch,'clear restores the independent filters');
+ assert.equal(el('timeline-date-conditions').innerHTML,independentDate,'clear preserves the date filter');
  assert.equal(el('event-search-clear').hidden,true,'clear hides the clear button');
  console.log(JSON.stringify({eventSearchClear:'passed',testDataOnly:true}));
 }

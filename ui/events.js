@@ -33,6 +33,7 @@ export function createEventsView(deps) {
   applyCriterion,
   setEntityFilter,
   showPlacePopup,
+  showPartnerPopup,
   refresh,
   fitPoints,
   showEventDetails,
@@ -239,10 +240,7 @@ export function createEventsView(deps) {
   container
    .querySelectorAll('[data-event-day]')
    .forEach((button) => (button.onclick = () => toggleDay(button.dataset.eventDay)));
-  for (const [kind, field] of [
-   ['place', 'places'],
-   ['person', 'partners'],
-  ]) {
+  for (const kind of ['place', 'person']) {
    const key = kind === 'place' ? 'filterPlace' : 'filterPerson';
    container
     .querySelectorAll('[data-filter-' + kind + ']')
@@ -251,7 +249,7 @@ export function createEventsView(deps) {
       (el.onclick =
        kind === 'place'
         ? () => showPlacePopup?.(el.dataset[key], el)
-        : () => setEntityFilter(field, el.dataset[key])),
+        : () => showPartnerPopup?.(el.dataset[key], el)),
     );
   }
   container.querySelectorAll('[data-event-detail]').forEach(

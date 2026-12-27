@@ -8,6 +8,14 @@ export function createReportPreview({ $, clearTripExportMap }) {
  const layout = $('report-preview-layout');
  const share = $('report-share');
  const position = $('report-preview-position');
+ const navigation = $('report-preview-nav');
+ $('report-preview-prev').onclick = () => step(-1);
+ $('report-preview-next').onclick = () => step(1);
+ navigation.addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  step(event.key === 'ArrowLeft' ? -1 : 1);
+ });
  const ANNUAL_LAYOUTS = [
   ['card', '数据洞察'],
   ['national', '全国足迹'],
@@ -48,8 +56,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
  }
  function updatePosition() {
   if (!annualPreview) return;
-  const hint = gridMode ? '点选卡片或用方向键切换' : '左右滑动，或轻点左侧／右侧翻图';
-  position.textContent = annualIndex + 1 + ' / ' + ANNUAL_LAYOUTS.length + '　' + hint;
+  position.textContent = annualIndex + 1 + ' / ' + ANNUAL_LAYOUTS.length;
  }
  function downloadName() {
   if (annualPreview) return ANNUAL_LAYOUTS[annualIndex]?.[1] || '图片';
@@ -259,7 +266,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   reportPreviewImage.classList.remove('annual-grid');
   if (trip) reportPreviewImage.removeAttribute('aria-describedby');
   else reportPreviewImage.setAttribute('aria-describedby', 'report-preview-position');
-  position.hidden = trip;
+  navigation.hidden = trip || ANNUAL_LAYOUTS.length < 2;
   position.textContent = '';
   reportPreviewImage.classList.toggle('annual-slides', annualPreview);
   reportPreviewImage.hidden = false;
@@ -350,7 +357,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
    reportPreviewDialog.classList.remove('annual-grid');
    reportPreviewImage.classList.remove('annual-grid');
    preparedReport = null;
-   position.textContent = '';
+   updatePosition();
    reportPreviewStatus.textContent = errorMessage();
   } finally {
    if (current()) reportPreviewImage.setAttribute('aria-busy', 'false');
@@ -371,7 +378,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   previewRender = null;
   gesture = null;
   clearTimeout(resizeTimer);
-  position.hidden = true;
+  navigation.hidden = true;
   position.textContent = '';
   reportPreviewDialog.classList.remove('annual-grid');
   reportPreviewImage.classList.remove('annual-grid');

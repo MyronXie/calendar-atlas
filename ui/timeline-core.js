@@ -1,4 +1,5 @@
 import { runtime } from './runtime.js';
+import { visibleDayKey } from '../lib/visibility.js';
 
 export function createTimelineCore({
  $,
@@ -17,24 +18,13 @@ export function createTimelineCore({
 }) {
  function ensureTimelineYears() {
   if (!runtime.timelineYearsDirty) return;
-  let min = Infinity,
-   max = new Date().getFullYear();
-  const splitTrips = $('split-trip-days').checked;
+  const max = new Date().getFullYear();
+  let min = max;
   for (const event of getSource()) {
    const year = event.startDate?.toJSDate().getFullYear();
-   if (Number.isFinite(year)) {
-    min = Math.min(min, year);
-    max = Math.max(max, year);
-   }
-   if (splitTrips && isTrip({ title: event.summary })) {
-    try {
-     const end = event.endDate?.toJSDate();
-     const last = new Date(+end - 1).getFullYear();
-     if (last > max) max = last;
-    } catch {}
-   }
+   if (Number.isFinite(year)) min = Math.min(min, year);
   }
-  setYearMin(Number.isFinite(min) ? min : max);
+  setYearMin(min);
   setYearMax(max);
   runtime.timelineYearsDirty = false;
  }
@@ -61,6 +51,7 @@ export function createTimelineCore({
   const recurring = $('recurring').checked,
    exclude = $('exclude').checked;
   const key = JSON.stringify([
+   visibleDayKey(),
    getSource().length,
    getYearMin(),
    getYearMax(),

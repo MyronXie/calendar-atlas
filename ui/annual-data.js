@@ -135,15 +135,18 @@ export function createAnnualData({
    (n) => n === region.province || shortRegionName(n) === shortRegionName(region.province),
   );
   const country = normalizePlace(canonCountry(region.country || (province ? '中国' : '')));
+  // Overseas is decided from the canonical country (falling back to a matched
+  // domestic province), never from missing coordinates or missing districts.
+  const foreign = Boolean(country && country !== '中国');
   const shanghaiAddress = /^(?:中国\s*)?(?:上海市|上海(?=\s|[^\s]{1,6}区))/.test(row?.address?.trim() || '');
   const inShanghai =
-   (!region.country || region.country === '中国') &&
+   (!country || country === '中国') &&
    (province === shanghaiName ||
     (!province &&
      (shortRegionName(region.city) === shortRegionName(shanghaiName) ||
       /^31\d{4}$/.test(row?.adcode || '') ||
       shanghaiAddress)));
-  return { row, position, region, province, country, inShanghai };
+  return { row, position, region, province, country, foreign, inShanghai };
  }
  let shanghaiBoundarySource;
  let shanghaiDistrictShapes = [];
@@ -208,14 +211,18 @@ export function createAnnualData({
    baseCoords = getBaseCoords();
   const provinceNames = (china?.features || []).map((f) => f.properties.name).filter(Boolean);
   for (const name of names) {
-   const { position, region, province, country, inShanghai } = placeInfo(name, provinceNames, baseCoords);
+   const { position, region, province, country, foreign, inShanghai } = placeInfo(
+    name,
+    provinceNames,
+    baseCoords,
+   );
    if (country) visits.countries.add(country);
    if (inShanghai) {
     if (position?.precision === 'exact')
      visits.shanghaiPoints.push({ name, lat: position.lat, lon: position.lon });
     else visits.shanghaiUnlocated++;
    }
-   if (!province || (region.country && region.country !== '中国')) continue;
+   if (foreign || !province) continue;
    visits.provinces.add(province);
    if (!region.city) continue;
    if (provinceCities.has(province)) {
@@ -304,8 +311,7 @@ export function createAnnualData({
      info = placeInfo(name, provinceNames, baseCoords);
      infoCache.set(name, info);
     }
-    const { region, position, province } = info;
-    const foreign = Boolean(region.country && region.country !== '中国');
+    const { region, position, province, country, foreign } = info;
     if (!foreign && province) {
      if (!region.city && !provinceCities.has(province)) {
       unknown.add(name);
@@ -355,20 +361,20 @@ export function createAnnualData({
      continue;
     }
     if (foreign) {
-     const country = String(region.country || '').trim();
-     if (!country) {
+     const countryName = String(country || region.country || '').trim();
+     if (!countryName) {
       unknown.add(name);
       continue;
      }
      const placeName = String(region.city || region.province || '').trim();
-     const key = country + '|' + placeName;
+     const key = countryName + '|' + placeName;
      let entry = overseasMap.get(key);
      if (!entry) {
       entry = {
        key,
-       country,
+       country: countryName,
        name: placeName,
-       label: [country, placeName && placeName !== country ? shortRegionName(placeName) : '']
+       label: [countryName, placeName && placeName !== countryName ? shortRegionName(placeName) : '']
         .filter(Boolean)
         .join('·'),
        months: new Map(),
@@ -378,6 +384,16 @@ export function createAnnualData({
        lastDay: -Infinity,
       };
       overseasMap.set(key, entry);
+      entry.points = new Map();
+     }
+     if (
+      position?.precision === 'exact' &&
+      Number.isFinite(position.lon) &&
+      Math.abs(position.lon) <= 180 &&
+      Number.isFinite(position.lat) &&
+      Math.abs(position.lat) < 90
+     ) {
+      entry.points.set(position.lon + ',' + position.lat, { lon: position.lon, lat: position.lat });
      }
      entry.months.set(monthId, { year, month });
      entry.days.add(row.day);
@@ -445,6 +461,7 @@ export function createAnnualData({
    .map((entry) => ({
     key: entry.key,
     country: entry.country,
+    points: [...entry.points.values()],
     name: entry.name,
     label: entry.label,
     months: [...entry.months.values()].sort((a, b) => a.year - b.year || a.month - b.month),
@@ -636,6 +653,7 @@ export function createAnnualData({
     ' 个省份 · ' +
     visits.cities.size +
     ' 个城市',
+   domesticCoverage: visits.provinces.size + ' 个省份 · ' + visits.cities.size + ' 个城市',
   };
  }
  // Reuse the activity classifier and the place resolver so category ranking keeps

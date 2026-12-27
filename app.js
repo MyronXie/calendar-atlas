@@ -1,4 +1,11 @@
-import { annualPalette, annualV3Palette, mapAttribution } from './lib/map-shared.js';
+import {
+ annualPalette,
+ annualV3Palette,
+ formatVisitMonths,
+ mapAttribution,
+ reportIncludeYear,
+ shanghaiViewDistricts,
+} from './lib/map-shared.js';
 import { basemaps, darkBasemap } from './lib/basemaps.js';
 import { barHeights, timelineCountLayout, frequencyBuckets, dateConditionGroups } from './lib/timeline.js';
 import {
@@ -28,11 +35,11 @@ import { placeTypes, placeIndex, regionFromAddress, splitLabels } from './lib/pl
 import {
  parseCalendarData,
  calendarEventYears,
- expand,
  escape as E,
  validCoord,
  setPlaceResolver,
 } from './lib/core.js';
+import { expandVisible as expand, visibleDayKey } from './lib/visibility.js';
 import { applyRules, normalizePlace, isPlaceExcluded } from './lib/organize.js';
 import { gcjToWgs, shortRegionName, geometryPolygons, containsPoint } from './lib/geo.js';
 import {
@@ -79,6 +86,18 @@ import { createRankDrawer } from './ui/rank.js';
 import { feature as topoFeature } from './vendor/topojson-client.mjs';
 import { ensureFuzzy, isReady, matchText } from './ui/fuzzy.js';
 import { createAnnualData } from './ui/annual-data.js';
+import {
+ annualDayText,
+ annualExtraMemories,
+ annualMonthDetails,
+ annualMonthHeatmaps,
+ annualOverviewRows,
+ annualCompactCalendarHeatmap,
+ annualHeatLevel,
+ annualHeatStrength,
+ annualPerformanceEvents,
+ annualWeekdayLabels,
+} from './ui/annual-insights.js';
 import { ensureLeaflet } from './ui/leaflet-loader.js';
 import { createEventRows } from './ui/event-rows.js';
 import { createEventsView } from './ui/events.js';
@@ -353,7 +372,7 @@ let rangeCache;
 function rangeEvents(from, to) {
  const recurring = $('recurring').checked,
   exclude = $('exclude').checked;
- const key = [+from, +to, recurring, exclude].join('|');
+ const key = [+from, +to, recurring, exclude, visibleDayKey()].join('|');
  if (rangeCache?.key !== key || rangeCache.source !== source || rangeCache.rules !== rules) {
   const result = expand(source, from, to, recurring);
   rangeCache = {
@@ -379,14 +398,22 @@ function refresh({ timeline = true, deferPanels = false } = {}) {
  if (!runtime.selectedRange.length) return;
  applySearchVisibility();
  clearTimeout(panelRefreshTimer);
- const [start, end] = runtime.selectedRange;
+ // Overview spans the full calendar. Use its month only while both date chips
+ // remain intact, so editing either chip restores normal range filtering.
+ const periodDates = runtime.activeCriteria.filter(
+  (c) => c.kind === 'time' && (c.scope === 'year' || c.scope === 'month'),
+ );
+ const monthPreview =
+  periodDates.length === 2 && periodDates.every((c) => c.overviewMonth) ? periodDates[0].overviewMonth : null;
+ const [start, end] = monthPreview ? overviewPeriodRange('month', monthPreview) : runtime.selectedRange;
  const from = new Date(start + 'T00:00:00'),
   to = new Date(end + 'T23:59:59.999');
- const rangeLabel = rangeLabelText(start, end);
+ const rangeLabel = rangeLabelText(...runtime.selectedRange);
  setSectionTitle('timeline-range-label', rangeLabel);
  const result = rangeEvents(from, to);
  const chosenDates = runtime.activeCriteria.filter((c) => c.kind === 'time');
  for (const unit of new Set(chosenDates.map((c) => c.scope))) {
+  if (monthPreview && (unit === 'year' || unit === 'month')) continue;
   const values = new Set(chosenDates.filter((c) => c.scope === unit).map((c) => Number(c.value)));
   const available = frequencyBuckets(result.events, null, null, unit, from, to);
   if (available.length && available.every(({ value }) => values.has(value))) {
@@ -935,10 +962,11 @@ const eventDetail = createEventDetail({
  eventClock,
  isTrip,
  openTrips: (...args) => {
-  for (const id of ['place-detail-dialog', 'memories-dialog', 'annual-review'])
+  for (const id of ['place-detail-dialog', 'partner-detail-dialog', 'memories-dialog', 'annual-review'])
    if ($(id)?.open) $(id).close();
   return openTrips(...args);
  },
+ openPartner: (name, trigger) => openPartnerDetails(name, { trigger }),
  rankValues,
  onViewDay: viewInsightDay,
  openPlace: (name, trigger) => placeInsights.showPlace(name, { trigger }),
@@ -951,7 +979,12 @@ const eventDetail = createEventDetail({
   }),
 });
 function filterFromEventDetail(apply) {
- if ($('place-detail-dialog').open || $('memories-dialog')?.open || $('annual-review').open)
+ if (
+  $('place-detail-dialog').open ||
+  $('partner-detail-dialog')?.open ||
+  $('memories-dialog')?.open ||
+  $('annual-review').open
+ )
   leavePlaceDetailForFootprints();
  apply();
  $('collapse-eventlist').focus?.({ preventScroll: true });
@@ -992,6 +1025,7 @@ const eventsView = createEventsView({
  applyCriterion,
  setEntityFilter,
  showPlacePopup: (name, trigger) => placeInsights.showPlace(name, { trigger }),
+ showPartnerPopup: (name, trigger) => openPartnerDetails(name, { trigger }),
  refresh,
  fitPoints,
  showEventDetails,
@@ -1035,6 +1069,7 @@ const edit = (...args) => placeEditor.edit(...args);
 function leavePlaceDetailForFootprints() {
  for (const id of [
   'place-detail-dialog',
+  'partner-detail-dialog',
   'event-detail-dialog',
   'annual-review',
   'trip-dialog',
@@ -1064,7 +1099,7 @@ const placeInsights = createPlaceInsights({
   for (const name of names) {
    const raw = baseCoords.get(normalizePlace(name)) || {};
    if (
-    [name, raw.address, raw.aliases, raw.labels].filter(Boolean).some(matches) &&
+    [name, raw.address, raw.aliases].filter(Boolean).some(matches) &&
     isPlaceExcluded({ ...raw, location: name }, rules)
    )
     return true;
@@ -1083,7 +1118,7 @@ const placeInsights = createPlaceInsights({
  coordinateLabel,
  fuzzyMatch: (text, query) => {
   ensureInsightFuzzy();
-  return isReady() ? matchText(text, query) : String(text).toLowerCase().includes(query);
+  return matchText(text, query);
  },
  openEvent: ({ event, day }, trigger) => showEventDetails(event, trigger, { day, fromPlace: true }),
  locatePlace: (name) => {
@@ -1108,7 +1143,7 @@ const placeInsights = createPlaceInsights({
 let placesInsightsOpened = false;
 let placeBoundariesRequest;
 let fuzzyLoading = false;
-// Load the pinyin/fuse dictionaries only when the place-search query is actually
+// Load the pinyin dictionary only when the place-search query is actually
 // used, then re-render once they are ready. Keeps opening the 地点 tab cheap.
 function ensureInsightFuzzy() {
  if (isReady() || fuzzyLoading) return;
@@ -1252,6 +1287,7 @@ function wholeCalendarPlaces(recurring) {
  const cached = wholeCalendarPlacesCache;
  if (
   cached &&
+  cached.day === visibleDayKey() &&
   cached.source === source &&
   cached.csvVersion === csvVersion &&
   cached.yearMin === yearMin &&
@@ -1262,7 +1298,7 @@ function wholeCalendarPlaces(recurring) {
  const places = new Set();
  const wide = expand(source, new Date(yearMin, 0, 1), new Date(yearMax, 11, 31, 23, 59, 59, 999), recurring);
  for (const event of wide.events) for (const name of event.places) places.add(normalizePlace(name));
- wholeCalendarPlacesCache = { source, csvVersion, yearMin, yearMax, recurring, places };
+ wholeCalendarPlacesCache = { day: visibleDayKey(), source, csvVersion, yearMin, yearMax, recurring, places };
  return places;
 }
 function getLibraryPlaces() {
@@ -1274,6 +1310,7 @@ function getLibraryPlaces() {
  const cached = libraryPlacesCache;
  if (
   cached &&
+  cached.day === visibleDayKey() &&
   cached.source === source &&
   cached.csvVersion === csvVersion &&
   cached.rules === rules &&
@@ -1326,6 +1363,7 @@ function getLibraryPlaces() {
  for (const raw of reference.places || []) add(raw.location);
  for (const entry of historical.values()) add(entry.name);
  libraryPlacesCache = {
+  day: visibleDayKey(),
   source,
   csvVersion,
   rules,
@@ -1375,8 +1413,15 @@ async function loadWorld(showProgress = true) {
   });
  return worldRequest;
 }
+let annualPlaceScroll = null;
 $('place-detail-close').onclick = () => $('place-detail-dialog').close();
-$('place-detail-dialog').onclose = () => placeInsights.clearDetail();
+$('place-detail-dialog').onclose = () => {
+ if ($('place-detail-dialog').open) return;
+ placeInsights.clearDetail();
+ const overlay = $('annual-review');
+ if (overlay?.open && annualPlaceScroll != null) overlay.scrollTop = annualPlaceScroll;
+ annualPlaceScroll = null;
+};
 $('collapse-places').onclick = () => {
  const body = $('places-body');
  const button = $('collapse-places');
@@ -1979,16 +2024,17 @@ $('level').onchange = (event) => {
 };
 $('exclude').onchange = refresh;
 function previewSearch(event) {
+ syncEventSearchClear();
  if (!event?.isComposing) refresh({ deferPanels: true });
 }
 $('search').oninput = $('search').oncompositionend = $('searchscope').onchange = previewSearch;
 let fuzzyRequested = false;
+setFuzzyMatcher((kind, value, c) => matchText(value, c.value));
 function activateFuzzySearch() {
  if (fuzzyRequested || isReady()) return;
  fuzzyRequested = true;
  ensureFuzzy()
   .then(() => {
-   setFuzzyMatcher((kind, value, c) => matchText(value, c.value));
    refresh();
   })
   .catch(() => {
@@ -2002,13 +2048,13 @@ $('searchform').onsubmit = (event) => {
  if (event.isComposing) return;
  const value = $('search').value.trim();
  if (!value) return;
- const criterion = searchEventCriterion(value, rangeCache?.events || []);
+ const criterion = { ...searchEventCriterion(value, rangeCache?.events || []), fromSearch: true };
  if (!runtime.activeCriteria.some((item) => item.id === criterion.id)) runtime.activeCriteria.push(criterion);
  $('search').value = '';
  refresh();
  fitPoints();
 };
-// 事件搜索框右侧单一清除按钮与地点搜索同风格：只清空当前输入并回焦，保留已叠加的筛选条件。
+// Only remove criteria submitted from this field, preserving independent filters.
 function syncEventSearchClear() {
  const button = $('event-search-clear');
  if (button) button.hidden = !$('search').value;
@@ -2018,6 +2064,7 @@ if (eventSearchClear) {
  eventSearchClear.onclick = () => {
   const input = $('search');
   input.value = '';
+  runtime.activeCriteria = runtime.activeCriteria.filter((c) => !c.fromSearch && c.kind !== 'keyword');
   syncEventSearchClear();
   refresh({ deferPanels: true });
   input.focus?.({ preventScroll: true });
@@ -3153,7 +3200,19 @@ function inspectPeriod(element) {
   inspectPeriod(null);
   hideFloatingHint();
   setSectionCollapsed('eventlist', false);
-  setTimeRange(start, end);
+  if (kind === 'month') {
+   runtime.activeCriteria = runtime.activeCriteria.filter(
+    (c) => c.kind !== 'time' || !['year', 'month'].includes(c.scope),
+   );
+   runtime.activeCriteria.push(
+    { ...dateCriterion('year', Math.floor(value / 12)), overviewMonth: value },
+    { ...dateCriterion('month', (value % 12) + 1), overviewMonth: value },
+   );
+   refresh();
+  } else {
+   runtime.activeCriteria = runtime.activeCriteria.filter((c) => !c.overviewMonth);
+   setTimeRange(start, end);
+  }
   $('eventlist-body').scrollTop = 0;
   $('collapse-eventlist').focus?.({ preventScroll: true });
   setTimeout(() => $('events')?.scrollIntoView?.({ block: 'start', behavior: scrollBehavior() }), 80);
@@ -4947,37 +5006,45 @@ function renderShanghaiFeatureLabels(placed, size, decorationsOnly = false) {
 }
 const drawShanghaiOverview = () => mapShanghai.drawShanghaiOverview();
 const annualMetricTitles = {
- events: '每月事件数',
- days: '每月活跃日',
- places: '每月不同地点',
- partners: '每月同伴',
+ events: '月度分布',
+ days: '月度分布',
+ places: '月度分布',
+ partners: '月度分布',
 };
+function setAnnualTitle(text) {
+ const heading = $('annual-title');
+ if (heading) heading.textContent = text;
+ const display = $('annual-title-display');
+ if (display) display.textContent = text;
+}
 const annualMetricMeta = {
- events: { key: 'events', label: '事件', unit: '件', icon: 'event', sideTitle: '事件类别排行' },
- days: { key: 'days', label: '天数', unit: '天', icon: 'sun', sideTitle: '活跃日构成' },
+ events: { key: 'events', label: '事件', unit: '件', icon: 'event', sideTitle: '类别排行' },
+ days: { key: 'days', label: '天数', unit: '天', icon: 'sun', sideTitle: '全年活跃日' },
  places: { key: 'places', label: '地点', unit: '个', icon: 'place', sideTitle: '常去地点' },
  partners: { key: 'partners', label: '同伴', unit: '位', icon: 'person', sideTitle: '同伴排行' },
 };
 const annualMetricAria = { events: '个事件', days: '天', places: '个地点', partners: '位同伴' };
-let annualReviewMetric = 'events';
+let annualReviewMetric = null;
 let annualMonthMetric = null;
 let annualDrilldownState = null;
+function showAnnualPlace(name, options) {
+ const overlay = $('annual-review');
+ if (overlay?.open) annualPlaceScroll = overlay.scrollTop;
+ placeInsights.showPlace(name, options);
+}
 // The four primary numbers share one monthly chart. Days/places reuse the
 // per-month aggregate cached in monthDetails; partners derive distinct active
 // companions per month from the same occurrence rows so a trip still counts once.
-function annualMonthMetricValues(report, period, key) {
+function annualMonthMetricValues(report, period, key, rows = null) {
  if (key === 'days') return report.monthDetails.map((detail) => detail.days);
  if (key === 'places') return report.monthDetails.map((detail) => detail.places);
  if (key === 'partners') {
   const splitTrips = $('split-trip-days').checked;
-  const rows = occurrenceDays(
-   reviewEvents(period.start, period.end, splitTrips),
-   period.start,
-   period.end,
-   splitTrips,
-  );
+  const occurrenceRows =
+   rows ||
+   occurrenceDays(reviewEvents(period.start, period.end, splitTrips), period.start, period.end, splitTrips);
   const months = Array.from({ length: 12 }, () => new Set());
-  for (const row of rows) {
+  for (const row of occurrenceRows) {
    const month = new Date(row.day).getUTCMonth();
    for (const name of new Set(row.event.partners)) months[month].add(name);
   }
@@ -4985,9 +5052,659 @@ function annualMonthMetricValues(report, period, key) {
  }
  return report.months;
 }
-function setupAnnualMonths(report, selected, period) {
+function annualHeatmapLegendHtml(future = false, maxCount = 0) {
+ const max = Math.max(0, Math.round(Number(maxCount) || 0));
+ const counts = [];
+ if (max > 0) {
+  if (max <= 12) for (let count = 1; count <= max; count++) counts.push(count);
+  else counts.push(1, Math.ceil(max / 2), max);
+ }
+ const scale = [...new Set(counts)]
+  .map((count) => {
+   const strength = annualHeatStrength(annualHeatLevel(count, max));
+   return (
+    '<span><i class="is-level-active' +
+    (strength >= 72 ? ' is-strong' : '') +
+    '" style="--heat-strength:' +
+    strength +
+    '%"></i>' +
+    count +
+    ' 件</span>'
+   );
+  })
+  .join('');
+ return (
+  '<div class="annual-heatmap-legend"><span><i class="is-level-0"></i>无记录</span>' +
+  scale +
+  (future ? '<span><i class="is-future"></i>未来</span>' : '') +
+  '<span><i class="is-outside"></i>范围外</span></div>'
+ );
+}
+function annualHeatmapPanelHtml(charts, { includeYear = false, future = false, alwaysLabel = false } = {}) {
+ const labeled = alwaysLabel || charts.length > 1 || includeYear;
+ const maxCount = Math.max(
+  0,
+  ...charts.flatMap((chart) =>
+   chart.cells.filter((cell) => cell.inRange && !(future && cell.future)).map((cell) => cell.count),
+  ),
+ );
+ const calendars = charts
+  .map((chart) => {
+   const month = chart.month;
+   const cells = [];
+   for (let blank = 0; blank < chart.offset; blank++)
+    cells.push('<td class="annual-heatmap-cell is-blank" aria-hidden="true"></td>');
+   for (const cell of chart.cells) {
+    const date =
+     chart.year + '-' + String(month + 1).padStart(2, '0') + '-' + String(cell.day).padStart(2, '0');
+    const futureCell = future && cell.future;
+    const state = futureCell
+     ? '未来'
+     : !cell.inRange
+       ? '范围外'
+       : cell.count
+         ? cell.count + ' 件事件'
+         : '无记录';
+    const countText = futureCell ? '—' : !cell.inRange ? '—' : cell.count ? cell.count + '件' : '0';
+    const active = !futureCell && cell.inRange && cell.count > 0;
+    const strength = active
+     ? (cell.strength ?? annualHeatStrength(annualHeatLevel(cell.count, maxCount)))
+     : 0;
+    const strong = active && (cell.strong ?? strength >= 72);
+    const cellClass = futureCell
+     ? 'is-future'
+     : !cell.inRange
+       ? 'is-outside'
+       : active
+         ? 'is-level-active' + (strong ? ' is-strong' : '')
+         : 'is-level-0';
+    cells.push(
+     '<td class="annual-heatmap-cell ' +
+      cellClass +
+      '" data-heat-date="' +
+      date +
+      '"' +
+      (active ? ' style="--heat-strength:' + strength + '%"' : '') +
+      '><span class="annual-heatmap-inner" aria-hidden="true"><time datetime="' +
+      date +
+      '">' +
+      cell.day +
+      '</time><span class="annual-heatmap-count">' +
+      countText +
+      '</span></span><span class="sr-only">' +
+      E(chart.year + '年' + (month + 1) + '月' + cell.day + '日，' + state) +
+      '</span></td>',
+    );
+   }
+   while (cells.length % 7) cells.push('<td class="annual-heatmap-cell is-blank" aria-hidden="true"></td>');
+   const weekdays = annualWeekdayLabels.map((label) => '<th scope="col">' + label + '</th>').join('');
+   const body = [];
+   for (let index = 0; index < cells.length; index += 7)
+    body.push('<tr>' + cells.slice(index, index + 7).join('') + '</tr>');
+   return (
+    '<section class="annual-heatmap"' +
+    (labeled ? ' aria-label="' + E(chart.year + '年' + (month + 1) + '月活跃日历') + '"' : '') +
+    '>' +
+    (labeled
+     ? '<p class="annual-heatmap-year"><b>' + chart.year + ' 年 ' + (month + 1) + ' 月</b></p>'
+     : '') +
+    '<table class="annual-heatmap-table" aria-label="' +
+    E(chart.year + '年' + (month + 1) + '月日历热力图，按周一至周日排列，色块深浅和数字表示当日事件数') +
+    '"><thead><tr>' +
+    weekdays +
+    '</tr></thead><tbody>' +
+    body.join('') +
+    '</tbody></table></section>'
+   );
+  })
+  .join('');
+ return (
+  '<div class="annual-heatmap-panel' +
+  (future ? ' annual-year-heatmap' : '') +
+  '">' +
+  calendars +
+  annualHeatmapLegendHtml(future, maxCount) +
+  '</div>'
+ );
+}
+function annualHeatmapHtml(month, rows, period, includeYear) {
+ const charts = annualMonthHeatmaps(rows, month, period);
+ if (!charts.length) return '<p class="annual-detail-note">该月不在所选日期范围内。</p>';
+ return annualHeatmapPanelHtml(charts, { includeYear, future: false });
+}
+function splitAnnualWeekBands(weeks, maxWeeks = 28) {
+ if (weeks.length <= maxWeeks) return [weeks];
+ const mid = Math.round(weeks.length / 2);
+ let split = mid;
+ for (let offset = 0; offset <= 5; offset++) {
+  const hit = [mid - offset, mid + offset].find(
+   (index) => index > 0 && index < weeks.length && weeks[index].some((day) => day && day.dayNum === 1),
+  );
+  if (hit !== undefined) {
+   split = hit;
+   break;
+  }
+ }
+ return [
+  ...splitAnnualWeekBands(weeks.slice(0, split), maxWeeks),
+  ...splitAnnualWeekBands(weeks.slice(split), maxWeeks),
+ ];
+}
+function annualCompactHeatmapHtml(rows, period) {
+ const { days, weeks, maxCount: compactMax } = annualCompactCalendarHeatmap(rows, period, new Date());
+ if (!weeks.length) return '';
+ const maxCount = Number.isFinite(compactMax)
+  ? compactMax
+  : Math.max(0, ...days.filter((day) => !day.future).map((day) => day.count));
+ const multiYear = new Set(days.map((day) => day.year)).size > 1;
+ const monthKey = (day) => day.year * 12 + day.month;
+ for (let weekIndex = 0; weekIndex < weeks.length; weekIndex++) {
+  const week = weeks[weekIndex];
+  for (let row = 0; row < 7; row++) {
+   const day = week[row];
+   if (!day) continue;
+   if (row > 0 && week[row - 1] && monthKey(week[row - 1]) !== monthKey(day)) day.monthTop = true;
+   if (weekIndex > 0 && weeks[weekIndex - 1][row] && monthKey(weeks[weekIndex - 1][row]) !== monthKey(day))
+    day.monthLeft = true;
+  }
+ }
+ const today = new Date();
+ const todayKey =
+  today.getFullYear() +
+  '-' +
+  String(today.getMonth() + 1).padStart(2, '0') +
+  '-' +
+  String(today.getDate()).padStart(2, '0');
+ const currentWeek = weeks.findIndex((week) =>
+  week.some((day) => day && day.inRange && day.date === todayKey),
+ );
+ let weekOffset = 0;
+ const bands = splitAnnualWeekBands(weeks)
+  .map((band) => {
+   const bandStart = weekOffset;
+   weekOffset += band.length;
+   const weekInfo = band.map((week) => {
+    const numbers = [
+     ...new Set(
+      week
+       .filter(Boolean)
+       .map((day) => day.weekNumber)
+       .filter(Number.isFinite),
+     ),
+    ];
+    const parts = numbers.map((number) => String(number).padStart(2, '0'));
+    return {
+     text: parts.join('/'),
+     numbers,
+     html:
+      parts.length > 1
+       ? '<span class="annual-year-week-parts">' +
+         parts
+          .map(
+           (part, index) =>
+            (index ? '<span class="annual-year-week-slash">/</span>' : '') + '<span>' + part + '</span>',
+          )
+          .join('') +
+         '</span>'
+       : parts[0] || '',
+    };
+   });
+   const monthSpans = new Map();
+   band.forEach((week, index) => {
+    for (const day of week) {
+     if (!day) continue;
+     const key = day.year * 12 + day.month;
+     let span = monthSpans.get(key);
+     if (!span) {
+      span = { key, year: day.year, month: day.month, start: index, end: index, startsHere: false };
+      monthSpans.set(key, span);
+     }
+     span.end = index;
+     if (day.dayNum === 1) span.startsHere = true;
+    }
+   });
+   const markers = [...monthSpans.values()]
+    .filter((span) => span.startsHere)
+    .sort((a, b) => a.start - b.start || a.key - b.key)
+    .map((span) => ({
+     start: span.start,
+     end: span.end,
+     label: (multiYear ? span.year + '年' : '') + (span.month + 1) + '月',
+    }));
+   const months = markers
+    .map(
+     (marker) =>
+      '<span class="annual-heatmap-year annual-year-month" style="grid-column:' +
+      (marker.start + 1) +
+      ' / ' +
+      (marker.end + 2) +
+      '">' +
+      E(marker.label) +
+      '</span>',
+    )
+    .join('');
+   const weekNumbers = band
+    .map((_, index) => {
+     const globalIndex = bandStart + index;
+     const info = weekInfo[index];
+     const text = info.text;
+     const classes = ['annual-year-week-number'];
+     if (globalIndex === currentWeek) classes.push('is-current-week');
+     if (globalIndex === weeks.length - 1) classes.push('is-last-week');
+     if (currentWeek >= 0 && Math.abs(globalIndex - currentWeek) === 1) classes.push('is-adjacent-current');
+     return (
+      '<span class="' +
+      classes.join(' ') +
+      '" data-week-number="' +
+      text +
+      '"' +
+      (globalIndex === currentWeek ? ' aria-current="true"' : '') +
+      ' aria-label="第 ' +
+      info.numbers.map((number) => String(number).padStart(2, '0')).join('、') +
+      ' 周' +
+      (globalIndex === currentWeek ? '，当前周' : '') +
+      '">' +
+      info.html +
+      '</span>'
+     );
+    })
+    .join('');
+   const cells = band
+    .flatMap((week, index) => {
+     const globalIndex = bandStart + index;
+     const columnWeek = weekInfo[index].text;
+     return week.map((day) => {
+      if (!day)
+       return (
+        '<span class="annual-heatmap-cell is-blank" data-year-week="' +
+        columnWeek +
+        '" aria-hidden="true"></span>'
+       );
+      const weekNumber = String(day.weekNumber ?? '').padStart(2, '0');
+      const outside = day.inRange === false;
+      const state = outside ? '范围外' : day.future ? '未来' : day.count ? day.count + ' 件事件' : '无记录';
+      const countText = outside || day.future ? '—' : day.count ? day.count + '件' : '0';
+      const active = !outside && !day.future && day.intensity > 0;
+      const strength = active ? (day.strength ?? annualHeatStrength(day.intensity ?? day.level)) : 0;
+      const strong = active && (day.strong ?? strength >= 72);
+      const classes = [
+       'annual-heatmap-cell',
+       outside
+        ? 'is-outside'
+        : day.future
+          ? 'is-future'
+          : active
+            ? 'is-level-active' + (strong ? ' is-strong' : '')
+            : 'is-level-0',
+      ];
+      if (day.monthTop) classes.push('is-month-top');
+      if (day.monthLeft) classes.push('is-month-left');
+      if (globalIndex === currentWeek) classes.push('is-current-week');
+      return (
+       '<span class="' +
+       classes.join(' ') +
+       '" data-heat-date="' +
+       day.date +
+       '" data-heat-count="' +
+       day.count +
+       '" data-year-week="' +
+       weekNumber +
+       '"' +
+       (active ? ' style="--heat-strength:' + strength + '%"' : '') +
+       ' role="img" aria-label="' +
+       E(
+        day.year +
+         '年' +
+         (day.month + 1) +
+         '月' +
+         day.dayNum +
+         '日，第 ' +
+         (day.weekNumber ?? '') +
+         ' 周，' +
+         state,
+       ) +
+       '"><span class="annual-heatmap-count sr-only">' +
+       countText +
+       '</span></span>'
+      );
+     });
+    })
+    .join('');
+   const weekdays = annualWeekdayLabels.map((label) => '<span>' + E(label[1]) + '</span>').join('');
+   return (
+    '<div class="annual-year-band" style="--year-weeks:' +
+    band.length +
+    '"><div class="annual-year-months" aria-hidden="true">' +
+    months +
+    '</div><div class="annual-year-week-numbers" role="group" aria-label="周次">' +
+    weekNumbers +
+    '</div><div class="annual-year-grid"><div class="annual-year-weekdays" aria-hidden="true">' +
+    weekdays +
+    '</div><div class="annual-year-weeks" style="--year-weeks:' +
+    band.length +
+    '">' +
+    cells +
+    '</div></div></div>'
+   );
+  })
+  .join('');
+ return (
+  '<div class="annual-heatmap-panel annual-year-heatmap"><div class="annual-year-bands" role="group" aria-label="全年活跃日热力图，按周为列、周一至周日为行">' +
+  bands +
+  '</div>' +
+  annualHeatmapLegendHtml(true, maxCount) +
+  '</div>'
+ );
+}
+function annualReviewDate(day) {
+ if (day == null || day === '') return '';
+ const date = new Date(day);
+ if (!Number.isFinite(date.getTime())) return '';
+ return (
+  date.getUTCFullYear() +
+  '/' +
+  String(date.getUTCMonth() + 1).padStart(2, '0') +
+  '/' +
+  String(date.getUTCDate()).padStart(2, '0')
+ );
+}
+function partnerDetailModel(name, rows, mergeSameDay = false) {
+ const matched = [];
+ const match = criterion('person', name);
+ for (const row of rows || []) {
+  if (!row || !Number.isFinite(row.day)) continue;
+  const partners = row.event?.partners;
+  if (!Array.isArray(partners) || !partners.some((partner) => matchesCriterionText(match, 'person', partner)))
+   continue;
+  matched.push(row);
+ }
+ const days = new Set();
+ const events = [];
+ for (const row of matched) {
+  days.add(row.day);
+  events.push({ event: row.event, day: row.day });
+ }
+ const counts = occurrenceCounts(matched, () => [name], mergeSameDay);
+ const placeCounts = occurrenceCounts(matched, (row) => row.places || [], mergeSameDay);
+ const places = [...placeCounts.entries()]
+  .filter(([place]) => place)
+  .map(([place, count], index) => ({ name: place, count, index }))
+  .sort(
+   (a, b) =>
+    b.count - a.count ||
+    a.name.localeCompare(b.name, 'zh-CN') ||
+    (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ||
+    a.index - b.index,
+  );
+ const orderedDays = [...days].sort((a, b) => a - b);
+ const eventStart = (event) => {
+  const value = event?.start == null ? NaN : +new Date(event.start);
+  return Number.isFinite(value) ? value : 0;
+ };
+ return {
+  name,
+  count: counts.get(name) || 0,
+  places,
+  events: events.sort((a, b) => b.day - a.day || eventStart(b.event) - eventStart(a.event)),
+  first: orderedDays[0] ?? null,
+  last: orderedDays[orderedDays.length - 1] ?? null,
+ };
+}
+const partnerInitialLimit = () => {
+ const width = typeof globalThis.innerWidth === 'number' ? globalThis.innerWidth : 0;
+ const height = typeof globalThis.innerHeight === 'number' ? globalThis.innerHeight : 0;
+ if ((width && width <= 360) || (height && height <= 640)) return 6;
+ if ((width && width <= 650) || (height && height <= 760)) return 8;
+ return 10;
+};
+let partnerDetailState = { name: '', events: false, places: false };
+function partnerPlaceRowHtml(place, index) {
+ return (
+  '<div class="places-event"><span class="partner-place-count">' +
+  E(place.count + ' 次') +
+  '</span><button type="button" class="detail-text-action" data-partner-place="' +
+  index +
+  '" aria-haspopup="dialog" aria-controls="place-detail-dialog" aria-label="' +
+  E(place.name + '，查看地点详情') +
+  '">' +
+  E(place.name) +
+  '</button></div>'
+ );
+}
+function partnerEventRowHtml({ event, day }, index) {
+ const title = event?.title || '事件';
+ return (
+  '<div class="places-event"><time>' +
+  E(annualReviewDate(day)) +
+  '</time><button type="button" class="detail-text-action" data-partner-event="' +
+  index +
+  '" aria-haspopup="dialog" aria-controls="event-detail-dialog" aria-label="' +
+  E(title + '，查看事件详情') +
+  '">' +
+  E(title) +
+  '</button></div>'
+ );
+}
+function partnerMoreHtml(kind, total, visible) {
+ if (total <= visible) return '';
+ const label = kind === 'events' ? '事件' : '地点';
+ return (
+  '<button type="button" class="places-more partner-more" data-partner-more="' +
+  kind +
+  '" aria-controls="partner-' +
+  kind +
+  '-list">加载剩余' +
+  label +
+  '（剩余 ' +
+  (total - visible) +
+  '）</button>'
+ );
+}
+function partnerDetailHtml(model, state, limit) {
+ const rangeStart = annualReviewDate(model.first);
+ const rangeEnd = annualReviewDate(model.last);
+ const rangeText = !rangeStart
+  ? ''
+  : !rangeEnd || rangeEnd === rangeStart
+    ? rangeStart
+    : rangeStart + '~' + rangeEnd;
+ const timeTitle = '共同时间：' + model.count + '次' + (rangeText ? '，' + rangeText : '');
+ const placesTitle = '共同地点：' + model.places.length + '个';
+ const visiblePlaces = state.places ? model.places.length : Math.min(model.places.length, limit);
+ const visibleEvents = state.events ? model.events.length : Math.min(model.events.length, limit);
+ const placesHtml = model.places.length
+  ? model.places
+     .slice(0, visiblePlaces)
+     .map((place, index) => partnerPlaceRowHtml(place, index))
+     .join('')
+  : '<div class="empty">没有共同地点</div>';
+ const eventsHtml = model.events.length
+  ? model.events
+     .slice(0, visibleEvents)
+     .map((item, index) => partnerEventRowHtml(item, index))
+     .join('')
+  : '<div class="empty">没有共同事件</div>';
+ return (
+  '<div class="places-scroll">' +
+  '<section class="places-detail-events partner-detail-section" aria-labelledby="partner-events-title">' +
+  '<div class="partner-detail-section-head"><h4 id="partner-events-title">' +
+  E(timeTitle) +
+  '</h4></div>' +
+  '<div class="places-events" id="partner-events-list" data-partner-list="events">' +
+  eventsHtml +
+  '</div>' +
+  partnerMoreHtml('events', model.events.length, visibleEvents) +
+  '</section>' +
+  '<section class="places-detail-events partner-detail-section" aria-labelledby="partner-places-title">' +
+  '<div class="partner-detail-section-head"><h4 id="partner-places-title">' +
+  E(placesTitle) +
+  '</h4></div>' +
+  '<div class="places-events" id="partner-places-list" data-partner-list="places">' +
+  placesHtml +
+  '</div>' +
+  partnerMoreHtml('places', model.places.length, visiblePlaces) +
+  '</section></div>'
+ );
+}
+let partnerDetailTrigger = null;
+let partnerDetailName = '';
+function renderPartnerDetailBody(model, { preserveScroll = false, reveal = null } = {}) {
+ const dialog = $('partner-detail-dialog');
+ const body = $('partner-detail-body');
+ const readScroll = () => ({
+  scroll: body.querySelector?.('.places-scroll')?.scrollTop ?? 0,
+  dialog: dialog?.scrollTop ?? 0,
+  events: body.querySelector?.('[data-partner-list="events"]')?.scrollTop ?? 0,
+  places: body.querySelector?.('[data-partner-list="places"]')?.scrollTop ?? 0,
+ });
+ const previous = preserveScroll ? readScroll() : null;
+ body.innerHTML = partnerDetailHtml(model, partnerDetailState, partnerInitialLimit());
+ for (const button of body.querySelectorAll?.('[data-partner-place]') || []) {
+  button.onclick = () => {
+   const place = model.places[Number(button.dataset.partnerPlace)];
+   if (place) showAnnualPlace(place.name, { trigger: button, history: true });
+  };
+ }
+ for (const button of body.querySelectorAll?.('[data-partner-event]') || []) {
+  button.onclick = () => {
+   const item = model.events[Number(button.dataset.partnerEvent)];
+   if (item?.event) showEventDetails(item.event, button, { day: item.day });
+  };
+ }
+ for (const button of body.querySelectorAll?.('[data-partner-more]') || []) {
+  button.onclick = () => {
+   const kind = button.dataset.partnerMore;
+   if ((kind !== 'events' && kind !== 'places') || partnerDetailState[kind]) return;
+   const rowSelector = kind === 'events' ? '[data-partner-event]' : '[data-partner-place]';
+   const from = body.querySelectorAll?.(rowSelector)?.length ?? 0;
+   partnerDetailState = { ...partnerDetailState, [kind]: true };
+   renderPartnerDetailBody(model, { preserveScroll: true, reveal: { rowSelector, from } });
+  };
+ }
+ const restoreScroll = (targets) => {
+  const scroll = body.querySelector?.('.places-scroll');
+  const events = body.querySelector?.('[data-partner-list="events"]');
+  const places = body.querySelector?.('[data-partner-list="places"]');
+  if (scroll) scroll.scrollTop = targets.scroll;
+  if (events) events.scrollTop = targets.events;
+  if (places) places.scrollTop = targets.places;
+  if (dialog) dialog.scrollTop = targets.dialog;
+ };
+ if (previous) {
+  restoreScroll(previous);
+ } else restoreScroll({ scroll: 0, dialog: 0, events: 0, places: 0 });
+ if (reveal && focusWasLost()) {
+  const fresh = body.querySelectorAll?.(reveal.rowSelector)?.[reveal.from];
+  fresh?.focus?.({ preventScroll: true });
+ }
+}
+function openPartnerDetails(name, { trigger = null } = {}) {
+ const dialog = $('partner-detail-dialog');
+ if (!dialog || typeof name !== 'string' || !name) return;
+ const eventDialog = $('event-detail-dialog');
+ const nested = dialog.open && eventDialog?.open;
+ if (nested) eventDetail.close({ restoreFocus: false });
+ const wasOpen = Boolean(dialog.open);
+ const samePartner = wasOpen && partnerDetailName === name;
+ if (!samePartner) partnerDetailState = { name, events: false, places: false };
+ const model = partnerDetailModel(name, currentCountedRows(), Boolean($('merge-same-day')?.checked));
+ partnerDetailName = name;
+ if (!nested) partnerDetailTrigger = trigger;
+ $('partner-detail-title').textContent = name;
+ renderPartnerDetailBody(model, { preserveScroll: samePartner });
+ if (!wasOpen) dialog.showModal();
+ else if (nested) $('partner-detail-filter')?.focus?.({ preventScroll: true });
+}
+$('partner-detail-close').onclick = () => $('partner-detail-dialog').close();
+$('partner-detail-filter').onclick = () => {
+ if (!partnerDetailName) return;
+ filterFromEventDetail(() => setEntityFilter('partners', partnerDetailName));
+};
+$('partner-detail-dialog').onclose = () => {
+ if ($('partner-detail-dialog').open) return;
+ partnerDetailName = '';
+ partnerDetailState = { name: '', events: false, places: false };
+ if (partnerDetailTrigger?.isConnected) partnerDetailTrigger.focus({ preventScroll: true });
+ partnerDetailTrigger = null;
+};
+function annualMonthDetailHtml(month, metric, details, includeYear, context = {}) {
+ const labels = { events: '事件明细', days: '活跃日', places: '地点', partners: '同伴' };
+ const id = labels[metric] || labels.events;
+ const data = details[metric]?.[month] || [];
+ let body;
+ if (metric === 'days') {
+  body = annualHeatmapHtml(month, context.rows || [], context.period, includeYear);
+ } else if (!data.length) {
+  const emptyLabel =
+   {
+    events: '事件记录',
+    places: '地点记录',
+    partners: '同伴记录',
+   }[metric] || '记录';
+  body = '<p class="annual-detail-note">该月没有' + emptyLabel + '。</p>';
+ } else if (metric === 'events') {
+  body =
+   '<ol class="annual-month-list annual-month-events' +
+   (includeYear ? ' is-cross-year' : '') +
+   '">' +
+   data
+    .map((row, index) => {
+     const date = new Date(row.day).toISOString().slice(0, 10);
+     const label = annualDayText(row.day, includeYear) + '，' + row.title;
+     return (
+      '<li class="annual-month-row"><time datetime="' +
+      date +
+      '">' +
+      E(annualDayText(row.day, includeYear)) +
+      '</time><button type="button" class="annual-month-event-title detail-text-action" data-annual-month-event="' +
+      index +
+      '" aria-haspopup="dialog" aria-controls="event-detail-dialog" aria-label="' +
+      E(label + '，打开事件详情') +
+      '">' +
+      E(row.title) +
+      '</button></li>'
+     );
+    })
+    .join('') +
+   '</ol>';
+ } else if (metric === 'places') {
+  body =
+   '<ul class="annual-month-chips" aria-label="地点">' +
+   data
+    .map(
+     (name, index) =>
+      '<li><button type="button" class="annual-month-chip" data-annual-month-place="' +
+      index +
+      '" aria-haspopup="dialog" aria-controls="place-detail-dialog" aria-label="' +
+      E(name + '，查看地点详情') +
+      '">' +
+      E(name) +
+      '</button></li>',
+    )
+    .join('') +
+   '</ul>';
+ } else {
+  body =
+   '<ul class="annual-month-chips" aria-label="同伴">' +
+   data
+    .map(
+     (name, index) =>
+      '<li><button type="button" class="annual-month-chip" data-annual-month-partner="' +
+      index +
+      '" aria-haspopup="dialog" aria-controls="partner-detail-dialog" aria-label="' +
+      E(name + '，查看同伴详情') +
+      '">' +
+      E(name) +
+      '</button></li>',
+    )
+    .join('') +
+   '</ul>';
+ }
+ return '<h4 id="annual-month-detail-title" class="sr-only">' + E(month + 1 + ' 月' + id) + '</h4>' + body;
+}
+function setupAnnualMonths(report, selected, period, rows) {
  const grid = $('annual-months'),
-  summary = $('annual-month-stats'),
+  detailEl = $('annual-month-detail'),
   summarySection = $('annual-summary'),
   titleEl = $('annual-month-title');
  const buttons = [...grid.querySelectorAll('[data-annual-month]')];
@@ -4995,39 +5712,53 @@ function setupAnnualMonths(report, selected, period) {
   events: report.months || [],
   days: report.monthDetails.map((detail) => detail.days),
   places: report.monthDetails.map((detail) => detail.places),
-  partners: annualMonthMetricValues(report, period, 'partners'),
+  partners: annualMonthMetricValues(report, period, 'partners', rows),
  };
- let metric = annualReviewMetric in annualMetricMeta ? annualReviewMetric : 'events';
+ const details = annualMonthDetails(rows, Boolean($('merge-same-day')?.checked));
+ const includeYear = period.start.getFullYear() !== period.end.getFullYear();
+ let metric = annualMetricMeta[annualReviewMetric] ? annualReviewMetric : 'events';
  let shownKey;
+ function renderDetail() {
+  if (!detailEl) return;
+  if (selected == null) {
+   detailEl.hidden = true;
+   detailEl.innerHTML = '';
+   return;
+  }
+  detailEl.hidden = false;
+  detailEl.innerHTML = annualMonthDetailHtml(selected, metric, details, includeYear, {
+   rows: rows || [],
+   period,
+  });
+  for (const button of detailEl.querySelectorAll?.('[data-annual-month-event]') || []) {
+   button.onclick = () => {
+    const item = details.events[selected]?.[Number(button.dataset.annualMonthEvent)];
+    if (item?.event) showEventDetails(item.event, button, { day: item.day });
+   };
+  }
+  for (const button of detailEl.querySelectorAll?.('[data-annual-month-place]') || []) {
+   button.onclick = () => {
+    const name = details.places[selected]?.[Number(button.dataset.annualMonthPlace)];
+    if (name) showAnnualPlace(name, { trigger: button, history: true });
+   };
+  }
+  for (const button of detailEl.querySelectorAll?.('[data-annual-month-partner]') || []) {
+   button.onclick = () => {
+    const name = details.partners[selected]?.[Number(button.dataset.annualMonthPartner)];
+    if (!name) return;
+    openPartnerDetails(name, { trigger: button });
+   };
+  }
+ }
  function show(month) {
   const key = month == null ? '' : month + '|' + metric;
   if (shownKey === key) return;
   shownKey = key;
   for (const [index, button] of buttons.entries()) button.classList.toggle('active', index === month);
-  const detail = month == null ? null : report.monthDetails[month];
-  if (summary) {
-   summary.hidden = !detail;
-   const meta = annualMetricMeta[metric] || annualMetricMeta.events;
-   const value = (metricValues[metric] || [])[month] || 0;
-   summary.innerHTML = detail
-    ? '<span class="sr-only">' +
-      (month + 1) +
-      ' 月：</span><span class="annual-month-stat" style="--stat-color:var(--metric-' +
-      metric +
-      ')">' +
-      entityIcon(meta.icon, 'annual-month-glyph') +
-      '<b>' +
-      value +
-      '</b><span class="annual-month-unit">' +
-      meta.unit +
-      '</span></span>'
-    : '';
-  }
  }
  const applyMetric = (key) => {
   if (!annualMetricTitles[key]) return;
   metric = key;
-  annualReviewMetric = key;
   summarySection?.setAttribute?.('data-metric', key);
   const values = metricValues[key] || [];
   const peak = Math.max(1, ...values);
@@ -5043,13 +5774,15 @@ function setupAnnualMonths(report, selected, period) {
    if (stem) stem.style?.setProperty('--month-ratio', value / peak);
    button.setAttribute('aria-label', index + 1 + '月，' + value + ' ' + unit);
   }
-  if (titleEl) titleEl.textContent = key === 'events' ? report.monthTitle : annualMetricTitles[key];
+  if (titleEl) titleEl.textContent = report.monthTitle || annualMetricTitles[key];
+  renderDetail();
   show(monthFromKey(shownKey));
  };
  annualMonthMetric = applyMetric;
  const sync = () => {
   for (const [index, button] of buttons.entries())
    button.setAttribute('aria-pressed', String(index === selected));
+  renderDetail();
   show(selected);
  };
  sync();
@@ -5075,8 +5808,14 @@ function setupAnnualMonths(report, selected, period) {
    buttons[Math.max(0, Math.min(next, 11))]?.focus();
   };
  }
- applyMetric(annualReviewMetric);
- return () => selected;
+ applyMetric(annualMetricMeta[annualReviewMetric] ? annualReviewMetric : 'events');
+ const getSelected = () => selected;
+ getSelected.reset = () => {
+  if (selected == null) return;
+  selected = null;
+  sync();
+ };
+ return getSelected;
 }
 function monthFromKey(key) {
  if (!key) return null;
@@ -5086,23 +5825,24 @@ function monthFromKey(key) {
 // The four primary numbers are one always-selected metric switcher over a
 // single inline detail region. The monthly chart, unit, ranking and notes all
 // follow the selected metric; the global peak summary stays once above it.
-function setupAnnualDetail(report, period, palette, highlight) {
+function setupAnnualDetail(report, period, palette, highlight, rows = []) {
  const wrap = $('annual-detail');
  if (!wrap) return;
  const title = $('annual-detail-title'),
   body = $('annual-metric-side'),
-  changeEl = $('annual-detail-change'),
-  glyphEl = $('annual-detail-glyph'),
   unitEl = $('annual-detail-unit');
  if (!title || !body) return;
  const buttons = [...document.querySelectorAll('#annual-body [data-annual-stat]')];
  const details = report.details || {};
- const barLimit = () => {
-  const width = $('annual-body')?.clientWidth || window.innerWidth || 0;
-  return width >= 560 ? 8 : 5;
+ const contentWidth = () => $('annual-body')?.clientWidth || window.innerWidth || 0;
+ const barLimit = () => (contentWidth() >= 560 ? 8 : 5);
+ const categoryLimit = () => {
+  const width = contentWidth();
+  return width >= 560 ? 8 : width >= 360 ? 6 : 5;
  };
- const barChart = (rows, { limit = Infinity, icons = false } = {}) => {
+ const barChart = (rows, { limit = Infinity, icons = false, partner = false, more = false } = {}) => {
   const shown = rows.slice(0, limit);
+  const rest = rows.slice(limit);
   const max = Math.max(1, ...shown.map(([, count]) => count));
   return (
    '<ol class="annual-bars" style="--bar-cols:' +
@@ -5113,7 +5853,11 @@ function setupAnnualDetail(report, period, palette, highlight) {
      const full = E(name + ' ' + count);
      const icon = icons ? activityIcon(name) : null;
      return (
-      '<li class="annual-bar' +
+      (partner
+       ? '<li><button type="button" data-annual-partner="' +
+         E(name) +
+         '" aria-haspopup="dialog" aria-controls="partner-detail-dialog" class="annual-bar'
+       : '<li class="annual-bar') +
       (count ? '' : ' is-empty') +
       '" style="--bar-ratio:' +
       (max ? count / max : 0) +
@@ -5126,117 +5870,140 @@ function setupAnnualDetail(report, period, palette, highlight) {
       '<span class="annual-bar-name">' +
       E(name) +
       '</span>' +
-      '</span></li>'
+      (partner ? '</span></button></li>' : '</span></li>')
      );
     })
     .join('') +
-   '</ol>'
+   '</ol>' +
+   (more && rest.length
+    ? '<div class="annual-bar-more" role="list" aria-label="其余类别">' +
+      rest
+       .map(([name, count]) => {
+        const icon = icons ? activityIcon(name) : null;
+        const label = name + ' ' + count;
+        return (
+         '<span class="annual-bar-more-item" role="listitem" title="' +
+         E(label) +
+         '" aria-label="' +
+         E(label) +
+         '">' +
+         (icon ? entityIcon(icon, 'annual-bar-more-icon') : '') +
+         '<b aria-hidden="true">' +
+         count +
+         '</b></span>'
+        );
+       })
+       .join('') +
+      '</div>'
+    : '')
   );
  };
  const partnerCountHtml = () =>
   details.partners?.length
-   ? barChart(details.partners, { limit: barLimit() })
+   ? barChart(details.partners, { limit: barLimit(), partner: true })
    : emptyState({ icon: 'person', text: '此范围内没有同伴记录。' });
  const partnerMonthsHtml = () => {
   const shared = report.insights?.sharedMonths || [];
   return shared.length
-   ? barChart(shared, { limit: barLimit() })
+   ? barChart(shared, { limit: barLimit(), partner: true })
    : emptyState({ icon: 'person', text: '此范围内没有共同月份记录。' });
  };
+ const includeYear = period.start.getFullYear() !== period.end.getFullYear();
+ const performanceItems = annualPerformanceEvents(
+  rows,
+  (name) => baseCoords.get(normalizePlace(name)),
+  includeYear,
+ );
+ const performanceHtml = () =>
+  '<section class="annual-module annual-performance-panel" aria-labelledby="annual-performance-title"><div class="annual-side-head"><h4 id="annual-performance-title">演出活动</h4></div>' +
+  (performanceItems.length
+   ? '<ol class="annual-performance-list' +
+     (includeYear ? ' is-cross-year' : '') +
+     '">' +
+     performanceItems
+      .map((item, index) => {
+       const eventTitle = item.event?.title || '事件';
+       const date = new Date(item.day).toISOString().slice(0, 10);
+       const icon = activityIcon(item.label);
+       return (
+        '<li class="annual-performance-item"><time datetime="' +
+        date +
+        '">' +
+        E(item.dateText) +
+        '</time><button type="button" class="annual-performance-title detail-text-action" data-annual-performance="' +
+        index +
+        '" data-performance-category="' +
+        E(item.label) +
+        '" aria-haspopup="dialog" aria-controls="event-detail-dialog" aria-label="' +
+        E(item.dateText + '，' + item.label + '，' + eventTitle + '，查看事件详情') +
+        '">' +
+        (icon ? entityIcon(icon, 'annual-performance-icon') : '') +
+        '<span class="annual-performance-name">' +
+        E(eventTitle) +
+        '</span></button></li>'
+       );
+      })
+      .join('') +
+     '</ol>'
+   : emptyState({ icon: 'activity-stage', text: '此范围内没有演出活动。' })) +
+  '</section>';
  const sideHtml = {
   events: () => ({
    html:
-    '<div class="annual-side-head"><h4>' +
+    '<section class="annual-module annual-side-module"><div class="annual-side-head"><h4>' +
     annualMetricMeta.events.sideTitle +
-    '</h4><span class="annual-side-hint">' +
-    E(
-     [
-      '按事件计数',
-      '仅列已识别类别',
-      (details.categories?.length || 0) > barLimit() ? '前 ' + barLimit() + ' 项' : '',
-     ]
-      .filter(Boolean)
-      .join(' · '),
-    ) +
-    '</span></div>' +
+    '</h4></div>' +
     (details.categories?.length
-     ? barChart(details.categories, { limit: barLimit(), icons: true })
-     : emptyState({ icon: 'activity-compass', text: '此范围内没有识别到活动类型。' })),
+     ? barChart(details.categories, { limit: categoryLimit(), icons: true, more: true })
+     : emptyState({ icon: 'activity-compass', text: '此范围内没有识别到活动类型。' })) +
+    '</section>' +
+    performanceHtml(),
   }),
   days: () => {
    const total = details.days?.total || 0;
-   if (!total)
-    return {
-     html:
-      '<div class="annual-side-head"><h4>' +
-      annualMetricMeta.days.sideTitle +
-      '</h4></div>' +
-      emptyState({ icon: 'calendar-day', text: '此范围内没有活跃日。' }),
-    };
-   const weekend = report.insights?.weekendDays || 0;
-   const weekday = Math.max(0, total - weekend);
-   const ratio = total ? weekend / total : 0;
+   const heatmap = annualCompactHeatmapHtml(rows, period);
    return {
     html:
      '<div class="annual-side-head"><h4>' +
      annualMetricMeta.days.sideTitle +
-     '</h4><span class="annual-side-hint">共 ' +
+     '</h4></div><span class="sr-only">全年活跃日热力图，共 ' +
      total +
-     ' 天</span></div><p class="annual-detail-note">周末 ' +
-     weekend +
-     ' 天 · 周一至周五 ' +
-     weekday +
-     ' 天</p><div class="annual-split-bars" aria-hidden="true"><span style="--ratio:' +
-     ratio +
-     '"><small>周末</small><b>' +
-     weekend +
-     '</b><i></i></span><span style="--ratio:' +
-     (1 - ratio) +
-     '"><small>周一至周五</small><b>' +
-     weekday +
-     '</b><i></i></span></div>',
+     ' 个活跃日</span>' +
+     (heatmap || '<p class="annual-detail-note">此范围内没有活跃日。</p>'),
    };
   },
   places: () => {
    const info = details.places || { top: [], newCount: 0 };
-   const total = report.stats?.find(([label]) => label === '地点')?.[1] || 0;
    const newCount = info.newCount || 0;
-   const revisits = report.insights?.revisits || [];
-   const newRevisits = report.insights?.newRevisits;
-   const periodTitle = (report.custom ? '统计范围' : '全年') + '常去地点 Top 5';
-   const parts = [];
+   let firstRecords = '';
    if (!report.custom && report.newPlaces?.length) {
-    const percent = total ? ((100 * newCount) / total).toFixed(1) : '0.0';
-    parts.push(
-     '<button type="button" id="annual-new" class="annual-detail-more" aria-controls="annual-drilldown">首次记录 ' +
-      newCount +
-      ' 个 · 占 ' +
-      percent +
-      '% ›</button>',
-    );
+    const summaries = placeSummaries(rows);
+    const items = [...report.newPlaces]
+     .sort((a, b) => report.newPlaceFirst.get(b) - report.newPlaceFirst.get(a))
+     .map((name) =>
+      placeInsights.placeRowHtml(placeInsights.placeRow(name, summaries.get(name)), {
+       nameOnly: true,
+       attributes:
+        'data-annual-new-place="' + E(name) + '" aria-haspopup="dialog" aria-controls="place-detail-dialog"',
+      }),
+     )
+     .join('');
+    firstRecords =
+     '<section class="annual-first-places" aria-labelledby="annual-new"><div class="annual-side-head"><h4 id="annual-new">首次记录 ' +
+     newCount +
+     ' 个</h4></div><div class="places-list">' +
+     items +
+     '</div></section>';
    }
-   if (revisits.length) {
-    const firstRevisit = Number.isInteger(newRevisits) ? '（其中首次 ' + newRevisits + '）' : '';
-    parts.push(
-     '<button type="button" id="annual-revisits" class="annual-detail-more" aria-controls="annual-drilldown">重访 ' +
-      revisits.length +
-      ' 个' +
-      firstRevisit +
-      ' ›</button>',
-    );
-   }
-   if (total && !parts.length) parts.push('<p class="annual-detail-note">重访 0 个</p>');
    return {
     html:
-     '<div class="annual-side-head"><h4 id="annual-top-heading">' +
+     '<section class="annual-module annual-side-module"><div class="annual-side-head"><h4 id="annual-top-heading">' +
      (highlight
       ? '<i class="annual-top-dot" style="background:' + palette.highlight + '" aria-hidden="true"></i>'
       : '') +
-     periodTitle +
-     '</h4><span class="annual-side-hint">' +
-     E(report.coverage || '') +
-     '</span></div><div id="annual-top-places" class="annual-top-list"></div>' +
-     (parts.length ? '<div class="annual-place-actions">' + parts.join('') + '</div>' : ''),
+     '常去地点' +
+     '</h4></div><div id="annual-top-places" class="annual-top-list"></div></section>' +
+     firstRecords,
    };
   },
   partners: () => {
@@ -5250,7 +6017,7 @@ function setupAnnualDetail(report, period, palette, highlight) {
       emptyState({ icon: 'person', text: '此范围内没有同伴记录。' }),
     };
    const switcher = shared.length
-    ? '<div class="annual-mini-switch-group" role="group" aria-label="同伴视图"><button type="button" class="annual-mini-switch is-active" data-partner-view="count" aria-pressed="true">按次数</button><button type="button" class="annual-mini-switch" data-partner-view="months" aria-pressed="false">共同月份</button></div>'
+    ? '<div class="annual-mini-switch-group" role="group" aria-label="同伴视图"><button type="button" class="annual-mini-switch is-active" data-partner-view="count" aria-pressed="true">同行次数</button><button type="button" class="annual-mini-switch" data-partner-view="months" aria-pressed="false">共同月份</button></div>'
     : '';
    return {
     html:
@@ -5287,42 +6054,17 @@ function setupAnnualDetail(report, period, palette, highlight) {
   for (const button of list.querySelectorAll('[data-annual-place]')) {
    button.onclick = () => {
     const name = report.top[Number(button.dataset.annualPlace)][0];
-    openAnnualDrilldown(annualPlaceDrilldown(name, period), { trigger: button });
+    showAnnualPlace(name, { trigger: button, period });
    };
   }
  };
- const openDrilldownForNew = () => {
-  if (!report.newPlaces?.length) return;
-  const firstYear = report.start?.getFullYear?.() ?? '';
-  const rows = report.newPlaces
-   .map((name) => ({
-    label: name,
-    first: report.newPlaceFirst.get(name),
-    detail: annualDateText(report.newPlaceFirst.get(name)),
-   }))
-   .sort((a, b) => b.first - a.first)
-   .map(({ label, detail }) => ({
-    label,
-    detail,
-    view: () => annualPlaceDrilldown(label, period),
-   }));
-  openAnnualDrilldown(annualListDrilldown(firstYear + ' 年首次记录', rows, '地点详情'), {
-   trigger: $('annual-new'),
-  });
- };
- const openDrilldownForRevisits = () => {
-  const names = report.insights?.revisits || [];
-  if (!names.length) return;
-  const rows = names.map((name) => ({
-   label: name,
-   detail: '',
-   view: () => annualPlaceDrilldown(name, period),
-  }));
-  openAnnualDrilldown(annualListDrilldown('重访地点', rows, '地点详情'), {
-   trigger: $('annual-revisits'),
-  });
+ const bindPartnerRows = () => {
+  for (const button of body.querySelectorAll('[data-annual-partner]')) {
+   button.onclick = () => openPartnerDetails(button.dataset.annualPartner, { trigger: button });
+  }
  };
  const bindPartnerSwitch = () => {
+  bindPartnerRows();
   const partnerBody = body.querySelector('#annual-partner-body');
   const partnerButtons = [...body.querySelectorAll('[data-partner-view]')];
   const select = (mini) => {
@@ -5332,6 +6074,7 @@ function setupAnnualDetail(report, period, palette, highlight) {
    }
    if (partnerBody)
     partnerBody.innerHTML = mini.dataset.partnerView === 'months' ? partnerMonthsHtml() : partnerCountHtml();
+   bindPartnerRows();
   };
   for (const mini of partnerButtons) {
    mini.onclick = () => select(mini);
@@ -5352,33 +6095,57 @@ function setupAnnualDetail(report, period, palette, highlight) {
   }
  };
  const open = (key) => {
-  const meta = annualMetricMeta[key];
-  if (!meta) return;
-  annualMonthMetric?.(key);
-  annualReviewMetric = key;
-  wrap.dataset.metric = key;
+  const meta = key ? annualMetricMeta[key] : null;
+  if (key && !meta) return;
+  annualReviewMetric = meta ? key : null;
+  const active = Boolean(meta);
+  const overview = $('annual-overview');
+  const peak = $('annual-peak');
+  const footprint = $('annual-footprint');
+  if (overview) overview.hidden = active;
+  if (peak) peak.hidden = active;
+  wrap.hidden = !active;
   for (const button of buttons)
    button.setAttribute('aria-pressed', String(button.dataset.annualStat === key));
-  if (glyphEl) glyphEl.innerHTML = entityIcon(meta.icon, 'annual-detail-glyph');
+  if (!active) {
+   if (footprint) footprint.hidden = true;
+   body.innerHTML = '';
+   wrap.dataset.metric = '';
+   return;
+  }
+  annualMonthMetric?.(key);
+  wrap.dataset.metric = key;
   title.textContent = meta.label + '详情';
   if (unitEl) unitEl.textContent = '单位：' + meta.unit;
-  const change = key === 'events' ? annualChangeText(report) : '';
-  if (changeEl) {
-   changeEl.textContent = change;
-   changeEl.hidden = !change;
-  }
+  body.classList.toggle('annual-module', key === 'days' || key === 'partners');
   body.innerHTML = sideHtml[key]().html;
+  if (key === 'events') {
+   for (const button of body.querySelectorAll('[data-annual-performance]')) {
+    button.onclick = () => {
+     const item = performanceItems[Number(button.dataset.annualPerformance)];
+     if (item?.event) showEventDetails(item.event, button, { day: item.day });
+    };
+   }
+  }
   if (key === 'places') renderPlaces();
   if (key === 'partners') bindPartnerSwitch();
   if (key === 'places') {
-   const newButton = body.querySelector('#annual-new');
-   if (newButton) newButton.onclick = openDrilldownForNew;
-   const revisitButton = body.querySelector('#annual-revisits');
-   if (revisitButton) revisitButton.onclick = openDrilldownForRevisits;
+   for (const button of body.querySelectorAll('[data-annual-new-place]')) {
+    button.onclick = () => showAnnualPlace(button.dataset.annualNewPlace, { trigger: button, period });
+   }
   }
+  if (footprint) footprint.hidden = key !== 'places';
+  if (key === 'places') annualView?.refreshMaps?.();
  };
  for (const [index, button] of buttons.entries()) {
-  button.onclick = () => open(button.dataset.annualStat);
+  button.onclick = () => {
+   const key = button.dataset.annualStat;
+   if (!annualMetricMeta[key]) return;
+   if (annualReviewMetric === key) {
+    annualView?.selectedMonth?.reset?.();
+    open(null);
+   } else open(key);
+  };
   button.onkeydown = (event) => {
    const next = {
     ArrowLeft: index - 1,
@@ -5391,7 +6158,7 @@ function setupAnnualDetail(report, period, palette, highlight) {
    buttons[(next + buttons.length) % buttons.length].focus();
   };
  }
- open(annualReviewMetric in annualMetricMeta ? annualReviewMetric : 'events');
+ open(annualMetricMeta[annualReviewMetric] ? annualReviewMetric : null);
 }
 
 function pastToday() {
@@ -5404,14 +6171,6 @@ function pastToday() {
   )
   .sort((a, b) => b.start - a.start);
 }
-function annualChangeText(report) {
- const { delta, deltaBasis } = report;
- if (delta === null || delta === undefined) return '';
- const baseline = deltaBasis === 'same-period' ? '上年同期' : '上年';
- return delta === 0
-  ? '与' + baseline + '持平'
-  : '比' + baseline + (delta > 0 ? '多' : '少') + Math.abs(delta) + '件';
-}
 function reviewStatCards(report) {
  const { stats, custom } = report;
  const large =
@@ -5419,19 +6178,20 @@ function reviewStatCards(report) {
   (parseInt($('ui-font-size').value) > 16 && window.innerWidth < 480);
  const statKeys = { 事件: 'events', 天数: 'days', 地点: 'places', 同伴: 'partners' };
  const statIcons = { events: 'event', days: 'sun', places: 'place', partners: 'person' };
- const selected = annualReviewMetric in annualMetricMeta ? annualReviewMetric : 'events';
+ const selected = annualMetricMeta[annualReviewMetric] ? annualReviewMetric : null;
  const cards = stats
   .map(([label, value]) => {
    const key = statKeys[label] || '';
    const meta = annualMetricMeta[key];
    const hint = meta ? meta.label + '详情' : '详情';
+   const pressed = Boolean(key) && key === selected;
    return (
     '<button type="button" class="annual-stat" data-annual-stat="' +
     key +
     '" aria-pressed="' +
-    String(key === selected) +
+    String(pressed) +
     '" aria-controls="annual-detail" aria-label="' +
-    E(label + ' ' + value + '，查看' + hint) +
+    E(label + ' ' + value + '，' + (pressed ? '收起' : '查看') + hint) +
     '"><b>' +
     value +
     '</b><span class="annual-stat-label">' +
@@ -5451,30 +6211,51 @@ function reviewStatCards(report) {
  );
 }
 function annualAddenda(pastTodayEvents = []) {
+ return pastTodayEvents.length
+  ? '<div class="annual-addenda"><button type="button" id="past-today" aria-controls="annual-drilldown">往年今日 ›</button></div>'
+  : '';
+}
+const annualMemoryThemeOrder = { time: 0, activity: 1, companions: 2, footprint: 3 };
+function annualMemoryCardHtml(item) {
+ const { label, value, name, theme } = item;
  return (
-  '<div class="annual-addenda">' +
-  (pastTodayEvents.length
-   ? '<button type="button" id="past-today" aria-controls="annual-drilldown">往年今日 ›</button>'
-   : '') +
-  '<span class="annual-expense"><button id="annual-metro-edit" type="button">填写地铁费用</button><input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" hidden></span></div>'
+  '<div class="annual-memory-item" data-memory-theme="' +
+  E(theme || 'footprint') +
+  '"' +
+  (label === '单日足迹之最' ? ' title="按天去重有效地点，并列取最早一天"' : '') +
+  '><span class="annual-memory-label">' +
+  E(label) +
+  '</span><b class="annual-memory-value">' +
+  E(value) +
+  '</b>' +
+  (label === '单日足迹之最' ? '<span class="sr-only">按天去重有效地点，并列取最早一天</span>' : '') +
+  (name ? '<span class="annual-memory-name">' + E(name) + '</span>' : '') +
+  '</div>'
  );
 }
-function annualMostPlacesLabel(report) {
- const most = report.mostPlacesDay;
- if (!most) return '';
- const date = new Date(most.day);
- const prefix = report.custom ? date.getUTCFullYear() + '年' : '';
- return prefix + (date.getUTCMonth() + 1) + '月' + date.getUTCDate() + '日 · ' + most.count + '个地点';
+function annualExpenseCardHtml() {
+ return '<div class="annual-memory-item annual-expense-card" data-memory-theme="expense"><label class="annual-memory-label" for="annual-metro-expense">地铁费用</label><span class="annual-expense-field"><input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" aria-describedby="annual-status" placeholder="0.00"><span class="annual-expense-unit" aria-hidden="true">元</span></span></div>';
 }
-function reviewHighlights(report, pastTodayEvents) {
+function reviewHighlights(report, pastTodayEvents, rows = []) {
  const memories = [];
- const busy = annualMostPlacesLabel(report);
- if (busy) memories.push(['单日足迹之最', busy, '']);
+ for (const item of annualExtraMemories(rows, report.custom)) memories.push(item);
+ const most = report.mostPlacesDay;
+ if (most) {
+  const date = new Date(most.day);
+  const dateText =
+   (report.custom ? date.getUTCFullYear() + '年' : '') +
+   (date.getUTCMonth() + 1) +
+   '月' +
+   date.getUTCDate() +
+   '日';
+  memories.push({ theme: 'activity', label: '单日足迹之最', value: most.count + ' 个地点', name: dateText });
+ }
  const far = report.farthestPlace;
  if (far) {
   const distance = far.km < 1 ? Math.round(far.km * 1000) + ' 米' : Math.round(far.km) + ' 公里';
-  memories.push(['最远足迹', distance, far.name]);
+  memories.push({ theme: 'footprint', label: '最远足迹', value: distance, name: far.name });
  }
+ memories.sort((a, b) => (annualMemoryThemeOrder[a.theme] ?? 9) - (annualMemoryThemeOrder[b.theme] ?? 9));
  if (!memories.length && report.custom) return '';
  return (
   '<section class="annual-memory-panel" aria-labelledby="annual-memory-title"><div class="annual-panel-head"><h3 id="annual-memory-title">' +
@@ -5482,22 +6263,76 @@ function reviewHighlights(report, pastTodayEvents) {
   '</h3>' +
   (report.custom ? '' : annualAddenda(pastTodayEvents)) +
   '</div><div class="annual-memory-list">' +
-  memories
-   .map(
-    ([label, value, name]) =>
-     '<div class="annual-memory-item"' +
-     (label === '单日足迹之最' ? ' title="按天去重有效地点，并列取最早一天"' : '') +
-     '><span class="annual-memory-label">' +
-     E(label) +
-     '</span><b>' +
-     E(value) +
-     '</b>' +
-     (label === '单日足迹之最' ? '<span class="sr-only">按天去重有效地点，并列取最早一天</span>' : '') +
-     (name ? '<span class="annual-memory-name">' + E(name) + '</span>' : '') +
-     '</div>',
-   )
-   .join('') +
+  memories.map(annualMemoryCardHtml).join('') +
+  (report.custom ? '' : annualExpenseCardHtml()) +
   '</div></section>'
+ );
+}
+function annualOverviewHtml(period, rows) {
+ const list = annualOverviewRows(rows, period, Boolean($('merge-same-day')?.checked));
+ const crossYear = period.custom && period.start.getFullYear() !== period.end.getFullYear();
+ const caption =
+  (period.custom ? '所选时段' : period.start.getFullYear() + ' 年') +
+  '每月事件数、活跃天数、不同地点数和同伴数，按月分别统计';
+ const columns = ['events', 'days', 'places', 'partners'];
+ const maxima = {};
+ for (const key of columns) maxima[key] = Math.max(0, ...list.map((row) => row[key]));
+ const minPositive = {};
+ for (const key of columns) {
+  const positive = list.map((row) => row[key]).filter((value) => value > 0);
+  minPositive[key] = positive.length ? Math.min(...positive) : 0;
+ }
+ const body = list
+  .map((row) => {
+   const date = row.year + '-' + String(row.month + 1).padStart(2, '0');
+   const monthCell = crossYear
+    ? '<span class="annual-overview-year">' + row.year + '年</span><span>' + (row.month + 1) + '月</span>'
+    : row.month + 1 + '月';
+   const number = (key) => {
+    const value = row[key];
+    const peak = value > 0 && value === maxima[key];
+    const ratio = maxima[key] ? value / maxima[key] : 0;
+    const min = minPositive[key];
+    const position = value > 0 ? (min === maxima[key] ? 1 : (value - min) / (maxima[key] - min)) : 0;
+    const strength = value > 0 ? Math.round(20 + 80 * position) : 0;
+    return (
+     '<td class="annual-overview-num' +
+     (value ? '' : ' is-zero') +
+     (peak ? ' is-peak' : '') +
+     '" data-annual-col="' +
+     key +
+     '">' +
+     (value
+      ? '<span class="annual-overview-bar" aria-hidden="true" data-bar-strength="' +
+        strength +
+        '" style="--ratio:' +
+        ratio +
+        ';--bar-strength:' +
+        strength +
+        '%"></span>'
+      : '') +
+     '<span class="annual-overview-value">' +
+     value +
+     '</span></td>'
+    );
+   };
+   return (
+    '<tr><th scope="row"><time datetime="' +
+    date +
+    '">' +
+    monthCell +
+    '</time></th>' +
+    columns.map(number).join('') +
+    '</tr>'
+   );
+  })
+  .join('');
+ return (
+  '<section id="annual-overview-table" class="annual-overview-panel" aria-labelledby="annual-overview-title"><div class="annual-panel-head"><h3 id="annual-overview-title">月度概览</h3></div><table class="annual-overview-table"><caption class="sr-only">' +
+  E(caption) +
+  '</caption><thead><tr><th scope="col" class="annual-overview-corner" aria-label="月份"></th><th scope="col">事件</th><th scope="col">天数</th><th scope="col">地点</th><th scope="col">同伴</th></tr></thead><tbody>' +
+  body +
+  '</tbody></table></section>'
  );
 }
 function annualDateText(value) {
@@ -5535,68 +6370,6 @@ function annualListDrilldown(title, rows, kicker = '详情') {
      else row?.open?.(button);
     };
    }
-  },
- };
-}
-function annualPlaceDrilldown(name, period) {
- const row = baseCoords.get(normalizePlace(name)) || {};
- const hist = placeHistory(name, period);
- const all = placeHistory(name);
- const records = [...(hist?.records || [])].sort(
-  (a, b) => (b.day?.getTime?.() || 0) - (a.day?.getTime?.() || 0),
- );
- const localCount = hist?.count || records.length;
- const allCount = all?.count || 0;
- const meta = [
-  ['类型', row.type ? placeTypes[row.type] || row.type : ''],
-  ['地址', row.address],
-  ['城市', [row.province, row.city].filter(Boolean).join(' · ')],
-  ['商圈', row.business_area],
- ]
-  .filter(([, value]) => value)
-  .map(([label, value]) => '<dt>' + E(label) + '</dt><dd>' + E(value) + '</dd>')
-  .join('');
- const first = records.length ? annualDateText(records[records.length - 1].day) : '';
- const last = records.length ? annualDateText(records[0].day) : '';
- return {
-  kicker: '地点详情',
-  title: name,
-  html:
-   '<div class="annual-drill-stats"><span><b>' +
-   localCount +
-   '</b><small>本期到访</small></span>' +
-   (allCount && allCount !== localCount
-    ? '<span><b>' + allCount + '</b><small>全部历史</small></span>'
-    : '') +
-   (first || last
-    ? '<span class="annual-drill-range"><small>到访日期</small><b>' +
-      E(first === last ? first : (first || last) + ' 至 ' + (last || first)) +
-      '</b></span>'
-    : '') +
-   '</div>' +
-   (meta ? '<dl class="annual-drill-meta">' + meta + '</dl>' : '') +
-   '<section class="annual-drill-section"><div class="annual-drill-section-head"><h4>本期事件</h4><span>' +
-   records.length +
-   ' 条</span></div>' +
-   (records.length
-    ? '<ul class="annual-drill-events">' +
-      records
-       .map(
-        ({ event, day }) =>
-         '<li><time>' + E(annualDateText(day)) + '</time><span>' + E(event.title) + '</span></li>',
-       )
-       .join('') +
-      '</ul>'
-    : '<p class="annual-note">此范围内没有到访记录。</p>') +
-   '</section><div class="annual-drill-actions"><button type="button" id="annual-place-open-main" class="annual-drill-primary">在主页查看完整地点</button></div>',
-  bind(root) {
-   const button = root.querySelector('#annual-place-open-main');
-   if (button)
-    button.onclick = () => {
-     closeAnnualDrilldown({ restoreFocus: false });
-     $('annual-review').close();
-     placeInsights.showPlace(name, { history: true });
-    };
   },
  };
 }
@@ -5691,51 +6464,53 @@ function annualDrilldownBack() {
 }
 
 function editMetroExpense(filename) {
- const expense = $('annual-metro-expense'),
-  button = $('annual-metro-edit'),
-  key = STORAGE_KEYS.metroExpensePrefix + filename;
+ const expense = $('annual-metro-expense');
+ if (!expense) return;
+ const status = $('annual-status');
+ const key = STORAGE_KEYS.metroExpensePrefix + filename;
  let amount = '';
  try {
   amount = store.get(key) || '';
  } catch {}
- const display = () => {
-  expense.hidden = true;
-  button.hidden = false;
-  button.textContent = amount ? '地铁 ' + amount + ' 元' : '填写地铁费用';
-  button.setAttribute('aria-label', amount ? '编辑地铁费用，当前 ' + amount + ' 元' : '点击填写地铁费用');
+ const clearError = () => {
+  expense.removeAttribute?.('aria-invalid');
+  if (status) status.textContent = '';
  };
- display();
- button.onclick = () => {
-  button.hidden = true;
-  expense.hidden = false;
+ const sync = () => {
   expense.value = amount;
-  expense.focus();
+  clearError();
  };
+ const validAmount = (raw) =>
+  raw === '' ||
+  (/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(raw) && Number.isFinite(Number(raw)) && Number(raw) >= 0);
+ sync();
  expense.onblur = () => {
-  if (expense.hidden) return;
-  if (expense.validity?.valid === false) {
-   $('annual-status').textContent = '金额须为非负数且最多两位小数，已保留原值。';
-  } else {
-   amount = expense.value;
-   $('annual-status').textContent = '';
-   try {
-    if (amount) store.set(key, amount);
-    else store.remove(key);
-   } catch {}
+  const raw = String(expense.value ?? '').trim();
+  if (!validAmount(raw) || expense.validity?.badInput || expense.validity?.rangeUnderflow) {
+   if (status) status.textContent = '金额须为非负数且最多两位小数，已保留原值。';
+   expense.setAttribute?.('aria-invalid', 'true');
+   expense.value = amount;
+   return;
   }
-  display();
+  amount = raw;
+  clearError();
+  expense.value = amount;
+  try {
+   if (amount) store.set(key, amount);
+   else store.remove(key);
+  } catch {}
  };
  expense.onkeydown = (event) => {
   if (event.key !== 'Enter' && event.key !== 'Escape') return;
   event.stopPropagation();
   event.preventDefault();
-  if (event.key === 'Escape') expense.value = amount;
-  expense.blur();
-  button.focus();
+  if (event.key === 'Escape') {
+   expense.value = amount;
+   clearError();
+  } else expense.blur?.();
  };
 }
 let annualMapResize;
-let annualMapView = 'china';
 let annualView;
 let annualRenderer;
 function annualPeakSummary(report) {
@@ -5794,19 +6569,109 @@ function annualPeakSummary(report) {
  }
  return '<div class="annual-summary-lead"><h2>' + E(headline) + '</h2><p>' + E(detail) + '</p></div>';
 }
-function renderAnnual(year, custom = $('annual-year-select').value === 'range', selectedMonth = null) {
+const annualScrollAnchors = [
+ '#annual-month-detail',
+ '.annual-performance-panel',
+ '.annual-first-places',
+ '#annual-metric-side .annual-side-module',
+ '#annual-summary',
+ '#annual-metric-side',
+ '[data-annual-map-panel]',
+ '#annual-footprint',
+ '#annual-overview-table',
+ '.annual-memory-panel',
+ '#annual-peak',
+ '#annual-detail',
+ '#annual-overview',
+];
+function annualAnchorSelector(element) {
+ if (!element) return '';
+ if (element.id) return '#' + element.id;
+ const panel = element.getAttribute?.('data-annual-map-panel');
+ if (panel != null) return '[data-annual-map-panel="' + panel.replace(/"/g, '\\"') + '"]';
+ for (const cls of [
+  'annual-performance-panel',
+  'annual-first-places',
+  'annual-side-module',
+  'annual-memory-panel',
+  'annual-overview-panel',
+ ]) {
+  if (element.classList?.contains(cls)) return '.' + cls;
+ }
+ return '';
+}
+function captureAnnualScroll(overlay) {
+ const scrollTop = overlay.scrollTop;
+ const snapshot = { scrollTop, anchor: '', offset: 0 };
+ if (scrollTop <= 0) return snapshot;
+ const overlayRect = overlay.getBoundingClientRect();
+ const header = overlay.querySelector('.report-page-heading');
+ let reference = overlayRect.top + 1;
+ if (header) reference = Math.max(reference, header.getBoundingClientRect().bottom);
+ const stats = overlay.querySelector('.annual-stats');
+ if (stats) {
+  const rect = stats.getBoundingClientRect();
+  if (rect.bottom > reference && rect.top < overlayRect.bottom) reference = Math.max(reference, rect.bottom);
+ }
+ let nearestBelow = null;
+ for (const selector of annualScrollAnchors) {
+  let elements;
+  try {
+   elements = overlay.querySelectorAll(selector);
+  } catch {
+   continue;
+  }
+  for (const element of elements) {
+   const rect = element.getBoundingClientRect();
+   if (rect.height <= 0 || rect.bottom <= reference + 1 || rect.top >= overlayRect.bottom) continue;
+   const anchor = annualAnchorSelector(element);
+   if (!anchor) continue;
+   if (rect.top <= reference + 1) return { scrollTop, anchor, offset: rect.top - overlayRect.top };
+   if (!nearestBelow || rect.top < nearestBelow.top)
+    nearestBelow = { top: rect.top, scrollTop, anchor, offset: rect.top - overlayRect.top };
+  }
+ }
+ return nearestBelow || snapshot;
+}
+function restoreAnnualScroll(overlay, snapshot) {
+ if (!snapshot) return;
+ const maxScroll = Math.max(0, overlay.scrollHeight - overlay.clientHeight);
+ if (snapshot.scrollTop <= 0) {
+  overlay.scrollTop = 0;
+  return;
+ }
+ let next = snapshot.scrollTop;
+ if (snapshot.anchor) {
+  const anchor = overlay.querySelector(snapshot.anchor);
+  if (anchor) {
+   const overlayRect = overlay.getBoundingClientRect();
+   const rect = anchor.getBoundingClientRect();
+   next = overlay.scrollTop + (rect.top - overlayRect.top - snapshot.offset);
+  }
+ }
+ next = Math.max(0, Math.min(maxScroll, Math.round(next)));
+ if (Math.abs(overlay.scrollTop - next) > 0.5) overlay.scrollTop = next;
+}
+function renderAnnual(
+ year,
+ custom = $('annual-year-select').value === 'range',
+ selectedMonth = null,
+ mapRefresh = false,
+) {
  annualMapResize?.disconnect();
+ const previous = mapRefresh ? annualView : null;
+ const previousShanghaiView = annualView?.shanghaiView === 'center' ? 'center' : 'city';
  const overlay = $('annual-review');
  closeAnnualDrilldown({ restoreFocus: false });
- const scrollTop = overlay.scrollTop;
- annualView = { year, custom };
+ const scrollSnapshot = captureAnnualScroll(overlay);
+ annualView = { year, custom, shanghaiView: previousShanghaiView };
  overlay.dataset.year = year;
  const index = annualAvailableYears.indexOf(year);
  $('annual-prev').disabled = index >= annualAvailableYears.length - 1;
  $('annual-next').disabled = index <= 0;
  $('annual-prev').hidden = $('annual-next').hidden = custom;
  $('annual-range-controls').hidden = !custom;
- $('annual-title').textContent = custom ? '时段回顾' : year + ' 年度回顾';
+ setAnnualTitle(custom ? '时段回顾' : year + ' 年度回顾');
  renderAnnualYearSelect(year, custom);
  $('annual-status').textContent = '';
  const period = custom
@@ -5816,6 +6681,7 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
   $('annual-body').innerHTML = '<p class="annual-note">请选择有效的起止日期，结束日期须不早于开始日期。</p>';
   $('annual-export').disabled = true;
   $('annual-export').onclick = null;
+  restoreAnnualScroll(overlay, scrollSnapshot);
   return;
  }
  if (!$('annual-map-retry').hidden)
@@ -5823,13 +6689,21 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
  const mapsReady = Boolean(annualRenderer && runtime.china && runtime.cityBoundaries && shanghaiLandmarks);
  annualView.mapsReady = mapsReady;
  const report = annualStats(period, mapsReady);
+ annualView.statKey = JSON.stringify(report.stats);
+ // Keep the original counters, including any frames still pending when maps arrive.
+ const counters =
+  previous?.statKey === annualView.statKey ? [...$('annual-body').querySelectorAll('.annual-stat b')] : [];
+ const splitTrips = $('split-trip-days').checked;
+ const annualRows = [
+  ...occurrenceDays(reviewEvents(period.start, period.end, splitTrips), period.start, period.end, splitTrips),
+ ];
  const pastTodayEvents = custom ? [] : pastToday();
  const topPlaces = new Set(report.top.map(([name]) => name));
  const highlight = report.shanghaiPoints?.some((place) => topPlaces.has(place.name));
- const initialMetric = annualReviewMetric in annualMetricMeta ? annualReviewMetric : 'events';
- annualReviewMetric = initialMetric;
+ const selectedMetric = annualMetricMeta[annualReviewMetric] ? annualReviewMetric : null;
+ const initialMetric = selectedMetric || 'events';
  const initialMeta = annualMetricMeta[initialMetric] || annualMetricMeta.events;
- const initialValues = annualMonthMetricValues(report, period, initialMetric);
+ const initialValues = annualMonthMetricValues(report, period, initialMetric, annualRows);
  const peak = Math.max(1, ...initialValues);
  const bars = initialValues
   .map((v, i) => {
@@ -5839,7 +6713,7 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
     i +
     '" aria-pressed="' +
     String(selectedMonth === i) +
-    '" aria-controls="annual-month-stats" aria-label="' +
+    '" aria-controls="annual-month-detail" aria-label="' +
     (i + 1) +
     '月，' +
     v +
@@ -5860,10 +6734,28 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
   .join('');
  const palette = colors();
  const nationalPalette = { ...palette, ...annualPalette(palette) };
- const overseasCountries = [
-  ...new Set((report.footprints?.overseas || []).map((entry) => entry.country).filter(Boolean)),
- ];
- const canDrawOverseas = Boolean(runtime.world && overseasCountries.length);
+ const overseasEntries = Array.isArray(report.footprints?.overseas) ? report.footprints.overseas : [];
+ const overseasCountries = [...new Set(overseasEntries.map((entry) => entry.country).filter(Boolean))];
+ const overseasListHtml = overseasEntries.length
+  ? '<ul class="annual-overseas-places" aria-label="境外到访地点">' +
+    overseasEntries
+     .map((entry) => {
+      const label =
+       entry.label ||
+       [entry.country, entry.name && entry.name !== entry.country ? shortRegionName(entry.name) : '']
+        .filter(Boolean)
+        .join('·');
+      const detail = [
+       formatVisitMonths(entry.months, { includeYear: reportIncludeYear(report, entry.months) }),
+       Number.isFinite(entry.days) ? entry.days + ' 天' : '',
+      ]
+       .filter(Boolean)
+       .join(' · ');
+      return '<li><b>' + E(label) + '</b>' + (detail ? '<span>' + E(detail) + '</span>' : '') + '</li>';
+     })
+     .join('') +
+    '</ul>'
+  : '';
  const toggle = (id, key, label, position = '') =>
   '<label class="annual-map-toggle' +
   (position ? ' ' + position : '') +
@@ -5875,42 +6767,108 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
   '>' +
   label +
   '</label>';
+ const initialShanghaiView = annualView.shanghaiView;
+ const shanghaiInnerRingAvailable = Boolean(
+  shanghaiLandmarks?.features?.some((feature) => feature.name === '内环高架'),
+ );
+ const shanghaiOptionDefs = [
+  {
+   id: 'annual-include-chongming',
+   key: 'includeChongming',
+   label: '崇明',
+   slot: 'left',
+   views: ['city'],
+   district: '崇明',
+  },
+  {
+   id: 'annual-inner-ring',
+   key: 'innerRing',
+   label: '内环',
+   slot: 'left',
+   views: ['center'],
+   needsInnerRing: true,
+  },
+  {
+   id: 'annual-aggregate-shanghai',
+   key: 'aggregateShanghai',
+   label: '聚合',
+   slot: 'right',
+   views: ['city', 'center'],
+  },
+ ];
+ const shanghaiOptionsFor = (view) => {
+  const districtNames = new Set(
+   shanghaiViewDistricts(runtime.cityBoundaries, view).map((feature) =>
+    shortRegionName(feature.properties.name),
+   ),
+  );
+  return shanghaiOptionDefs.filter((option) => {
+   if (!option.views.includes(view)) return false;
+   if (option.district && !districtNames.has(option.district)) return false;
+   if (option.needsInnerRing && !shanghaiInnerRingAvailable) return false;
+   return true;
+  });
+ };
+ const shanghaiOptionHtml = (view) => {
+  const available = shanghaiOptionsFor(view);
+  return {
+   left: available
+    .filter((option) => option.slot === 'left')
+    .map((option) => toggle(option.id, option.key, option.label))
+    .join(''),
+   right: available
+    .filter((option) => option.slot === 'right')
+    .map((option) => toggle(option.id, option.key, option.label))
+    .join(''),
+  };
+ };
+ const initialShanghaiOptions = shanghaiOptionHtml(initialShanghaiView);
  const emphasizeNumbers = (text) =>
   text
    .split(/(\d+)/)
    .map((part, i) => (i % 2 ? '<strong>' + part + '</strong>' : E(part)))
    .join('');
+ const peakHtml = annualPeakSummary(report);
  $('annual-body').innerHTML =
-  annualPeakSummary(report) +
   reviewStatCards(report) +
+  (peakHtml ? '<div id="annual-peak"' + (selectedMetric ? ' hidden' : '') + '>' + peakHtml + '</div>' : '') +
+  '<div id="annual-overview"' +
+  (selectedMetric ? ' hidden' : '') +
+  '>' +
+  reviewHighlights(report, pastTodayEvents, annualRows) +
+  annualOverviewHtml(period, annualRows) +
+  '</div>' +
   '<div id="annual-detail" class="annual-detail annual-metric-panel" role="region" aria-labelledby="annual-detail-title" data-metric="' +
   E(initialMetric) +
-  '"><div class="annual-detail-head"><div class="annual-detail-heading"><span id="annual-detail-glyph" class="annual-detail-glyph" aria-hidden="true">' +
-  entityIcon(initialMeta.icon, 'annual-detail-icon') +
-  '</span><div class="annual-detail-title-group"><h3 id="annual-detail-title">' +
+  '"' +
+  (selectedMetric ? '' : ' hidden') +
+  '><h3 id="annual-detail-title" class="sr-only">' +
   E(initialMeta.label + '详情') +
-  '</h3><span id="annual-detail-unit" class="annual-detail-unit">单位：' +
-  E(initialMeta.unit) +
-  '</span></div></div><span id="annual-detail-change" class="annual-detail-change" hidden></span></div>' +
-  '<div class="annual-detail-body"><section id="annual-summary" class="annual-summary" data-metric="' +
+  '</h3><div class="annual-detail-body"><section id="annual-summary" class="annual-summary annual-module" data-metric="' +
   E(initialMetric) +
   '"><div class="annual-month-head"><div class="annual-month-title-group"><h3 id="annual-month-title">' +
-  (initialMetric === 'events' ? report.monthTitle : annualMetricTitles[initialMetric]) +
-  '</h3></div><small id="annual-month-stats" aria-live="polite" hidden></small></div>' +
+  (report.monthTitle || annualMetricTitles[initialMetric]) +
+  '</h3></div></div><span id="annual-detail-unit" class="annual-detail-unit sr-only">单位：' +
+  E(initialMeta.unit) +
+  '</span>' +
   '<div id="annual-months" class="annual-months" role="group" aria-labelledby="annual-month-title" aria-describedby="annual-detail-unit">' +
   bars +
-  '</div></section><section id="annual-metric-side" class="annual-metric-side" aria-live="polite"></section></div></div>' +
-  reviewHighlights(report, pastTodayEvents) +
+  '</div><div id="annual-month-detail" class="annual-month-detail" role="region" aria-labelledby="annual-month-detail-title" aria-live="polite" hidden></div></section><section id="annual-metric-side" class="annual-metric-side" aria-live="polite"></section></div></div>' +
   (mapsReady
-   ? '<div id="annual-maps" class="annual-maps" data-annual-map-view="' +
-     (annualMapView === 'shanghai' ? 'shanghai' : 'china') +
-     '"><div class="annual-map-switch" role="group" aria-label="地图视图"><button type="button" class="annual-map-switch-btn" data-annual-map="china" aria-pressed="' +
-     String(annualMapView !== 'shanghai') +
-     '">全国</button><button type="button" class="annual-map-switch-btn" data-annual-map="shanghai" aria-pressed="' +
-     String(annualMapView === 'shanghai') +
-     '">上海</button></div>' +
-     '<section class="annual-map-panel" data-annual-map-panel="china"><div class="annual-map-head"><h3>全国足迹：<span>' +
-     emphasizeNumbers(report.coverage) +
+   ? '<div id="annual-footprint" class="annual-footprint"' +
+     (selectedMetric === 'places' ? '' : ' hidden') +
+     '><div id="annual-maps" class="annual-maps">' +
+     (overseasEntries.length
+      ? '<section class="annual-map-panel annual-module" data-annual-map-panel="global"><div class="annual-map-head"><h3>全球足迹：<span>' +
+        emphasizeNumbers(overseasCountries.length + ' 个国家/地区 · ' + overseasEntries.length + ' 个地点') +
+        '</span></h3></div><div class="annual-map-frame"><canvas id="annual-global-map" role="img" aria-label="' +
+        E('全球足迹，' + overseasCountries.length + ' 个国家/地区，' + overseasEntries.length + ' 个地点') +
+        '"></canvas></div>' +
+        overseasListHtml +
+        '</section>'
+      : '') +
+     '<section class="annual-map-panel annual-module" data-annual-map-panel="china"><div class="annual-map-head"><h3>全国足迹：<span>' +
+     emphasizeNumbers(report.domesticCoverage || report.coverage) +
      '</span></h3><div class="annual-map-key" aria-label="全国足迹图例"><span><i style="background:' +
      nationalPalette.accent +
      '"></i>到访</span><span><i style="background:' +
@@ -5919,140 +6877,226 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
      (report.visits?.historyProvinces?.size
       ? '<span><i style="background:' + nationalPalette.history + '"></i>历史到访</span>'
       : '') +
-     (overseasCountries.length
-      ? '<span><i style="background:' +
-        nationalPalette.highlight +
-        '"></i>' +
-        (canDrawOverseas
-         ? '境外 ' + overseasCountries.length + ' 国'
-         : '境外：' + E(overseasCountries.join('、'))) +
-        '</span>'
-      : '') +
      '</div></div><div class="annual-map-frame"><canvas id="annual-map" role="img" aria-label="' +
-     E('全国足迹，' + report.coverage) +
-     '"></canvas><div class="annual-map-toggles">' +
+     E('全国足迹，' + (report.domesticCoverage || report.coverage)) +
+     '"></canvas><div id="annual-map-tooltip" class="map-point-hint" role="tooltip" hidden></div><div class="annual-map-toggles">' +
      toggle('annual-include-south-china-sea', 'includeSouthChinaSea', '南海诸岛') +
      toggle('annual-focus-visited', 'focusVisitedCities', '聚焦到访') +
      '</div></div></section>' +
-     '<section class="annual-map-panel" data-annual-map-panel="shanghai"><div class="annual-map-head"><h3>上海足迹：<span>' +
+     '<section class="annual-map-panel annual-module" data-annual-map-panel="shanghai"><div class="annual-map-head"><h3>上海足迹：<span>' +
      emphasizeNumbers(report.shanghaiCoverage) +
-     '</span></h3></div><div class="annual-map-frame"><canvas id="annual-shanghai-map" role="img" aria-label="' +
+     '</span></h3><div class="annual-map-switch" role="group" aria-label="上海地图范围"><button type="button" class="annual-map-switch-btn' +
+     (initialShanghaiView === 'city' ? ' is-active' : '') +
+     '" data-shanghai-map-view="city" aria-pressed="' +
+     String(initialShanghaiView === 'city') +
+     '">全市</button><button type="button" class="annual-map-switch-btn' +
+     (initialShanghaiView === 'center' ? ' is-active' : '') +
+     '" data-shanghai-map-view="center" aria-pressed="' +
+     String(initialShanghaiView === 'center') +
+     '">核心</button></div></div><div class="annual-map-frame"><canvas id="annual-shanghai-map" role="img" aria-label="' +
      E('上海足迹，' + report.shanghaiCoverage) +
-     '"></canvas><div id="annual-shanghai-tooltip" class="map-point-hint" role="tooltip" hidden></div><div class="annual-map-toggles annual-shanghai-toggles">' +
-     toggle('annual-include-chongming', 'includeChongming', '崇明区') +
-     toggle('annual-aggregate-shanghai', 'aggregateShanghai', '聚合地点') +
-     '</div>' +
-     toggle('annual-inner-ring', 'innerRing', '内环', 'annual-map-toggle-east') +
-     '</div></section></div>' +
+     '"></canvas><div id="annual-shanghai-tooltip" class="map-point-hint" role="tooltip" hidden></div><div id="annual-shanghai-toggles" class="annual-map-toggles annual-shanghai-toggles">' +
+     initialShanghaiOptions.left +
+     '</div><div id="annual-shanghai-east-toggles" class="annual-map-toggles annual-shanghai-east-toggles">' +
+     initialShanghaiOptions.right +
+     '</div></div></section></div>' +
      '<p class="annual-map-source">' +
      shanghaiAttribution +
      '</p>' +
-     (report.shanghaiNote ? '<p class="annual-note">' + E(report.shanghaiNote) + '</p>' : '')
+     (report.shanghaiNote ? '<p class="annual-note">' + E(report.shanghaiNote) + '</p>' : '') +
+     '</div>'
    : '');
- countUpAll($('annual-body'), '.annual-stat b');
- const selectedMonthValue = setupAnnualMonths(report, selectedMonth, period);
+ if (counters.length && counters.length === report.stats.length) {
+  $('annual-body')
+   .querySelectorAll('.annual-stat b')
+   .forEach((node, i) => node.replaceWith(counters[i]));
+ } else countUpAll($('annual-body'), '.annual-stat b');
+ const selectedMonthValue = setupAnnualMonths(report, selectedMonth, period, annualRows);
  annualView.selectedMonth = selectedMonthValue;
- setupAnnualDetail(report, period, palette, highlight);
+ setupAnnualDetail(report, period, palette, highlight, annualRows);
  if (!custom && $('past-today'))
   $('past-today').onclick = () =>
    openAnnualDrilldown(annualPastTodayDrilldown(pastTodayEvents), { trigger: $('past-today') });
  if (!mapsReady) {
   $('annual-export').disabled = true;
   if (!custom) editMetroExpense(period.filename);
-  overlay.scrollTop = scrollTop;
+  restoreAnnualScroll(overlay, scrollSnapshot);
   return;
  }
- const { drawAnnualMap, drawNationalFootprintMap, drawShanghaiMap } = annualRenderer;
+ const { drawNationalFootprintMap, drawOverseasFootprintMap, drawShanghaiMap } = annualRenderer;
  const nationalMap = $('annual-map'),
+  globalMap = $('annual-global-map'),
   shanghaiMap = $('annual-shanghai-map'),
-  tooltip = $('annual-shanghai-tooltip');
+  tooltip = $('annual-shanghai-tooltip'),
+  nationalTooltip = $('annual-map-tooltip');
  const mapsEl = $('annual-maps');
- const containerWidth = () =>
-  mapsEl?.clientWidth || nationalMap.clientWidth || $('annual-body')?.clientWidth || 0;
- const isCompact = () => {
-  const width = containerWidth();
-  return width > 0 && width < 480;
+ const targetPixelRatio = () => Math.max(1, Math.min(3, Number(globalThis.devicePixelRatio) || 1));
+ const nationalSize = () => {
+  const width = nationalMap?.clientWidth || mapsEl?.clientWidth || $('annual-body')?.clientWidth || 0;
+  return Math.max(240, Math.round(width || 320));
  };
- const labelSize = () => {
-  const width = containerWidth();
-  return width ? Math.max(20, Math.min(46, Math.round(11200 / width))) : 20;
+ const canvasScale = (canvas) => {
+  const logicalWidth = Number(canvas?._logicalWidth) || canvas?.width || 1;
+  const logicalHeight = Number(canvas?._logicalHeight) || canvas?.height || 1;
+  return {
+   x: (canvas?.clientWidth || logicalWidth) / logicalWidth,
+   y: (canvas?.clientHeight || logicalHeight) / logicalHeight,
+  };
  };
- let compact = isCompact(),
-  nationalFont = labelSize();
- const paintNational = (target, fontSize, colors = nationalPalette) => {
-  const { focusVisitedCities, includeSouthChinaSea } = reviewMapOptions;
-  drawAnnualMap(
-   target,
-   runtime.china,
-   runtime.cityBoundaries,
-   report.visits,
-   colors,
-   focusVisitedCities || includeSouthChinaSea,
-   focusVisitedCities,
-   { fontSize, overseas: { report, world: runtime.world } },
-  );
+ const pointerPoint = (canvas, event) => {
+  const mapBounds = canvas.getBoundingClientRect();
+  return {
+   x: event.clientX - mapBounds.left - (canvas.clientLeft || 0),
+   y: event.clientY - mapBounds.top - (canvas.clientTop || 0),
+  };
+ };
+ let nationalInfo = null;
+ let nationalRendered = null;
+ const renderGlobal = () => {
+  if (!overseasEntries.length || !globalMap) return;
+  drawOverseasFootprintMap(globalMap, report, runtime.world, nationalPalette);
  };
  const renderNational = () => {
   $('annual-include-south-china-sea').disabled = reviewMapOptions.focusVisitedCities;
-  paintNational(nationalMap, nationalFont);
+  const { focusVisitedCities, includeSouthChinaSea } = reviewMapOptions;
+  const size = nationalSize();
+  const ratio = targetPixelRatio();
+  nationalInfo = drawNationalFootprintMap(
+   nationalMap,
+   runtime.china,
+   runtime.cityBoundaries,
+   report,
+   nationalPalette,
+   {
+    width: size,
+    height: size,
+    pixelRatio: ratio,
+    includeSouthChinaSea,
+    focusVisitedCities,
+    interactive: true,
+    showOverseas: false,
+   },
+  );
+  nationalRendered = { size, ratio };
+  if (nationalTooltip) nationalTooltip.hidden = true;
+  nationalMap._annualInfo = nationalInfo;
  };
- const paintShanghai = (target, stacked, colors = palette) =>
-  drawShanghaiMap(target, runtime.cityBoundaries, shanghaiLandmarks, report.shanghaiPoints, {
-   includeChongming: reviewMapOptions.includeChongming,
-   innerRing: reviewMapOptions.innerRing,
+ let shanghaiView = initialShanghaiView;
+ const shanghaiViewButtons = [...($('annual-body')?.querySelectorAll('[data-shanghai-map-view]') || [])];
+ let shanghaiRendered = null;
+ const shanghaiPixelRatio = (canvas) => {
+  const cssWidth = Number(canvas?.clientWidth) || 0;
+  return Math.max(1, Math.min(4, ((cssWidth || 552) * targetPixelRatio()) / 552));
+ };
+ const paintShanghai = (target, colors = palette) => {
+  const isCenter = shanghaiView === 'center';
+  const ratio = shanghaiPixelRatio(target);
+  shanghaiRendered = { ratio };
+  return drawShanghaiMap(target, runtime.cityBoundaries, shanghaiLandmarks, report.shanghaiPoints, {
+   includeChongming: isCenter ? true : reviewMapOptions.includeChongming,
+   innerRing: isCenter && reviewMapOptions.innerRing && shanghaiInnerRingAvailable,
    aggregate: reviewMapOptions.aggregateShanghai,
    topPlaces,
    palette: colors,
-   stacked,
+   view: shanghaiView,
+   square: true,
+   pixelRatio: ratio,
   });
+ };
  const renderShanghai = () => {
   tooltip.hidden = true;
-  shanghaiMap.parentElement?.classList.toggle('annual-shanghai-stacked', compact);
-  return paintShanghai(shanghaiMap, compact);
+  shanghaiMap.dataset.view = shanghaiView;
+  shanghaiMap.setAttribute?.(
+   'aria-label',
+   '上海足迹（' + (shanghaiView === 'center' ? '核心' : '全市') + '），' + report.shanghaiCoverage,
+  );
+  const nextMarkers = paintShanghai(shanghaiMap);
+  shanghaiMap._annualMarkers = nextMarkers;
+  return nextMarkers;
  };
+ const bindShanghaiOptions = () => {
+  for (const option of shanghaiOptionsFor(shanghaiView)) {
+   const control = $(option.id);
+   if (!control) continue;
+   control.checked = Boolean(reviewMapOptions[option.key]);
+   control.onchange = () => {
+    if (control.disabled) return;
+    reviewMapOptions[option.key] = control.checked;
+    try {
+     store.set(STORAGE_KEYS.reviewMapOptions, JSON.stringify(reviewMapOptions));
+    } catch {}
+    if (option.key === 'includeChongming') {
+     renderAnnual(year, custom, selectedMonthValue());
+     $(option.id)?.focus?.({ preventScroll: true });
+    } else if (option.key === 'innerRing' || option.key === 'aggregateShanghai') {
+     markers = renderShanghai();
+    }
+   };
+  }
+ };
+ const renderShanghaiOptions = () => {
+  const html = shanghaiOptionHtml(shanghaiView);
+  const left = $('annual-shanghai-toggles');
+  if (left) left.innerHTML = html.left;
+  const right = $('annual-shanghai-east-toggles');
+  if (right) right.innerHTML = html.right;
+  bindShanghaiOptions();
+ };
+ renderGlobal();
  renderNational();
+ renderShanghaiOptions();
  let markers = renderShanghai();
- const mapSwitchButtons = [...(mapsEl?.querySelectorAll('[data-annual-map]') || [])];
- const setMapView = (view) => {
-  annualMapView = view === 'shanghai' ? 'shanghai' : 'china';
-  if (mapsEl) mapsEl.dataset.annualMapView = annualMapView;
-  for (const button of mapSwitchButtons)
-   button.setAttribute('aria-pressed', String(button.dataset.annualMap === annualMapView));
-  if (annualMapView === 'shanghai') markers = renderShanghai();
-  else renderNational();
+ const selectShanghaiView = (view) => {
+  if (view !== 'city' && view !== 'center') return;
+  shanghaiView = view;
+  annualView.shanghaiView = view;
+  for (const button of shanghaiViewButtons) {
+   const active = button.dataset.shanghaiMapView === view;
+   button.classList.toggle('is-active', active);
+   button.setAttribute('aria-pressed', String(active));
+  }
+  renderShanghaiOptions();
+  markers = renderShanghai();
  };
- for (const button of mapSwitchButtons) {
-  button.onclick = () => setMapView(button.dataset.annualMap);
+ shanghaiViewButtons.forEach((button, index) => {
+  button.onclick = () => selectShanghaiView(button.dataset.shanghaiMapView);
   button.onkeydown = (event) => {
-   const next = { ArrowLeft: 'china', ArrowRight: 'shanghai' }[event.key];
-   if (!next) return;
+   const next = {
+    ArrowLeft: index - 1,
+    ArrowRight: index + 1,
+    Home: 0,
+    End: shanghaiViewButtons.length - 1,
+   }[event.key];
+   if (next == null) return;
    event.preventDefault();
-   setMapView(next);
-   mapSwitchButtons.find((item) => item.dataset.annualMap === next)?.focus?.();
+   const target = shanghaiViewButtons[(next + shanghaiViewButtons.length) % shanghaiViewButtons.length];
+   target?.focus();
+   selectShanghaiView(target?.dataset.shanghaiMapView);
   };
- }
+ });
+ annualView.refreshMaps = () => {
+  renderGlobal();
+  renderNational();
+  markers = renderShanghai();
+ };
  if (typeof ResizeObserver === 'function') {
   annualMapResize = new ResizeObserver(() => {
    if (!overlay.open) return;
-   const nextLayout = isCompact(),
-    nextFont = labelSize();
-   if (nextFont !== nationalFont) {
-    nationalFont = nextFont;
+   const nextSize = nationalSize();
+   if (
+    !nationalRendered ||
+    nextSize !== nationalRendered.size ||
+    targetPixelRatio() !== nationalRendered.ratio
+   )
     renderNational();
-   }
-   if (nextLayout !== compact) {
-    compact = nextLayout;
-    markers = renderShanghai();
-   }
+   const nextRatio = shanghaiPixelRatio(shanghaiMap);
+   if (!shanghaiRendered || nextRatio !== shanghaiRendered.ratio) markers = renderShanghai();
   });
   annualMapResize.observe(mapsEl || nationalMap);
  }
  for (const [id, key] of [
   ['annual-focus-visited', 'focusVisitedCities'],
   ['annual-include-south-china-sea', 'includeSouthChinaSea'],
-  ['annual-include-chongming', 'includeChongming'],
-  ['annual-inner-ring', 'innerRing'],
-  ['annual-aggregate-shanghai', 'aggregateShanghai'],
  ]) {
   const control = $(id);
   control.checked = reviewMapOptions[key];
@@ -6062,22 +7106,63 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
    try {
     store.set(STORAGE_KEYS.reviewMapOptions, JSON.stringify(reviewMapOptions));
    } catch {}
-   if (key === 'includeChongming') {
-    renderAnnual(year, custom, selectedMonthValue());
-    $(id).focus?.({ preventScroll: true });
-   } else if (key === 'innerRing' || key === 'aggregateShanghai') markers = renderShanghai();
-   else renderNational();
+   renderNational();
   };
  }
+ const showNationalTooltip = (event) => {
+  if (!nationalInfo) {
+   nationalTooltip.hidden = true;
+   return;
+  }
+  const local = pointerPoint(nationalMap, event);
+  const rect = nationalMap.getBoundingClientRect();
+  const scale = {
+   x: (rect.width - 2 * nationalMap.clientLeft) / nationalInfo.width,
+   y: (rect.height - 2 * nationalMap.clientTop) / nationalInfo.height,
+  };
+  const lx = local.x / (scale.x || 1),
+   ly = local.y / (scale.y || 1);
+  const label = (nationalInfo.labels || []).find(
+   ({ box }) => box && lx >= box.left - 1 && lx <= box.right + 1 && ly >= box.top - 1 && ly <= box.bottom + 1,
+  );
+  let hit = label ? { name: label.name, secondLine: label.secondLine } : null;
+  if (!hit) {
+   let nearest = null;
+   for (const marker of nationalInfo.markers || []) {
+    const distance = Math.hypot(marker.x * scale.x - local.x, marker.y * scale.y - local.y);
+    if (distance <= 14 && (!nearest || distance <= nearest.distance)) nearest = { marker, distance };
+   }
+   if (nearest) hit = nearest.marker;
+  }
+  if (!hit) {
+   nationalTooltip.hidden = true;
+   return;
+  }
+  showMapHint(
+   nationalTooltip,
+   nationalMap.parentElement,
+   event,
+   hit.name + (hit.secondLine ? '\n' + hit.secondLine : ''),
+  );
+ };
+ nationalMap.onpointermove = (event) => {
+  if (event.pointerType !== 'touch') showNationalTooltip(event);
+ };
+ nationalMap.onpointerup = (event) => {
+  if (event.pointerType === 'touch') showNationalTooltip(event);
+ };
+ nationalMap.onpointerleave = (event) => {
+  if (event.pointerType !== 'touch' && nationalTooltip) nationalTooltip.hidden = true;
+ };
  const showPlaceTooltip = (event) => {
-  const mapBounds = shanghaiMap.getBoundingClientRect();
-  const localX = event.clientX - mapBounds.left - shanghaiMap.clientLeft;
-  const localY = event.clientY - mapBounds.top - shanghaiMap.clientTop;
-  const xScale = shanghaiMap.clientWidth / shanghaiMap.width,
-   yScale = shanghaiMap.clientHeight / shanghaiMap.height;
+  const local = pointerPoint(shanghaiMap, event);
+  const scale = canvasScale(shanghaiMap);
   const hit = markers
-   .map((point) => ({ point, distance: Math.hypot(point.x * xScale - localX, point.y * yScale - localY) }))
-   .filter((item) => item.distance <= 10)
+   .map((point) => ({
+    point,
+    distance: Math.hypot(point.x * scale.x - local.x, point.y * scale.y - local.y),
+   }))
+   .filter((item) => item.distance <= Math.max(10, (item.point.radius || 0) * scale.x + 4))
    .reduce((nearest, item) => (!nearest || item.distance <= nearest.distance ? item : nearest), null)?.point;
   if (!hit) {
    tooltip.hidden = true;
@@ -6170,13 +7255,43 @@ function renderAnnual(year, custom = $('annual-year-select').value === 'range', 
    ),
   );
  };
- // The body is replaced when the year changes. Restore after the new maps have a size.
- overlay.scrollTop = scrollTop;
+ // The body is replaced when the year changes. Restore the same module/offset
+ // after the new content and maps have a size, clamped to the new range.
+ restoreAnnualScroll(overlay, scrollSnapshot);
 }
 const reportPreview = createReportPreview({ $, clearTripExportMap });
 const { openReportPreview, prepareReportPreview } = reportPreview;
 
 let annualOpenRequest = 0;
+let annualHistoryPushed = false;
+function pushAnnualHistory() {
+ if (!mobileNavigation?.matches || annualHistoryPushed) return;
+ const base = history.state && typeof history.state === 'object' ? history.state : {};
+ // Reloading with the review open preserves its history entry but resets the in-memory flag.
+ if (!base.atlasAnnual) history.pushState({ ...base, atlasAnnual: true }, '');
+ annualHistoryPushed = true;
+}
+function syncAnnualHistoryOnClose() {
+ if (!annualHistoryPushed) return;
+ annualHistoryPushed = false;
+ if (history.state?.atlasAnnual) history.back();
+}
+function closeAnnualChildDialog() {
+ for (const [id, closeId] of [
+  ['report-preview-dialog', 'report-preview-close'],
+  ['event-detail-dialog', 'event-detail-close'],
+  ['place-detail-dialog', 'place-detail-close'],
+  ['partner-detail-dialog', 'partner-detail-close'],
+  ['memories-dialog', null],
+ ]) {
+  const dialog = $(id);
+  if (!dialog?.open) continue;
+  if (closeId && $(closeId)) $(closeId).click();
+  if (dialog.open) dialog.close();
+  return true;
+ }
+ return false;
+}
 async function loadAnnualMaps(request) {
  const overlay = $('annual-review');
  const retry = $('annual-map-retry');
@@ -6200,19 +7315,25 @@ async function loadAnnualMaps(request) {
   return;
  }
  status.textContent = '';
- if (!annualView?.mapsReady) renderAnnual(annualView.year, annualView.custom, annualView.selectedMonth?.());
+ if (!annualView?.mapsReady)
+  renderAnnual(annualView.year, annualView.custom, annualView.selectedMonth?.(), true);
 }
 $('annual-map-retry').onclick = () => void loadAnnualMaps(annualOpenRequest);
+function focusAnnualEntry() {
+ const target = $('annual-title-choice') || $('annual-review');
+ target?.focus?.({ preventScroll: true });
+}
 async function openAnnualReview() {
  const overlay = $('annual-review');
  if (overlay.open) return;
  const request = ++annualOpenRequest;
  const { min, max } = annualYears();
- annualReviewMetric = 'events';
+ annualReviewMetric = null;
+ annualView = null;
  const year = new Date().getFullYear();
  annualAvailableYears = [year];
  $('annual-range-controls').hidden = true;
- $('annual-title').textContent = year + ' 年度回顾';
+ setAnnualTitle(year + ' 年度回顾');
  renderAnnualYearSelect(year, false);
  const body = $('annual-body');
  body.setAttribute('aria-busy', 'true');
@@ -6228,6 +7349,7 @@ async function openAnnualReview() {
  $('annual-map-retry').hidden = true;
  rememberFootprintPosition();
  overlay.showModal();
+ pushAnnualHistory();
  overlay.scrollTop = 0;
  $('annual').setAttribute('aria-pressed', 'true');
  try {
@@ -6241,6 +7363,7 @@ async function openAnnualReview() {
    annualAvailableYears = [...years].sort((a, b) => b - a);
    $('annual-year-select').disabled = false;
    renderAnnual(year, false);
+   if (overlay.open && request === annualOpenRequest) focusAnnualEntry();
   }
  } finally {
   if (request === annualOpenRequest) body.setAttribute('aria-busy', 'false');
@@ -6256,12 +7379,34 @@ $('annual-review').addEventListener('cancel', (event) => {
  event.preventDefault();
  annualDrilldownBack();
 });
+window.addEventListener('popstate', () => {
+ const overlay = $('annual-review');
+ if (!overlay?.open) {
+  annualHistoryPushed = false;
+  return;
+ }
+ if (!mobileNavigation?.matches) return;
+ let handled = closeAnnualChildDialog();
+ if (!handled && annualDrilldownState) {
+  annualDrilldownBack();
+  handled = true;
+ }
+ if (handled) {
+  const base = history.state && typeof history.state === 'object' ? history.state : {};
+  history.pushState({ ...base, atlasAnnual: true }, '');
+  annualHistoryPushed = true;
+  return;
+ }
+ annualHistoryPushed = false;
+ overlay.close();
+});
 $('annual-close').onclick = () => $('annual-review').close();
 $('annual-review').onclose = () => {
  closeAnnualDrilldown({ restoreFocus: false });
  restoreFootprintPosition();
  $('annual').setAttribute('aria-pressed', 'false');
  annualMapResize?.disconnect();
+ syncAnnualHistoryOnClose();
 };
 const mobileNavigation = globalThis.matchMedia?.(
  '(max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse)',
@@ -6351,8 +7496,9 @@ $('annual-year-select').onchange = (event) => {
  }
  renderAnnual(year, custom);
 };
-$('annual-range-from').onchange = $('annual-range-to').onchange = () =>
+$('annual-range-from').onchange = $('annual-range-to').onchange = () => {
  renderAnnual(Number($('annual-review').dataset.year));
+};
 for (const [id, step] of [
  ['annual-prev', 1],
  ['annual-next', -1],
@@ -6360,7 +7506,9 @@ for (const [id, step] of [
  $(id).onclick = () => {
   const index = annualAvailableYears.indexOf(Number($('annual-review').dataset.year));
   const year = annualAvailableYears[index + step];
-  if (year) renderAnnual(year, false);
+  if (year) {
+   renderAnnual(year, false);
+  }
  };
 }
 const savedViews = createSavedViews({
