@@ -84,6 +84,17 @@ try{
  if(shotsEnabled) await page.clock.setFixedTime(new Date(2026,5,14,12));
  await page.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
  await page.waitForSelector('#events',{timeout:15000});
+ const closeButtonNames=await page.evaluate(()=>{
+  const ids=['timeline-range-close','editor-close','blacklist-editor-close','event-detail-close','trip-close','place-detail-close','partner-detail-close','report-preview-close','annual-close','close-rank-drawer','close-settings-drawer','map-touch-cancel'];
+  return {
+   named:ids.map(id=>({id,label:document.getElementById(id)?.getAttribute('aria-label')||''})),
+   formCloses:[...document.querySelectorAll('dialog form[method="dialog"] button.dialog-action')].map(button=>button.getAttribute('aria-label')),
+   iconCloses:[...document.querySelectorAll('button:is(.dialog-action, .drawer-close):has(use[href="#icon-dialog-close"])')].map(button=>button.getAttribute('aria-label')||''),
+  };
+ });
+ for(const item of closeButtonNames.named) assert.equal(item.label,'关闭',item.id+' close button uses the shared accessible name');
+ assert.ok(closeButtonNames.formCloses.length>=2&&closeButtonNames.formCloses.every(label=>label==='关闭'),'dialog form close buttons all use 关闭');
+ assert.ok(closeButtonNames.iconCloses.length>=12&&closeButtonNames.iconCloses.every(label=>label==='关闭'),'every icon close button across dialogs uses the shared 关闭 name');
  const readScale=()=>page.evaluate(()=>({scale:window.visualViewport.scale,width:window.visualViewport.width}));
  assert.deepEqual(await readScale(),{scale:1,width:390});
  assert.match(await page.locator('meta[name="viewport"]').getAttribute('content'),/initial-scale=1,minimum-scale=1,maximum-scale=1/);
@@ -160,6 +171,23 @@ try{
  await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]').click();
  assert.equal(await page.evaluate(()=>document.body.dataset.mobilePane),'home');
  assert.ok(await page.locator('#events [data-event-detail]').first().isVisible(),'original page stays operable after leaving the review');
+ await page.locator('#events [data-event-detail]').first().click();
+ await page.waitForSelector('#event-detail-dialog[open]');
+ const eventActionStyles=await page.evaluate(()=>{
+  const probe=document.createElement('span');
+  probe.style.color='var(--deep)';
+  document.body.append(probe);
+  const deep=getComputedStyle(probe).color;
+  probe.remove();
+  const nodes=[...document.querySelectorAll('#event-detail-dialog [data-detail-action]')];
+  const styles=nodes.map(node=>getComputedStyle(node));
+  return {deep,count:nodes.length,sameColor:styles.every(style=>style.color===deep),weights:[...new Set(styles.map(style=>style.fontWeight))]};
+ });
+ assert.ok(eventActionStyles.count>0,'event detail exposes text actions');
+ assert.ok(eventActionStyles.sameColor,'event detail text actions use deep normal-weight text');
+ assert.deepEqual(eventActionStyles.weights,['400'],'event detail text actions stay at normal weight');
+ await page.locator('#event-detail-close').click();
+ await page.waitForFunction(()=>!document.querySelector('#event-detail-dialog')?.open);
  const data=path.join(fixtureRoot,'atlas-data');
  await fs.mkdir(data);
  await Promise.all([['fixture.ics','calendar.ics'],['place.csv','place.csv'],['config.json','config.json']]
@@ -313,6 +341,17 @@ try{
  const visitDay=(await record.locator('xpath=preceding-sibling::time').textContent()).replaceAll('/','-');
  await record.click();
  assert.equal(await page.locator('#event-detail-title').textContent(),title);
+ const textActionStyles=await page.evaluate(()=>{
+  const probe=document.createElement('span');
+  probe.style.color='var(--deep)';
+  document.body.append(probe);
+  const deep=getComputedStyle(probe).color;
+  probe.remove();
+  const node=document.querySelector('#place-detail-dialog .detail-text-action');
+  const style=node?getComputedStyle(node):null;
+  return {deep,color:style?.color||'',weight:style?.fontWeight||''};
+ });
+ assert.ok(textActionStyles.color===textActionStyles.deep&&textActionStyles.weight==='400','place detail text actions use deep normal-weight text');
  const locateDay=page.locator('#event-detail-view-day');
  assert.equal(await locateDay.locator('use').getAttribute('href'),'#icon-target');
  await locateDay.press('Enter');

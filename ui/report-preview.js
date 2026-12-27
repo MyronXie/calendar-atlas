@@ -263,6 +263,9 @@ export function createReportPreview({ $, clearTripExportMap }) {
   pointerSlide = null;
   resetShare();
   reportPreviewDialog.classList.remove('annual-grid');
+  reportPreviewDialog.classList.remove('is-docked-right');
+  reportPreviewDialog.style.removeProperty('--dock-left');
+  reportPreviewDialog.style.removeProperty('--dock-top');
   reportPreviewImage.classList.remove('annual-grid');
   if (trip) reportPreviewImage.removeAttribute('aria-describedby');
   else reportPreviewImage.setAttribute('aria-describedby', 'report-preview-position');
@@ -381,6 +384,9 @@ export function createReportPreview({ $, clearTripExportMap }) {
   navigation.hidden = true;
   position.textContent = '';
   reportPreviewDialog.classList.remove('annual-grid');
+  reportPreviewDialog.classList.remove('is-docked-right');
+  reportPreviewDialog.style.removeProperty('--dock-left');
+  reportPreviewDialog.style.removeProperty('--dock-top');
   reportPreviewImage.classList.remove('annual-grid');
   reportPreviewImage.classList.remove('annual-slides');
   clearTripExportMap();

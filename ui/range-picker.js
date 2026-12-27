@@ -4,6 +4,9 @@ export function createRangePicker({
  $,
  getSource,
  getSelectedRange,
+ getDateBounds,
+ getMinDate,
+ normalizeRange,
  calendarEventYears,
  applyRange,
  slideView,
@@ -19,7 +22,8 @@ export function createRangePicker({
  let rangeMonth = '',
   rangeAnchor = '',
   rangeYearPage = 0;
- let rangeYearSource, rangeYearBounds, rangeAnimation;
+ let rangeClampNotice = false;
+ let rangeYearBounds, rangeAnimation;
  function setRangeCalendarLevel(choosingYear) {
   rangeYears.hidden = !choosingYear;
   rangeDays.hidden = $('range-weekdays').hidden = choosingYear;
@@ -44,35 +48,45 @@ export function createRangePicker({
   }
  }
  function renderRangeMonth(date, focus = false) {
-  const year = Number(date.slice(0, 4)),
-   [firstYear, lastYear] = rangeYearBounds;
+  const { min, max } = currentBounds();
+  const [firstYear, lastYear] = rangeYearBounds;
+  const year = Number(date.slice(0, 4));
   const visibleYear = Math.min(lastYear, Math.max(firstYear, year));
-  if (visibleYear !== year) date = String(visibleYear).padStart(4, '0') + date.slice(4, 7) + '-01';
+  let target = String(visibleYear).padStart(4, '0') + date.slice(4);
+  if (min && target < min) target = min;
+  if (max && target > max) target = max;
+  date = target;
   rangeMonth = date.slice(0, 7);
   setRangeCalendarLevel(false);
   const month = Number(rangeMonth.slice(5));
+  const labelYear = Number(rangeMonth.slice(0, 4));
   const first = new Date(rangeMonth + '-01T00:00:00Z');
   const next = new Date(first);
   next.setUTCMonth(next.getUTCMonth() + 1);
   const length = (next - first) / 86400000;
-  const label = visibleYear + '年' + month + '月';
+  const label = labelYear + '年' + month + '月';
   rangeMonthLabel.textContent = label;
   rangeMonthLabel.setAttribute('aria-label', label + '，选择年份');
-  rangePrev.disabled = visibleYear === firstYear && month === 1;
-  rangeNext.disabled = visibleYear === lastYear && month === 12;
+  rangePrev.disabled =
+   (Boolean(min) && rangeMonth <= min.slice(0, 7)) || (labelYear === firstYear && month === 1);
+  rangeNext.disabled =
+   (Boolean(max) && rangeMonth >= max.slice(0, 7)) || (labelYear === lastYear && month === 12);
   const inset = (first.getUTCDay() + 6) % 7;
   rangeDays.innerHTML =
    '<span aria-hidden="true"></span>'.repeat(inset) +
    Array.from({ length }, (_, index) => {
     const day = index + 1,
      key = rangeMonth + '-' + String(day).padStart(2, '0');
+    const outside = Boolean((min && key < min) || (max && key > max));
     return (
      '<button type="button" data-range-day="' +
      key +
-     '" tabindex="' +
-     (key === date ? '0' : '-1') +
+     '"' +
+     (outside ? ' disabled aria-disabled="true"' : '') +
+     ' tabindex="' +
+     (key === date && !outside ? '0' : '-1') +
      '" aria-label="' +
-     visibleYear +
+     labelYear +
      '年' +
      month +
      '月' +
@@ -129,6 +143,7 @@ export function createRangePicker({
  };
  function resetRangeDraft() {
   rangeAnchor = '';
+  rangeClampNotice = false;
   $('range-draft-status').hidden = true;
  }
  function stepRangeMonth(offset) {
@@ -148,12 +163,13 @@ export function createRangePicker({
  rangePrev.onclick = () => stepRangeMonth(-1);
  rangeNext.onclick = () => stepRangeMonth(1);
  rangeDays.onclick = (event) => {
-  const day = rangeDayFromEvent(event);
-  if (!day) return;
+  let day = rangeDayFromEvent(event);
+  if (!day || !withinBounds(day)) return;
   if (rangeAnchor) {
    fillRangeFields([rangeAnchor, day].sort(), day);
    rangeDays.querySelector('[tabindex="0"]')?.focus({ preventScroll: true });
   } else {
+   day = clampDay(day);
    rangeAnchor = day;
    const status = $('range-draft-status');
    status.textContent = '已选 ' + day.replaceAll('-', '/') + '，请选择另一端日期。';
@@ -162,7 +178,9 @@ export function createRangePicker({
   }
  };
  rangeDays.onpointerover = (event) => {
-  if (rangeAnchor && event.pointerType === 'mouse') paintRangeDays(rangeDayFromEvent(event));
+  if (!rangeAnchor || event.pointerType !== 'mouse') return;
+  const day = rangeDayFromEvent(event);
+  paintRangeDays(day && withinBounds(day) ? day : '');
  };
  rangeDays.onpointerleave = () => {
   if (rangeAnchor) paintRangeDays();
@@ -183,18 +201,97 @@ export function createRangePicker({
   const next = new Date(day + 'T00:00:00Z');
   next.setUTCDate(next.getUTCDate() + offset);
   if (next.getUTCFullYear() < rangeYearBounds[0] || next.getUTCFullYear() > rangeYearBounds[1]) return;
-  const key = next.toISOString().slice(0, 10);
+  const { min, max } = currentBounds();
+  let key = next.toISOString().slice(0, 10);
+  if (min && key < min) key = min;
+  if (max && key > max) key = max;
   if (key.slice(0, 7) !== rangeMonth) renderRangeMonth(key, true);
   else rangeDays.querySelector('[data-range-day="' + key + '"]')?.focus({ preventScroll: true });
  };
  function showRangeError(invalid) {
   const error = $('timeline-range-error');
   error.hidden = !invalid;
-  error.textContent = invalid ? '起始日期须早于或等于终止日期。' : '';
+  error.textContent = invalid ? '开始日期须早于或等于结束日期。' : '';
   for (const field of rangeFields) field.setAttribute('aria-invalid', String(invalid));
  }
+ function currentBounds() {
+  const value = getDateBounds?.();
+  if (value) return { min: value.min || '', max: value.max || '' };
+  return { min: getMinDate?.() || '', max: '' };
+ }
+ function boundsLabel() {
+  const { min, max } = currentBounds();
+  const format = (value) => value.replaceAll('-', '/');
+  if (min && max) return format(min) + '~' + format(max);
+  if (min) return format(min) + ' 起';
+  if (max) return format(max) + ' 止';
+  return '';
+ }
+ function showRangeNotice(clamped) {
+  const status = $('range-draft-status');
+  const label = boundsLabel();
+  if (!label) {
+   status.textContent = '';
+   status.hidden = true;
+   return;
+  }
+  status.textContent = (clamped ? '已调整到有效范围：' : '有效范围：') + label;
+  status.hidden = false;
+ }
+ function withinBounds(day) {
+  const { min, max } = currentBounds();
+  return Boolean(day) && !(min && day < min) && !(max && day > max);
+ }
+ function clampDay(day) {
+  const { min, max } = currentBounds();
+  if (min && day < min) return min;
+  if (max && day > max) return max;
+  return day;
+ }
+ function clampRangeFallback(range) {
+  const { min, max } = currentBounds();
+  const [start = '', end = ''] = Array.isArray(range) ? range : [];
+  if (!min && !max) return [start, end];
+  const clamp = (value) => {
+   if (!value) return '';
+   if (min && value < min) return min;
+   if (max && value > max) return max;
+   return value;
+  };
+  let from = clamp(start),
+   to = clamp(end);
+  if (from && to && from > to) {
+   if (min && end && end < min) {
+    from = min;
+    to = min;
+   } else if (max && start && start > max) {
+    from = max;
+    to = max;
+   }
+  }
+  return [from, to];
+ }
+ function clampRange(range) {
+  return (normalizeRange || clampRangeFallback)(range);
+ }
+ function clampRangeFields() {
+  const [from, to] = rangeFields;
+  const [start, end] = clampRange([from.value || '', to.value || '']);
+  let changed = false;
+  if (from.value !== start) {
+   from.value = start;
+   changed = true;
+  }
+  if (to.value !== end) {
+   to.value = end;
+   changed = true;
+  }
+  return changed;
+ }
  function fillRangeFields(range, visibleDate = range[1]) {
-  [rangeFields[0].value, rangeFields[1].value] = range;
+  const [start, end] = clampRange(range);
+  [rangeFields[0].value, rangeFields[1].value] = [start, end];
+  if (!visibleDate || visibleDate < start) visibleDate = start;
   resetRangeDraft();
   showRangeError(false);
   renderRangeMonth(visibleDate);
@@ -203,11 +300,13 @@ export function createRangePicker({
   const selected = getSelectedRange();
   if (!selected.length) return;
   const currentSource = getSource();
-  if (rangeYearSource !== currentSource) {
-   rangeYearBounds = calendarEventYears(currentSource);
-   rangeYearSource = currentSource;
-  }
+  const years = calendarEventYears(currentSource);
+  const bounds = currentBounds();
+  const first = bounds.min ? Number(bounds.min.slice(0, 4)) : years[0];
+  const last = bounds.max ? Number(bounds.max.slice(0, 4)) : years[1];
+  rangeYearBounds = first <= last ? [first, last] : years;
   fillRangeFields(selected);
+  showRangeNotice(false);
   rangeDialog.showModal();
   $('timeline-range-cancel').focus?.({ preventScroll: true });
  };
@@ -217,17 +316,39 @@ export function createRangePicker({
   field.oninput = () => {
    resetRangeDraft();
    showRangeError(false);
-   if (/^\d{4}-\d{2}-\d{2}$/.test(field.value)) renderRangeMonth(field.value);
-   else paintRangeDays();
+   if (/^\d{4}-\d{2}-\d{2}$/.test(field.value)) {
+    const before = field.value;
+    if (clampRangeFields()) rangeClampNotice = true;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(field.value)) renderRangeMonth(field.value);
+    else if (field.value !== before) paintRangeDays();
+    showRangeNotice(rangeClampNotice);
+   } else {
+    paintRangeDays();
+    showRangeNotice(false);
+   }
   };
+ const syncFieldMin = () => {
+  if (clampRangeFields()) rangeClampNotice = true;
+  showRangeError(false);
+  const visible = rangeFields[1].value || rangeFields[0].value;
+  if (rangeClampNotice && /^\d{4}-\d{2}-\d{2}$/.test(visible)) renderRangeMonth(visible);
+  showRangeNotice(rangeClampNotice);
+ };
+ for (const field of rangeFields) {
+  field.onchange = syncFieldMin;
+  field.onblur = syncFieldMin;
+ }
  $('timeline-range-form').onsubmit = (event) => {
   event.preventDefault();
+  if (clampRangeFields()) rangeClampNotice = true;
   if (rangeAnchor) {
+   if (rangeClampNotice) showRangeNotice(true);
    (rangeYears.hidden ? rangeDays.querySelector('[tabindex="0"]') : rangeMonthLabel)?.focus({
     preventScroll: true,
    });
    return;
   }
+  showRangeNotice(rangeClampNotice);
   const [start, end] = rangeFields.map((field) => field.value);
   if (!start || !end || new Date(start) > new Date(end)) {
    showRangeError(true);

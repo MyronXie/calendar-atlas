@@ -42,6 +42,16 @@ export function annualDayRangeText(start, end, includeYear = false) {
  return annualDayText(start) + '–' + annualDayText(end);
 }
 
+// Multi-year heatmap half-year starts carry the four-digit year and month,
+// later months in the same half-year stay compact, and hover text always
+// keeps the full year and month.
+export function annualMonthLabel(year, month, includeYear = false) {
+ return {
+  text: (includeYear ? year + '年' : '') + (month + 1) + '月',
+  title: year + '年' + (month + 1) + '月',
+ };
+}
+
 // Monthly breakdown behind the clickable month bars: events are anchored to
 // their first valid in-period day, days are distinct dates, places reuse the
 // occurrence count keys, and partners are distinct names per month. Months
@@ -130,6 +140,43 @@ export function annualOverviewRows(rows, period, mergeSameDay = false) {
  return list;
 }
 
+// Yearly breakdown for custom review periods: events anchor to their earliest
+// in-period valid day, days are distinct dates per year, places reuse the
+// occurrence-count keys, and partners are distinct names per year. Every
+// natural year touched by the period is listed in ascending order.
+export function annualYearMetricValues(rows, period, mergeSameDay = false) {
+ const startDay = Date.UTC(period.start.getFullYear(), period.start.getMonth(), period.start.getDate());
+ const endDay = Date.UTC(period.end.getFullYear(), period.end.getMonth(), period.end.getDate());
+ const years = [];
+ for (let year = period.start.getFullYear(); year <= period.end.getFullYear(); year++) years.push(year);
+ const buckets = new Map(years.map((year) => [year, { rows: [], days: new Set(), partners: new Set() }]));
+ const anchors = new Map();
+ for (const row of rows || []) {
+  if (!Number.isFinite(row.day) || row.day < startDay || row.day > endDay) continue;
+  const bucket = buckets.get(new Date(row.day).getUTCFullYear());
+  if (!bucket) continue;
+  bucket.rows.push(row);
+  bucket.days.add(row.day);
+  const previous = anchors.get(row.event);
+  if (previous === undefined || row.day < previous) anchors.set(row.event, row.day);
+  for (const name of new Set(row.event?.partners || [])) bucket.partners.add(name);
+ }
+ const eventCounts = new Map(years.map((year) => [year, 0]));
+ for (const day of anchors.values()) {
+  const year = new Date(day).getUTCFullYear();
+  if (eventCounts.has(year)) eventCounts.set(year, eventCounts.get(year) + 1);
+ }
+ const values = { years, events: [], days: [], places: [], partners: [] };
+ for (const year of years) {
+  const bucket = buckets.get(year);
+  values.events.push(eventCounts.get(year));
+  values.days.push(bucket.days.size);
+  values.places.push(occurrenceCounts(bucket.rows, (row) => row.places || [], mergeSameDay).size);
+  values.partners.push(bucket.partners.size);
+ }
+ return values;
+}
+
 export function annualHeatLevel(count, maxCount = count) {
  if (!Number.isFinite(count) || !Number.isFinite(maxCount) || count <= 0 || maxCount <= 0) return 0;
  return Math.min(1, count / maxCount);
@@ -137,20 +184,62 @@ export function annualHeatLevel(count, maxCount = count) {
 
 export function annualHeatStrength(level) {
  if (!Number.isFinite(level) || level <= 0) return 0;
- return Math.round(18 + 82 * Math.min(1, level));
+ return Math.round(30 + 70 * Math.min(1, level));
 }
 
-function normalizeHeatCharts(charts, { future = false } = {}) {
+export function annualHeatRange(rows, period) {
+ const { start, end } = period;
+ const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+ const endDay = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
+ const counts = new Map();
+ for (const row of rows || []) {
+  if (!Number.isFinite(row?.day) || row.day < startDay || row.day > endDay) continue;
+  const day = Math.floor(row.day / DAY_MS) * DAY_MS;
+  if (!counts.has(day)) counts.set(day, new Set());
+  counts.get(day).add(row.event ?? row);
+ }
+ let min = Infinity,
+  max = 0;
+ for (let day = startDay; day <= endDay; day += DAY_MS) {
+  const count = counts.get(day)?.size || 0;
+  if (count <= 0) continue;
+  if (count < min) min = count;
+  if (count > max) max = count;
+ }
+ return max > 0 ? { min, max } : { min: 0, max: 0 };
+}
+
+export function annualHeatScaleLevel(count, range = {}) {
+ const min = Number(range.min) || 0,
+  max = Number(range.max) || 0;
+ if (!Number.isFinite(count) || count <= 0 || max <= 0) return 0;
+ if (max <= min) return 1;
+ return Math.min(1, Math.max(0, (count - min) / (max - min)));
+}
+
+export function annualHeatScaleStrength(count, range = {}) {
+ if (!Number.isFinite(count) || count <= 0) return 0;
+ return Math.round(30 + 70 * annualHeatScaleLevel(count, range));
+}
+
+function positiveHeatRange(cells) {
+ const counts = cells.filter((cell) => cell.count > 0).map((cell) => cell.count);
+ return counts.length ? { min: Math.min(...counts), max: Math.max(...counts) } : { min: 0, max: 0 };
+}
+
+function normalizeHeatCharts(charts, { future = false, range = null } = {}) {
  const visible = charts.flatMap((chart) =>
   chart.cells.filter((cell) => cell.inRange && !(future && cell.future)),
  );
- const maxCount = Math.max(0, ...visible.map((cell) => cell.count));
+ const heatRange = range || positiveHeatRange(visible);
+ const { min: minCount, max: maxCount } = heatRange;
  for (const chart of charts) {
+  chart.minCount = minCount;
   chart.maxCount = maxCount;
   chart.cells = chart.cells.map((cell) => {
    const active = cell.inRange && !(future && cell.future) && cell.count > 0;
-   const level = active ? annualHeatLevel(cell.count, maxCount) : 0;
-   const strength = active ? annualHeatStrength(level) : 0;
+   const level = active ? annualHeatScaleLevel(cell.count, heatRange) : 0;
+   const strength = active ? annualHeatScaleStrength(cell.count, heatRange) : 0;
    return { ...cell, level, intensity: level, strength, strong: strength >= 72 };
   });
  }
@@ -210,7 +299,7 @@ export function annualMonthHeatmaps(rows, month, period) {
  const charts = years
   .filter((year) => Date.UTC(year, month + 1, 0) >= startDay && Date.UTC(year, month, 1) <= endDay)
   .map((year) => annualDayHeatmap(rows, year, month, startDay, endDay));
- normalizeHeatCharts(charts);
+ normalizeHeatCharts(charts, { range: annualHeatRange(rows, period) });
  return charts;
 }
 
@@ -268,8 +357,10 @@ export function annualCompactHeatmap(rows, period, now = new Date()) {
    });
   }
  }
- const maxCount = Math.max(0, ...days.filter((day) => !day.future).map((day) => day.count));
- if (!days.length) return { days, weeks: [], maxCount: 0 };
+ const activeCounts = days.filter((day) => !day.future && day.count > 0).map((day) => day.count);
+ const maxCount = activeCounts.length ? Math.max(...activeCounts) : 0;
+ const minCount = activeCounts.length ? Math.min(...activeCounts) : 0;
+ if (!days.length) return { days, weeks: [], maxCount: 0, minCount: 0 };
  const offset = (new Date(days[0].time).getUTCDay() + 6) % 7;
  const weekCount = Math.ceil((offset + days.length) / 7);
  const byTime = new Map(days.map((day) => [day.time, day]));
@@ -277,7 +368,7 @@ export function annualCompactHeatmap(rows, period, now = new Date()) {
  const weeks = Array.from({ length: weekCount }, (_, week) =>
   Array.from({ length: 7 }, (_, weekday) => byTime.get(first + (week * 7 + weekday) * DAY_MS) || null),
  );
- return { days, weeks, maxCount };
+ return { days, weeks, maxCount, minCount };
 }
 
 // Same compact week grid, but keeps every calendar day of the touched months so
@@ -308,8 +399,12 @@ export function annualCompactCalendarHeatmap(rows, period, now = new Date()) {
    });
   }
  }
- const maxCount = Math.max(0, ...days.filter((day) => !day.future && day.inRange).map((day) => day.count));
- if (!days.length) return { days, weeks: [], maxCount: 0 };
+ const activeCounts = days
+  .filter((day) => !day.future && day.inRange && day.count > 0)
+  .map((day) => day.count);
+ const maxCount = activeCounts.length ? Math.max(...activeCounts) : 0;
+ const minCount = activeCounts.length ? Math.min(...activeCounts) : 0;
+ if (!days.length) return { days, weeks: [], maxCount: 0, minCount: 0 };
  const offset = (new Date(days[0].time).getUTCDay() + 6) % 7;
  const weekCount = Math.ceil((offset + days.length) / 7);
  const byTime = new Map(days.map((day) => [day.time, day]));
@@ -317,7 +412,7 @@ export function annualCompactCalendarHeatmap(rows, period, now = new Date()) {
  const weeks = Array.from({ length: weekCount }, (_, week) =>
   Array.from({ length: 7 }, (_, weekday) => byTime.get(first + (week * 7 + weekday) * DAY_MS) || null),
  );
- return { days, weeks, maxCount };
+ return { days, weeks, maxCount, minCount };
 }
 
 // Explicit stage-performance categories from the existing activity classifier;

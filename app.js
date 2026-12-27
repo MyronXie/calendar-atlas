@@ -92,9 +92,11 @@ import {
  annualMonthDetails,
  annualMonthHeatmaps,
  annualOverviewRows,
+ annualYearMetricValues,
  annualCompactCalendarHeatmap,
- annualHeatLevel,
  annualHeatStrength,
+ annualHeatScaleStrength,
+ annualMonthLabel,
  annualPerformanceEvents,
  annualWeekdayLabels,
 } from './ui/annual-insights.js';
@@ -344,6 +346,137 @@ const dateInputValue = (date) =>
  String(date.getMonth() + 1).padStart(2, '0') +
  '-' +
  String(date.getDate()).padStart(2, '0');
+function calendarLocalDate(time) {
+ if (!time) return null;
+ const date = time.toJSDate?.();
+ if (!date || !Number.isFinite(date.getTime())) return null;
+ const value = time.isDate
+  ? String(time.year).padStart(4, '0') +
+    '-' +
+    String(time.month).padStart(2, '0') +
+    '-' +
+    String(time.day).padStart(2, '0')
+  : dateInputValue(date);
+ if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+ return { date, value };
+}
+const calendarCancelled = (event) =>
+ String(event?.component?.getFirstPropertyValue?.('status') || '').toUpperCase() === 'CANCELLED';
+let calendarBoundsCache = { source: null, day: '', min: '', max: '' };
+function calendarDateBounds() {
+ const today = visibleDayKey();
+ if (calendarBoundsCache.source === source && calendarBoundsCache.day === today)
+  return { min: calendarBoundsCache.min, max: calendarBoundsCache.max };
+ let min = '',
+  max = '';
+ const addSpan = (startTime, endTime) => {
+  const startInfo = calendarLocalDate(startTime);
+  if (!startInfo || startInfo.value > today) return;
+  let lastValue = startInfo.value;
+  const endInfo = calendarLocalDate(endTime);
+  if (endInfo && endInfo.date > startInfo.date) {
+   const lastDay = dateInputValue(new Date(+endInfo.date - 1));
+   if (/^\d{4}-\d{2}-\d{2}$/.test(lastDay) && lastDay > lastValue) lastValue = lastDay;
+  }
+  if (lastValue > today) lastValue = today;
+  if (!min || startInfo.value < min) min = startInfo.value;
+  if (!max || lastValue > max) max = lastValue;
+ };
+ for (const event of source) {
+  if (!event?.startDate || calendarCancelled(event)) continue;
+  const startInfo = calendarLocalDate(event.startDate);
+  if (!startInfo || startInfo.value > today) continue;
+  if (!event.isRecurring?.()) {
+   addSpan(event.startDate, event.endDate);
+   continue;
+  }
+  try {
+   const iterator = event.iterator();
+   for (let attempts = 0; attempts < 100000; attempts++) {
+    const next = iterator.next();
+    if (!next) break;
+    const nextInfo = calendarLocalDate(next);
+    if (nextInfo && nextInfo.value > today) break;
+    const occurrence = event.getOccurrenceDetails(next);
+    if (calendarCancelled(occurrence.item)) continue;
+    addSpan(occurrence.startDate, occurrence.endDate);
+   }
+  } catch {
+   addSpan(event.startDate, event.endDate);
+  }
+ }
+ calendarBoundsCache = { source, day: today, min, max };
+ return { min, max };
+}
+function calendarMinDate() {
+ return calendarDateBounds().min;
+}
+function rangeBounds(bounds) {
+ if (typeof bounds === 'string') return { min: bounds || '', max: '' };
+ return { min: bounds?.min || '', max: bounds?.max || '' };
+}
+function clampRangePair(range, bounds) {
+ const { min, max } = rangeBounds(bounds);
+ const [start = '', end = ''] = Array.isArray(range) ? range : [];
+ if (!min && !max) return [start, end];
+ const clamp = (value) => {
+  if (!value) return '';
+  if (min && value < min) return min;
+  if (max && value > max) return max;
+  return value;
+ };
+ let from = clamp(start),
+  to = clamp(end);
+ if (from && to && from > to) {
+  if (min && end && end < min) {
+   from = min;
+   to = min;
+  } else if (max && start && start > max) {
+   from = max;
+   to = max;
+  }
+ }
+ return [from, to];
+}
+function normalizeDateRange(range, bounds = calendarDateBounds()) {
+ return clampRangePair(range, bounds);
+}
+function clampDateFields(fromField, toField, bounds = calendarDateBounds()) {
+ if (!fromField || !toField) return false;
+ const { min, max } = rangeBounds(bounds);
+ if (!min && !max) return false;
+ const [from, to] = clampRangePair([fromField.value || '', toField.value || ''], { min, max });
+ let changed = false;
+ if (fromField.value !== from) {
+  fromField.value = from;
+  changed = true;
+ }
+ if (toField.value !== to) {
+  toField.value = to;
+  changed = true;
+ }
+ return changed;
+}
+function syncCalendarMinDate() {
+ const bounds = calendarDateBounds();
+ for (const id of ['from', 'to', 'annual-range-from', 'annual-range-to']) {
+  const field = $(id);
+  if (!field) continue;
+  for (const key of ['min', 'max']) {
+   const value = bounds[key];
+   if (value) {
+    field[key] = value;
+    field.setAttribute?.(key, value);
+   } else {
+    field[key] = '';
+    field.removeAttribute?.(key);
+   }
+  }
+ }
+ clampDateFields($('from'), $('to'), bounds);
+ clampDateFields($('annual-range-from'), $('annual-range-to'), bounds);
+ return bounds.min;
+}
 function recentTimeRange() {
  const now = new Date(),
   from = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate() + 1);
@@ -354,14 +487,20 @@ function rangeLabelText(start, end) {
 }
 function load(text, keepRange = false, startup = false) {
  const { events: next, recordCount } = parseCalendarData(text);
- if (!next.some((event) => Number.isFinite(event.startDate?.toJSDate().getTime())))
+ if (!next.some((event) => Number.isFinite(event.startDate?.toJSDate().getTime()))) {
+  source = [];
+  syncCalendarMinDate();
   throw Error('没有有效事件');
+ }
  source = next;
+ syncCalendarMinDate();
  $('calendar-source-count').textContent = recordCount + ' 条原始日历记录';
  $('timeline-range').disabled = false;
  if (!keepRange || !runtime.selectedRange.length) {
-  runtime.selectedRange = recentTimeRange();
+  runtime.selectedRange = normalizeDateRange(recentTimeRange());
   runtime.activeCriteria = [];
+ } else {
+  runtime.selectedRange = normalizeDateRange(runtime.selectedRange);
  }
  runtime.timelineKey = '';
  runtime.timelineYearsDirty = true;
@@ -554,6 +693,9 @@ const rangePicker = createRangePicker({
  $,
  getSource: () => source,
  getSelectedRange: () => runtime.selectedRange,
+ getDateBounds: calendarDateBounds,
+ getMinDate: calendarMinDate,
+ normalizeRange: normalizeDateRange,
  calendarEventYears,
  applyRange: setTimeRange,
  slideView,
@@ -2022,6 +2164,20 @@ $('level').onchange = (event) => {
  if (pickMode) finishPlacePick();
  return $('map-body').hidden ? setSectionCollapsed('map', false) : loadMainMap();
 };
+const mapTitlePicker = document.querySelector('.map-title-picker');
+const levelSelect = $('level');
+mapTitlePicker?.addEventListener?.('pointerdown', (event) => event.stopPropagation?.());
+mapTitlePicker?.addEventListener?.('click', (event) => {
+ if (event.target === levelSelect) return;
+ event.preventDefault?.();
+ levelSelect?.focus?.({ preventScroll: true });
+ if (typeof levelSelect?.showPicker === 'function') {
+  try {
+   levelSelect.showPicker();
+  } catch {}
+ }
+});
+levelSelect?.addEventListener?.('click', (event) => event.stopPropagation?.());
 $('exclude').onchange = refresh;
 function previewSearch(event) {
  syncEventSearchClear();
@@ -2667,7 +2823,7 @@ const fitOverviewChart = () => {
 };
 if (typeof ResizeObserver === 'function') new ResizeObserver(fitOverviewChart).observe(overviewBars);
 function setTimeRange(start, end) {
- runtime.selectedRange = [start, end];
+ runtime.selectedRange = normalizeDateRange([start, end]);
  refresh();
 }
 const timeModes = ['overview', 'heatmap', 'focus'];
@@ -5019,7 +5175,7 @@ function setAnnualTitle(text) {
 }
 const annualMetricMeta = {
  events: { key: 'events', label: '事件', unit: '件', icon: 'event', sideTitle: '类别排行' },
- days: { key: 'days', label: '天数', unit: '天', icon: 'sun', sideTitle: '全年活跃日' },
+ days: { key: 'days', label: '天数', unit: '天', icon: 'sun', sideTitle: '活跃热力图' },
  places: { key: 'places', label: '地点', unit: '个', icon: 'place', sideTitle: '常去地点' },
  partners: { key: 'partners', label: '同伴', unit: '位', icon: 'person', sideTitle: '同伴排行' },
 };
@@ -5052,16 +5208,19 @@ function annualMonthMetricValues(report, period, key, rows = null) {
  }
  return report.months;
 }
-function annualHeatmapLegendHtml(future = false, maxCount = 0) {
+function annualHeatmapLegendHtml(future = false, minCount = 0, maxCount = 0, outside = false) {
+ const min = Math.max(0, Math.round(Number(minCount) || 0));
  const max = Math.max(0, Math.round(Number(maxCount) || 0));
  const counts = [];
  if (max > 0) {
-  if (max <= 12) for (let count = 1; count <= max; count++) counts.push(count);
-  else counts.push(1, Math.ceil(max / 2), max);
+  const low = min > 0 && min <= max ? min : 1;
+  if (max - low <= 12) for (let count = low; count <= max; count++) counts.push(count);
+  else counts.push(low, Math.round((low + max) / 2), max);
  }
+ const range = { min, max };
  const scale = [...new Set(counts)]
   .map((count) => {
-   const strength = annualHeatStrength(annualHeatLevel(count, max));
+   const strength = annualHeatScaleStrength(count, range);
    return (
     '<span><i class="is-level-active' +
     (strength >= 72 ? ' is-strong' : '') +
@@ -5077,17 +5236,33 @@ function annualHeatmapLegendHtml(future = false, maxCount = 0) {
   '<div class="annual-heatmap-legend"><span><i class="is-level-0"></i>无记录</span>' +
   scale +
   (future ? '<span><i class="is-future"></i>未来</span>' : '') +
-  '<span><i class="is-outside"></i>范围外</span></div>'
+  (outside ? '<span><i class="is-outside"></i>范围外</span>' : '') +
+  '</div>'
  );
 }
 function annualHeatmapPanelHtml(charts, { includeYear = false, future = false, alwaysLabel = false } = {}) {
  const labeled = alwaysLabel || charts.length > 1 || includeYear;
- const maxCount = Math.max(
-  0,
-  ...charts.flatMap((chart) =>
-   chart.cells.filter((cell) => cell.inRange && !(future && cell.future)).map((cell) => cell.count),
-  ),
- );
+ const shared = charts.find((chart) => Number.isFinite(chart.minCount) && Number.isFinite(chart.maxCount));
+ const maxCount = shared
+  ? shared.maxCount
+  : Math.max(
+     0,
+     ...charts.flatMap((chart) =>
+      chart.cells.filter((cell) => cell.inRange && !(future && cell.future)).map((cell) => cell.count),
+     ),
+    );
+ const minCount = shared
+  ? shared.minCount
+  : Math.min(
+     ...charts
+      .flatMap((chart) =>
+       chart.cells
+        .filter((cell) => cell.inRange && !(future && cell.future) && cell.count > 0)
+        .map((cell) => cell.count),
+      )
+      .concat([maxCount || 0]),
+    );
+ const range = { min: minCount, max: maxCount };
  const calendars = charts
   .map((chart) => {
    const month = chart.month;
@@ -5105,11 +5280,8 @@ function annualHeatmapPanelHtml(charts, { includeYear = false, future = false, a
        : cell.count
          ? cell.count + ' 件事件'
          : '无记录';
-    const countText = futureCell ? '—' : !cell.inRange ? '—' : cell.count ? cell.count + '件' : '0';
     const active = !futureCell && cell.inRange && cell.count > 0;
-    const strength = active
-     ? (cell.strength ?? annualHeatStrength(annualHeatLevel(cell.count, maxCount)))
-     : 0;
+    const strength = active ? (cell.strength ?? annualHeatScaleStrength(cell.count, range)) : 0;
     const strong = active && (cell.strong ?? strength >= 72);
     const cellClass = futureCell
      ? 'is-future'
@@ -5129,9 +5301,7 @@ function annualHeatmapPanelHtml(charts, { includeYear = false, future = false, a
       date +
       '">' +
       cell.day +
-      '</time><span class="annual-heatmap-count">' +
-      countText +
-      '</span></span><span class="sr-only">' +
+      '</time></span><span class="sr-only">' +
       E(chart.year + '年' + (month + 1) + '月' + cell.day + '日，' + state) +
       '</span></td>',
     );
@@ -5163,7 +5333,12 @@ function annualHeatmapPanelHtml(charts, { includeYear = false, future = false, a
   (future ? ' annual-year-heatmap' : '') +
   '">' +
   calendars +
-  annualHeatmapLegendHtml(future, maxCount) +
+  annualHeatmapLegendHtml(
+   future && charts.some((chart) => chart.cells.some((cell) => cell.future)),
+   minCount,
+   maxCount,
+   charts.some((chart) => chart.cells.some((cell) => !cell.inRange)),
+  ) +
   '</div>'
  );
 }
@@ -5190,12 +5365,127 @@ function splitAnnualWeekBands(weeks, maxWeeks = 28) {
   ...splitAnnualWeekBands(weeks.slice(split), maxWeeks),
  ];
 }
+function splitAnnualHalfYearBands(weeks) {
+ const bands = [];
+ let start = 0;
+ for (let index = 1; index < weeks.length; index++) {
+  if (weeks[index].some((day) => day && day.dayNum === 1 && (day.month === 0 || day.month === 6))) {
+   bands.push(weeks.slice(start, index));
+   start = index;
+  }
+ }
+ bands.push(weeks.slice(start));
+ return bands.flatMap((band) => splitAnnualWeekBands(band));
+}
+let annualHeatResize = null;
+function annualHeatLabelBox(node) {
+ try {
+  const range = document.createRange?.();
+  if (!range) return null;
+  range.selectNodeContents(node);
+  const rect = range.getBoundingClientRect();
+  return rect.width > 0 ? rect : null;
+ } catch {
+  return null;
+ }
+}
+function annualHeatBoxesOverlap(a, b) {
+ if (!a || !b) return false;
+ return (
+  a.left < b.right - 0.01 && b.left < a.right - 0.01 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
+ );
+}
+function syncAnnualHeatmapWeekLabels(panel) {
+ const bands = panel?.querySelectorAll?.('.annual-year-band') || [];
+ for (const band of bands) {
+  const labels = [...band.querySelectorAll('.annual-year-week-number')];
+  if (!labels.length) continue;
+  for (const label of labels) label.classList.remove('is-week-hidden');
+  const boxes = labels.map(annualHeatLabelBox);
+  let crowded = false;
+  for (let index = 1; index < labels.length; index++) {
+   if (annualHeatBoxesOverlap(boxes[index - 1], boxes[index])) {
+    crowded = true;
+    break;
+   }
+  }
+  band.classList.toggle('is-compact-weeks', crowded);
+  if (!crowded) continue;
+  const currentIndex = labels.findIndex((label) => label.classList.contains('is-current-week'));
+  const lastIndex = labels.findIndex((label) => label.classList.contains('is-last-week'));
+  const visible = new Set();
+  for (let index = 0; index < labels.length; index += 2) visible.add(index);
+  const show = (index) => {
+   if (index < 0 || index >= labels.length || visible.has(index)) return;
+   for (const other of [...visible]) {
+    if (other !== index && annualHeatBoxesOverlap(boxes[other], boxes[index])) visible.delete(other);
+   }
+   visible.add(index);
+  };
+  if (currentIndex >= 0) {
+   if (visible.has(currentIndex)) {
+    for (const other of [...visible]) {
+     if (other !== currentIndex && annualHeatBoxesOverlap(boxes[other], boxes[currentIndex]))
+      visible.delete(other);
+    }
+   } else show(currentIndex);
+  }
+  if (lastIndex >= 0 && !visible.has(lastIndex)) {
+   if (currentIndex < 0 || !annualHeatBoxesOverlap(boxes[lastIndex], boxes[currentIndex])) show(lastIndex);
+  }
+  for (let index = 0; index < labels.length; index++)
+   labels[index].classList.toggle('is-week-hidden', !visible.has(index));
+ }
+}
+globalThis.addEventListener?.(
+ 'resize',
+ () => {
+  const panel = $('annual-detail')?.querySelector?.('.annual-year-heatmap');
+  if (panel) syncAnnualHeatmapWeekLabels(panel);
+  syncAnnualMonthPlaceList();
+ },
+ { passive: true },
+);
+function syncAnnualMonthPlaceList(root = $('annual-month-detail')) {
+ const list = root?.querySelector?.('.annual-month-chips[aria-label="地点"]');
+ if (!list) return;
+ list.style.removeProperty('max-height');
+ const items = [...(list.children || [])].filter((item) => item.getBoundingClientRect?.().height > 0);
+ if (!items.length) return;
+ const listTop = list.getBoundingClientRect().top;
+ const rowTops = [];
+ for (const item of items) {
+  const top = item.getBoundingClientRect().top;
+  if (!rowTops.length || Math.abs(top - rowTops[rowTops.length - 1]) > 0.5) rowTops.push(top);
+ }
+ const visibleRows = 5;
+ if (rowTops.length <= visibleRows) return;
+ const fifthTop = rowTops[visibleRows - 1];
+ const fifthBottom = Math.max(
+  ...items
+   .filter((item) => Math.abs(item.getBoundingClientRect().top - fifthTop) <= 0.5)
+   .map((item) => item.getBoundingClientRect().bottom),
+ );
+ const height = fifthBottom - listTop;
+ if (height > 0) list.style.maxHeight = Math.ceil(height) + 'px';
+}
 function annualCompactHeatmapHtml(rows, period) {
- const { days, weeks, maxCount: compactMax } = annualCompactCalendarHeatmap(rows, period, new Date());
+ const {
+  days,
+  weeks,
+  maxCount: compactMax,
+  minCount: compactMin,
+ } = annualCompactCalendarHeatmap(rows, period, new Date());
  if (!weeks.length) return '';
  const maxCount = Number.isFinite(compactMax)
   ? compactMax
   : Math.max(0, ...days.filter((day) => !day.future).map((day) => day.count));
+ const minCount = Number.isFinite(compactMin)
+  ? compactMin
+  : Math.min(
+     ...days.filter((day) => !day.future && day.inRange && day.count > 0).map((day) => day.count),
+     maxCount || 0,
+    );
  const multiYear = new Set(days.map((day) => day.year)).size > 1;
  const monthKey = (day) => day.year * 12 + day.month;
  for (let weekIndex = 0; weekIndex < weeks.length; weekIndex++) {
@@ -5219,7 +5509,8 @@ function annualCompactHeatmapHtml(rows, period) {
   week.some((day) => day && day.inRange && day.date === todayKey),
  );
  let weekOffset = 0;
- const bands = splitAnnualWeekBands(weeks)
+ const bandGroups = multiYear ? splitAnnualHalfYearBands(weeks) : splitAnnualWeekBands(weeks);
+ const bands = bandGroups
   .map((band) => {
    const bandStart = weekOffset;
    weekOffset += band.length;
@@ -5233,20 +5524,21 @@ function annualCompactHeatmapHtml(rows, period) {
      ),
     ];
     const parts = numbers.map((number) => String(number).padStart(2, '0'));
+    const shownParts = parts.length > 1 && parts.includes('01') ? ['01'] : parts;
     return {
-     text: parts.join('/'),
+     text: shownParts.join('/'),
      numbers,
      html:
-      parts.length > 1
+      shownParts.length > 1
        ? '<span class="annual-year-week-parts">' +
-         parts
+         shownParts
           .map(
            (part, index) =>
             (index ? '<span class="annual-year-week-slash">/</span>' : '') + '<span>' + part + '</span>',
           )
           .join('') +
          '</span>'
-       : parts[0] || '',
+       : shownParts[0] || '',
     };
    });
    const monthSpans = new Map();
@@ -5263,14 +5555,21 @@ function annualCompactHeatmapHtml(rows, period) {
      if (day.dayNum === 1) span.startsHere = true;
     }
    });
+   let markerYear = null;
    const markers = [...monthSpans.values()]
     .filter((span) => span.startsHere)
     .sort((a, b) => a.start - b.start || a.key - b.key)
-    .map((span) => ({
-     start: span.start,
-     end: span.end,
-     label: (multiYear ? span.year + '年' : '') + (span.month + 1) + '月',
-    }));
+    .map((span) => {
+     const includeYear = multiYear && (markerYear === null || markerYear !== span.year);
+     markerYear = span.year;
+     const label = annualMonthLabel(span.year, span.month, includeYear);
+     return {
+      start: span.start,
+      end: span.end,
+      label: label.text,
+      title: label.title,
+     };
+    });
    const months = markers
     .map(
      (marker) =>
@@ -5278,6 +5577,8 @@ function annualCompactHeatmapHtml(rows, period) {
       (marker.start + 1) +
       ' / ' +
       (marker.end + 2) +
+      '" title="' +
+      E(marker.title) +
       '">' +
       E(marker.label) +
       '</span>',
@@ -5324,7 +5625,7 @@ function annualCompactHeatmapHtml(rows, period) {
       const outside = day.inRange === false;
       const state = outside ? '范围外' : day.future ? '未来' : day.count ? day.count + ' 件事件' : '无记录';
       const countText = outside || day.future ? '—' : day.count ? day.count + '件' : '0';
-      const active = !outside && !day.future && day.intensity > 0;
+      const active = !outside && !day.future && day.count > 0;
       const strength = active ? (day.strength ?? annualHeatStrength(day.intensity ?? day.level)) : 0;
       const strong = active && (day.strong ?? strength >= 72);
       const classes = [
@@ -5340,6 +5641,16 @@ function annualCompactHeatmapHtml(rows, period) {
       if (day.monthTop) classes.push('is-month-top');
       if (day.monthLeft) classes.push('is-month-left');
       if (globalIndex === currentWeek) classes.push('is-current-week');
+      const label =
+       day.year +
+       '年' +
+       (day.month + 1) +
+       '月' +
+       day.dayNum +
+       '日，第 ' +
+       (day.weekNumber ?? '') +
+       ' 周，' +
+       state;
       return (
        '<span class="' +
        classes.join(' ') +
@@ -5352,17 +5663,9 @@ function annualCompactHeatmapHtml(rows, period) {
        '"' +
        (active ? ' style="--heat-strength:' + strength + '%"' : '') +
        ' role="img" aria-label="' +
-       E(
-        day.year +
-         '年' +
-         (day.month + 1) +
-         '月' +
-         day.dayNum +
-         '日，第 ' +
-         (day.weekNumber ?? '') +
-         ' 周，' +
-         state,
-       ) +
+       E(label) +
+       '" title="' +
+       E(label) +
        '"><span class="annual-heatmap-count sr-only">' +
        countText +
        '</span></span>'
@@ -5389,10 +5692,15 @@ function annualCompactHeatmapHtml(rows, period) {
   })
   .join('');
  return (
-  '<div class="annual-heatmap-panel annual-year-heatmap"><div class="annual-year-bands" role="group" aria-label="全年活跃日热力图，按周为列、周一至周日为行">' +
+  '<div class="annual-heatmap-panel annual-year-heatmap"><div class="annual-year-bands" role="group" aria-label="活跃热力图，按周为列、周一至周日为行">' +
   bands +
   '</div>' +
-  annualHeatmapLegendHtml(true, maxCount) +
+  annualHeatmapLegendHtml(
+   days.some((day) => day.future),
+   minCount,
+   maxCount,
+   days.some((day) => !day.inRange),
+  ) +
   '</div>'
  );
 }
@@ -5450,13 +5758,7 @@ function partnerDetailModel(name, rows, mergeSameDay = false) {
   last: orderedDays[orderedDays.length - 1] ?? null,
  };
 }
-const partnerInitialLimit = () => {
- const width = typeof globalThis.innerWidth === 'number' ? globalThis.innerWidth : 0;
- const height = typeof globalThis.innerHeight === 'number' ? globalThis.innerHeight : 0;
- if ((width && width <= 360) || (height && height <= 640)) return 6;
- if ((width && width <= 650) || (height && height <= 760)) return 8;
- return 10;
-};
+const partnerInitialLimit = () => 7;
 let partnerDetailState = { name: '', events: false, places: false };
 function partnerPlaceRowHtml(place, index) {
  return (
@@ -5508,8 +5810,8 @@ function partnerDetailHtml(model, state, limit) {
   : !rangeEnd || rangeEnd === rangeStart
     ? rangeStart
     : rangeStart + '~' + rangeEnd;
- const timeTitle = '共同时间：' + model.count + '次' + (rangeText ? '，' + rangeText : '');
- const placesTitle = '共同地点：' + model.places.length + '个';
+ const timeSummary = model.count + '次' + (rangeText ? '，' + rangeText : '');
+ const placesSummary = model.places.length + '个';
  const visiblePlaces = state.places ? model.places.length : Math.min(model.places.length, limit);
  const visibleEvents = state.events ? model.events.length : Math.min(model.events.length, limit);
  const placesHtml = model.places.length
@@ -5528,7 +5830,8 @@ function partnerDetailHtml(model, state, limit) {
   '<div class="places-scroll">' +
   '<section class="places-detail-events partner-detail-section" aria-labelledby="partner-events-title">' +
   '<div class="partner-detail-section-head"><h4 id="partner-events-title">' +
-  E(timeTitle) +
+  '<strong>共同时间：</strong>' +
+  E(timeSummary) +
   '</h4></div>' +
   '<div class="places-events" id="partner-events-list" data-partner-list="events">' +
   eventsHtml +
@@ -5537,7 +5840,8 @@ function partnerDetailHtml(model, state, limit) {
   '</section>' +
   '<section class="places-detail-events partner-detail-section" aria-labelledby="partner-places-title">' +
   '<div class="partner-detail-section-head"><h4 id="partner-places-title">' +
-  E(placesTitle) +
+  '<strong>共同地点：</strong>' +
+  E(placesSummary) +
   '</h4></div>' +
   '<div class="places-events" id="partner-places-list" data-partner-list="places">' +
   placesHtml +
@@ -5707,6 +6011,7 @@ function setupAnnualMonths(report, selected, period, rows) {
   detailEl = $('annual-month-detail'),
   summarySection = $('annual-summary'),
   titleEl = $('annual-month-title');
+ const yearContainer = $('annual-years');
  const buttons = [...grid.querySelectorAll('[data-annual-month]')];
  const metricValues = {
   events: report.months || [],
@@ -5714,6 +6019,9 @@ function setupAnnualMonths(report, selected, period, rows) {
   places: report.monthDetails.map((detail) => detail.places),
   partners: annualMonthMetricValues(report, period, 'partners', rows),
  };
+ const yearValues = report.custom
+  ? annualYearMetricValues(rows, period, Boolean($('merge-same-day')?.checked))
+  : null;
  const details = annualMonthDetails(rows, Boolean($('merge-same-day')?.checked));
  const includeYear = period.start.getFullYear() !== period.end.getFullYear();
  let metric = annualMetricMeta[annualReviewMetric] ? annualReviewMetric : 'events';
@@ -5730,6 +6038,7 @@ function setupAnnualMonths(report, selected, period, rows) {
    rows: rows || [],
    period,
   });
+  syncAnnualMonthPlaceList(detailEl);
   for (const button of detailEl.querySelectorAll?.('[data-annual-month-event]') || []) {
    button.onclick = () => {
     const item = details.events[selected]?.[Number(button.dataset.annualMonthEvent)];
@@ -5756,6 +6065,37 @@ function setupAnnualMonths(report, selected, period, rows) {
   shownKey = key;
   for (const [index, button] of buttons.entries()) button.classList.toggle('active', index === month);
  }
+ const renderYearBars = (key) => {
+  if (!yearContainer || !yearValues) return;
+  const values = yearValues[key] || [];
+  const peak = Math.max(1, ...values);
+  const unit = annualMetricAria[key];
+  yearContainer.innerHTML = yearValues.years
+   .map((year, index) => {
+    const value = values[index] || 0;
+    const label = String(value);
+    const fullLabel = year + '年，' + value + ' ' + unit;
+    const shortYear = "'" + String(year).slice(-2);
+    return (
+     '<span class="annual-year-bar" role="img" data-annual-year="' +
+     year +
+     '" aria-label="' +
+     E(fullLabel) +
+     '" title="' +
+     E(fullLabel) +
+     '"><strong style="--month-count-digits:' +
+     label.length +
+     '">' +
+     label +
+     '</strong><i style="--month-ratio:' +
+     value / peak +
+     '"></i><span class="annual-year-label" aria-hidden="true">' +
+     shortYear +
+     '</span></span>'
+    );
+   })
+   .join('');
+ };
  const applyMetric = (key) => {
   if (!annualMetricTitles[key]) return;
   metric = key;
@@ -5775,6 +6115,7 @@ function setupAnnualMonths(report, selected, period, rows) {
    button.setAttribute('aria-label', index + 1 + '月，' + value + ' ' + unit);
   }
   if (titleEl) titleEl.textContent = report.monthTitle || annualMetricTitles[key];
+  renderYearBars(key);
   renderDetail();
   show(monthFromKey(shownKey));
  };
@@ -5836,10 +6177,6 @@ function setupAnnualDetail(report, period, palette, highlight, rows = []) {
  const details = report.details || {};
  const contentWidth = () => $('annual-body')?.clientWidth || window.innerWidth || 0;
  const barLimit = () => (contentWidth() >= 560 ? 8 : 5);
- const categoryLimit = () => {
-  const width = contentWidth();
-  return width >= 560 ? 8 : width >= 360 ? 6 : 5;
- };
  const barChart = (rows, { limit = Infinity, icons = false, partner = false, more = false } = {}) => {
   const shown = rows.slice(0, limit);
   const rest = rows.slice(limit);
@@ -5898,6 +6235,67 @@ function setupAnnualDetail(report, period, palette, highlight, rows = []) {
     : '')
   );
  };
+ const categoryRankingHtml = (rows) => {
+  const featured = rows.slice(0, 7);
+  const rest = rows.slice(7);
+  const topCount = Math.min(3, featured.length);
+  const restCount = Math.max(0, featured.length - topCount);
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  const totalCols = restCount ? (topCount * restCount) / gcd(topCount, restCount) : Math.max(1, topCount);
+  const topSpan = restCount ? totalCols / topCount : 1;
+  const restSpan = restCount ? totalCols / restCount : 1;
+  return (
+   '<ol class="annual-category-rank" aria-label="类别排行" style="--category-cols:' +
+   totalCols +
+   '">' +
+   featured
+    .map(([name, count], index) => {
+     const icon = activityIcon(name);
+     return (
+      '<li class="annual-category-item' +
+      (index < 3 ? ' is-top' : '') +
+      '" style="grid-column: span ' +
+      (index < 3 ? topSpan : restSpan) +
+      '" data-category-rank="' +
+      (index + 1) +
+      '"><span class="sr-only">' +
+      E(name + ' ' + count) +
+      '</span><span class="annual-category-icon" aria-hidden="true">' +
+      (icon ? entityIcon(icon, 'annual-featured-icon') : '') +
+      '</span><span class="annual-category-name" aria-hidden="true" title="' +
+      E(name) +
+      '">' +
+      E(name) +
+      '</span><b class="annual-category-value" aria-hidden="true">' +
+      count +
+      '</b></li>'
+     );
+    })
+    .join('') +
+   '</ol>' +
+   (rest.length
+    ? '<div class="annual-bar-more" role="list" aria-label="其余类别">' +
+      rest
+       .map(([name, count]) => {
+        const icon = activityIcon(name);
+        const label = name + ' ' + count;
+        return (
+         '<span class="annual-bar-more-item" role="listitem" title="' +
+         E(label) +
+         '" aria-label="' +
+         E(label) +
+         '">' +
+         (icon ? entityIcon(icon, 'annual-bar-more-icon') : '') +
+         '<b aria-hidden="true">' +
+         count +
+         '</b></span>'
+        );
+       })
+       .join('') +
+      '</div>'
+    : '')
+  );
+ };
  const partnerCountHtml = () =>
   details.partners?.length
    ? barChart(details.partners, { limit: barLimit(), partner: true })
@@ -5914,8 +6312,37 @@ function setupAnnualDetail(report, period, palette, highlight, rows = []) {
   (name) => baseCoords.get(normalizePlace(name)),
   includeYear,
  );
+ const performanceCounts = [
+  ...performanceItems.reduce((counts, item) => {
+   counts.set(item.label, (counts.get(item.label) || 0) + 1);
+   return counts;
+  }, new Map()),
+ ].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'));
+ const performanceSummaryHtml = performanceCounts.length
+  ? '<span class="annual-performance-summary" role="list" aria-label="演出活动类型次数">' +
+    performanceCounts
+     .map(([label, count]) => {
+      const icon = activityIcon(label);
+      const labelText = label + ' ' + count + ' 次';
+      return (
+       '<span class="annual-performance-stat" role="listitem" title="' +
+       E(labelText) +
+       '" aria-label="' +
+       E(labelText) +
+       '">' +
+       (icon ? entityIcon(icon, 'annual-performance-stat-icon') : '') +
+       '<b aria-hidden="true">' +
+       count +
+       '</b></span>'
+      );
+     })
+     .join('') +
+    '</span>'
+  : '';
  const performanceHtml = () =>
-  '<section class="annual-module annual-performance-panel" aria-labelledby="annual-performance-title"><div class="annual-side-head"><h4 id="annual-performance-title">演出活动</h4></div>' +
+  '<section class="annual-module annual-performance-panel" aria-labelledby="annual-performance-title"><div class="annual-side-head"><h4 id="annual-performance-title">演出活动</h4>' +
+  performanceSummaryHtml +
+  '</div>' +
   (performanceItems.length
    ? '<ol class="annual-performance-list' +
      (includeYear ? ' is-cross-year' : '') +
@@ -5954,7 +6381,7 @@ function setupAnnualDetail(report, period, palette, highlight, rows = []) {
     annualMetricMeta.events.sideTitle +
     '</h4></div>' +
     (details.categories?.length
-     ? barChart(details.categories, { limit: categoryLimit(), icons: true, more: true })
+     ? categoryRankingHtml(details.categories)
      : emptyState({ icon: 'activity-compass', text: '此范围内没有识别到活动类型。' })) +
     '</section>' +
     performanceHtml(),
@@ -5966,7 +6393,7 @@ function setupAnnualDetail(report, period, palette, highlight, rows = []) {
     html:
      '<div class="annual-side-head"><h4>' +
      annualMetricMeta.days.sideTitle +
-     '</h4></div><span class="sr-only">全年活跃日热力图，共 ' +
+     '</h4></div><span class="sr-only">活跃热力图，共 ' +
      total +
      ' 个活跃日</span>' +
      (heatmap || '<p class="annual-detail-note">此范围内没有活跃日。</p>'),
@@ -6036,20 +6463,38 @@ function setupAnnualDetail(report, period, palette, highlight, rows = []) {
   if (!list) return;
   list.innerHTML =
    report.top
-    .map(
-     ([name, total], index) =>
+    .map(([name, total], index) => {
+     const rank = index + 1;
+     const mark =
+      rank <= 3
+       ? '<span class="annual-rank-medal" data-annual-medal="' +
+         rank +
+         '" aria-hidden="true">' +
+         rank +
+         '</span>'
+       : rank <= 5
+         ? '<span class="annual-rank-number" data-annual-rank="' +
+           rank +
+           '" aria-hidden="true">' +
+           rank +
+           '</span>'
+         : '<span class="annual-rank-empty" aria-hidden="true"></span>';
+     return (
       '<button type="button" class="annual-row" data-annual-place="' +
       index +
-      '" aria-controls="annual-drilldown" style="--fraction:' +
-      total / report.top[0][1] +
-      '"><span class="annual-name" title="' +
+      '" aria-controls="annual-drilldown"><span class="sr-only">第 ' +
+      rank +
+      ' 名</span>' +
+      mark +
+      '<span class="annual-name" title="' +
       E(name) +
       '">' +
       E(name) +
       '</span><b>' +
       total +
-      '</b></button>',
-    )
+      '</b></button>'
+     );
+    })
     .join('') || emptyState({ icon: 'place', text: '暂无地点记录' });
   for (const button of list.querySelectorAll('[data-annual-place]')) {
    button.onclick = () => {
@@ -6129,6 +6574,19 @@ function setupAnnualDetail(report, period, palette, highlight, rows = []) {
   }
   if (key === 'places') renderPlaces();
   if (key === 'partners') bindPartnerSwitch();
+  if (key === 'days') {
+   const heatmap = body.querySelector?.('.annual-year-heatmap');
+   syncAnnualHeatmapWeekLabels(heatmap);
+   annualHeatResize?.disconnect();
+   annualHeatResize = null;
+   if (heatmap && typeof ResizeObserver === 'function') {
+    annualHeatResize = new ResizeObserver(() => syncAnnualHeatmapWeekLabels(heatmap));
+    annualHeatResize.observe(heatmap);
+   }
+  } else {
+   annualHeatResize?.disconnect();
+   annualHeatResize = null;
+  }
   if (key === 'places') {
    for (const button of body.querySelectorAll('[data-annual-new-place]')) {
     button.onclick = () => showAnnualPlace(button.dataset.annualNewPlace, { trigger: button, period });
@@ -6228,13 +6686,12 @@ function annualMemoryCardHtml(item) {
   '</span><b class="annual-memory-value">' +
   E(value) +
   '</b>' +
-  (label === '单日足迹之最' ? '<span class="sr-only">按天去重有效地点，并列取最早一天</span>' : '') +
   (name ? '<span class="annual-memory-name">' + E(name) + '</span>' : '') +
   '</div>'
  );
 }
 function annualExpenseCardHtml() {
- return '<div class="annual-memory-item annual-expense-card" data-memory-theme="expense"><label class="annual-memory-label" for="annual-metro-expense">地铁费用</label><span class="annual-expense-field"><input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" aria-describedby="annual-status" placeholder="0.00"><span class="annual-expense-unit" aria-hidden="true">元</span></span></div>';
+ return '<div class="annual-memory-item annual-expense-card" data-memory-theme="expense"><label class="annual-memory-label" for="annual-metro-expense">地铁费用</label><span class="annual-memory-value annual-expense-field"><input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" aria-describedby="annual-status" placeholder="0.00"><span class="annual-expense-unit" aria-hidden="true">元</span></span><span class="annual-memory-name annual-expense-meta" aria-hidden="true"></span></div>';
 }
 function reviewHighlights(report, pastTodayEvents, rows = []) {
  const memories = [];
@@ -6513,6 +6970,7 @@ function editMetroExpense(filename) {
 let annualMapResize;
 let annualView;
 let annualRenderer;
+let annualRangeClamped = false;
 function annualPeakSummary(report) {
  const events = report.months || Array(12).fill(0);
  const places = (report.monthDetails || []).map((detail) => detail.places);
@@ -6674,11 +7132,34 @@ function renderAnnual(
  setAnnualTitle(custom ? '时段回顾' : year + ' 年度回顾');
  renderAnnualYearSelect(year, custom);
  $('annual-status').textContent = '';
- const period = custom
-  ? reviewPeriod($('annual-range-from').value, $('annual-range-to').value, true)
-  : reviewPeriod(year + '-01-01', year + '-12-31', false);
+ let annualNotice = '';
+ let period;
+ if (custom) {
+  const rawFrom = $('annual-range-from').value;
+  const rawTo = $('annual-range-to').value;
+  const [fromValue, toValue] = normalizeDateRange([rawFrom, rawTo]);
+  if (fromValue !== rawFrom || toValue !== rawTo) annualRangeClamped = true;
+  if (rawFrom !== fromValue) $('annual-range-from').value = fromValue;
+  if (rawTo !== toValue) $('annual-range-to').value = toValue;
+  const bounds = calendarDateBounds();
+  const validRange =
+   bounds.min && bounds.max
+    ? rangeLabelText(bounds.min, bounds.max)
+    : bounds.min
+      ? bounds.min.replaceAll('-', '/') + ' 起'
+      : bounds.max
+        ? bounds.max.replaceAll('-', '/') + ' 止'
+        : '';
+  if (validRange) annualNotice = (annualRangeClamped ? '已调整到有效范围：' : '有效范围：') + validRange;
+  annualRangeClamped = false;
+  period = reviewPeriod(fromValue, toValue, true);
+ } else {
+  annualRangeClamped = false;
+  period = reviewPeriod(year + '-01-01', year + '-12-31', false);
+ }
+ if (annualNotice) $('annual-status').textContent = annualNotice;
  if (!period) {
-  $('annual-body').innerHTML = '<p class="annual-note">请选择有效的起止日期，结束日期须不早于开始日期。</p>';
+  $('annual-body').innerHTML = '<p class="annual-note">开始日期须早于或等于结束日期。</p>';
   $('annual-export').disabled = true;
   $('annual-export').onclick = null;
   restoreAnnualScroll(overlay, scrollSnapshot);
@@ -6736,26 +7217,33 @@ function renderAnnual(
  const nationalPalette = { ...palette, ...annualPalette(palette) };
  const overseasEntries = Array.isArray(report.footprints?.overseas) ? report.footprints.overseas : [];
  const overseasCountries = [...new Set(overseasEntries.map((entry) => entry.country).filter(Boolean))];
- const overseasListHtml = overseasEntries.length
-  ? '<ul class="annual-overseas-places" aria-label="境外到访地点">' +
-    overseasEntries
-     .map((entry) => {
-      const label =
-       entry.label ||
-       [entry.country, entry.name && entry.name !== entry.country ? shortRegionName(entry.name) : '']
-        .filter(Boolean)
-        .join('·');
-      const detail = [
-       formatVisitMonths(entry.months, { includeYear: reportIncludeYear(report, entry.months) }),
-       Number.isFinite(entry.days) ? entry.days + ' 天' : '',
-      ]
-       .filter(Boolean)
-       .join(' · ');
-      return '<li><b>' + E(label) + '</b>' + (detail ? '<span>' + E(detail) + '</span>' : '') + '</li>';
-     })
-     .join('') +
-    '</ul>'
+ const hasSingapore = overseasEntries.some((entry) =>
+  /新加坡|Singapore|SGP/i.test([entry?.country, entry?.name, entry?.label].filter(Boolean).join(' ')),
+ );
+ const overseasAttribution = hasSingapore
+  ? '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a> · <a href="https://www.geoboundaries.org/" target="_blank" rel="noopener noreferrer">geoBoundaries</a> · <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener noreferrer">URA</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL</a>'
   : '';
+ const overseasPlaceList = overseasEntries
+  .map((entry) => {
+   const label =
+    entry.label ||
+    [entry.country, entry.name && entry.name !== entry.country ? shortRegionName(entry.name) : '']
+     .filter(Boolean)
+     .join('·');
+   const detail = [
+    formatVisitMonths(entry.months, { includeYear: reportIncludeYear(report, entry.months) }),
+    Number.isFinite(entry.days) ? entry.days + ' 天' : '',
+   ]
+    .filter(Boolean)
+    .join(' · ');
+   return label + (detail ? ' ' + detail : '');
+  })
+  .filter(Boolean);
+ const overseasAriaLabel =
+  '全球足迹，' +
+  overseasCountries.length +
+  ' 个国家/地区' +
+  (overseasPlaceList.length ? '：' + overseasPlaceList.join('；') : '');
  const toggle = (id, key, label, position = '') =>
   '<label class="annual-map-toggle' +
   (position ? ' ' + position : '') +
@@ -6829,6 +7317,10 @@ function renderAnnual(
    .map((part, i) => (i % 2 ? '<strong>' + part + '</strong>' : E(part)))
    .join('');
  const peakHtml = annualPeakSummary(report);
+ const yearDistributionHtml =
+  report.custom && period.start.getFullYear() !== period.end.getFullYear()
+   ? '<div id="annual-year-distribution" class="annual-year-distribution"><div class="annual-month-head"><div class="annual-month-title-group"><h3 id="annual-year-title">年度分布</h3></div></div><div id="annual-years" class="annual-year-bars" role="group" aria-labelledby="annual-year-title" aria-describedby="annual-detail-unit"></div></div>'
+   : '';
  $('annual-body').innerHTML =
   reviewStatCards(report) +
   (peakHtml ? '<div id="annual-peak"' + (selectedMetric ? ' hidden' : '') + '>' + peakHtml + '</div>' : '') +
@@ -6846,7 +7338,9 @@ function renderAnnual(
   E(initialMeta.label + '详情') +
   '</h3><div class="annual-detail-body"><section id="annual-summary" class="annual-summary annual-module" data-metric="' +
   E(initialMetric) +
-  '"><div class="annual-month-head"><div class="annual-month-title-group"><h3 id="annual-month-title">' +
+  '">' +
+  yearDistributionHtml +
+  '<div class="annual-month-head"><div class="annual-month-title-group"><h3 id="annual-month-title">' +
   (report.monthTitle || annualMetricTitles[initialMetric]) +
   '</h3></div></div><span id="annual-detail-unit" class="annual-detail-unit sr-only">单位：' +
   E(initialMeta.unit) +
@@ -6860,11 +7354,12 @@ function renderAnnual(
      '><div id="annual-maps" class="annual-maps">' +
      (overseasEntries.length
       ? '<section class="annual-map-panel annual-module" data-annual-map-panel="global"><div class="annual-map-head"><h3>全球足迹：<span>' +
-        emphasizeNumbers(overseasCountries.length + ' 个国家/地区 · ' + overseasEntries.length + ' 个地点') +
+        emphasizeNumbers(overseasCountries.length + ' 个国家/地区') +
         '</span></h3></div><div class="annual-map-frame"><canvas id="annual-global-map" role="img" aria-label="' +
-        E('全球足迹，' + overseasCountries.length + ' 个国家/地区，' + overseasEntries.length + ' 个地点') +
+        E(overseasAriaLabel) +
+        '" title="' +
+        E(overseasAriaLabel) +
         '"></canvas></div>' +
-        overseasListHtml +
         '</section>'
       : '') +
      '<section class="annual-map-panel annual-module" data-annual-map-panel="china"><div class="annual-map-head"><h3>全国足迹：<span>' +
@@ -6901,7 +7396,7 @@ function renderAnnual(
      initialShanghaiOptions.right +
      '</div></div></section></div>' +
      '<p class="annual-map-source">' +
-     shanghaiAttribution +
+     (hasSingapore ? overseasAttribution : shanghaiAttribution) +
      '</p>' +
      (report.shanghaiNote ? '<p class="annual-note">' + E(report.shanghaiNote) + '</p>' : '') +
      '</div>'
@@ -6954,7 +7449,9 @@ function renderAnnual(
  let nationalRendered = null;
  const renderGlobal = () => {
   if (!overseasEntries.length || !globalMap) return;
-  drawOverseasFootprintMap(globalMap, report, runtime.world, nationalPalette);
+  globalMap._annualInfo = drawOverseasFootprintMap(globalMap, report, runtime.world, nationalPalette);
+  globalMap.setAttribute?.('aria-label', overseasAriaLabel);
+  globalMap.setAttribute?.('title', overseasAriaLabel);
  };
  const renderNational = () => {
   $('annual-include-south-china-sea').disabled = reviewMapOptions.focusVisitedCities;
@@ -7087,8 +7584,10 @@ function renderAnnual(
     !nationalRendered ||
     nextSize !== nationalRendered.size ||
     targetPixelRatio() !== nationalRendered.ratio
-   )
+   ) {
+    renderGlobal();
     renderNational();
+   }
    const nextRatio = shanghaiPixelRatio(shanghaiMap);
    if (!shanghaiRendered || nextRatio !== shanghaiRendered.ratio) markers = renderShanghai();
   });
@@ -7491,14 +7990,45 @@ $('annual-year-select').onchange = (event) => {
  const custom = event.target.value === 'range';
  const year = custom ? Number($('annual-review').dataset.year) : Number(event.target.value);
  if (custom && !$('annual-range-from').value) {
-  $('annual-range-from').value = Math.max(annualYears().min, year - 1) + '-01-01';
-  $('annual-range-to').value = year + '-12-31';
+  const rawStart = Math.max(annualYears().min, year - 1) + '-01-01';
+  const rawEnd = year + '-12-31';
+  const [start, end] = normalizeDateRange([rawStart, rawEnd]);
+  if (start !== rawStart || end !== rawEnd) annualRangeClamped = true;
+  $('annual-range-from').value = start;
+  $('annual-range-to').value = end;
+ } else if (custom) {
+  const rawFrom = $('annual-range-from').value;
+  const rawTo = $('annual-range-to').value;
+  const [start, end] = normalizeDateRange([rawFrom, rawTo]);
+  if (start !== rawFrom || end !== rawTo) annualRangeClamped = true;
+  $('annual-range-from').value = start;
+  $('annual-range-to').value = end;
  }
  renderAnnual(year, custom);
 };
-$('annual-range-from').onchange = $('annual-range-to').onchange = () => {
- renderAnnual(Number($('annual-review').dataset.year));
-};
+function syncAnnualRangeMin() {
+ const from = $('annual-range-from'),
+  to = $('annual-range-to');
+ const [start, end] = normalizeDateRange([from.value, to.value]);
+ if (from.value === start && to.value === end) return false;
+ annualRangeClamped = true;
+ from.value = start;
+ to.value = end;
+ return true;
+}
+for (const id of ['annual-range-from', 'annual-range-to']) {
+ const field = $(id);
+ field.oninput = () => {
+  if (syncAnnualRangeMin()) renderAnnual(Number($('annual-review').dataset.year));
+ };
+ field.onchange = () => {
+  syncAnnualRangeMin();
+  renderAnnual(Number($('annual-review').dataset.year));
+ };
+ field.onblur = () => {
+  if (syncAnnualRangeMin()) renderAnnual(Number($('annual-review').dataset.year));
+ };
+}
 for (const [id, step] of [
  ['annual-prev', 1],
  ['annual-next', -1],
@@ -7523,7 +8053,7 @@ const savedViews = createSavedViews({
  apply: (range, criteria) => {
   setMobilePane('home');
   changeFilters('已应用常用筛选', () => {
-   runtime.selectedRange = range;
+   runtime.selectedRange = normalizeDateRange(range);
    runtime.activeCriteria = criteria;
    $('search').value = '';
   });
@@ -7556,6 +8086,156 @@ createCommandPalette({
  focusSearch,
  notify: (message) => toast.show(message),
 });
+
+function setupDialogDocking() {
+ if (typeof document === 'undefined' || typeof MutationObserver !== 'function' || !document.body) return;
+ const mainIds = new Set(['trip-dialog', 'annual-review']);
+ const overlayIds = new Set(['report-preview-dialog']);
+ const isDockable = (dialog) =>
+  Boolean(
+   dialog?.tagName === 'DIALOG' &&
+   dialog.classList?.contains('atlas-dialog') &&
+   !mainIds.has(dialog.id) &&
+   !overlayIds.has(dialog.id) &&
+   !dialog.classList.contains('report-preview-dialog'),
+  );
+ const isMobile = () =>
+  Boolean(
+   globalThis.matchMedia?.(
+    '(max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse)',
+   ).matches,
+  );
+ const openOrder = [];
+ const clearDialog = (dialog) => {
+  dialog.classList.remove('is-docked-right');
+  dialog.style.removeProperty('--dock-left');
+  dialog.style.removeProperty('--dock-top');
+ };
+ const clearAll = () => {
+  for (const dialog of document.querySelectorAll('dialog.atlas-dialog.is-docked-right')) clearDialog(dialog);
+ };
+ const mainDialog = () => {
+  const annual = $('annual-review');
+  if (annual?.open) return annual;
+  const trip = $('trip-dialog');
+  return trip?.open ? trip : null;
+ };
+ let frame = 0;
+ const layout = () => {
+  frame = 0;
+  for (let index = openOrder.length - 1; index >= 0; index--) {
+   const dialog = openOrder[index];
+   if (!dialog?.open || !dialog.isConnected) {
+    openOrder.splice(index, 1);
+    if (dialog) clearDialog(dialog);
+   }
+  }
+  for (const dialog of document.querySelectorAll('dialog.atlas-dialog.is-docked-right')) {
+   if (!dialog.open || !isDockable(dialog)) clearDialog(dialog);
+  }
+  const main = mainDialog();
+  if (!main || isMobile() || !openOrder.length) {
+   clearAll();
+   return;
+  }
+  clearAll();
+  const mainRect = main.getBoundingClientRect();
+  const gap = 12;
+  const margin = 12;
+  const left = Math.round(mainRect.right + gap);
+  const availableWidth = window.innerWidth - left - margin;
+  const top = Math.max(margin, Math.round(mainRect.top));
+  const availableHeight = window.innerHeight - top - margin;
+  if (availableWidth <= 0 || availableHeight <= 0) return;
+  const measured = [];
+  let usedHeight = 0;
+  let fits = true;
+  for (const dialog of openOrder) {
+   if (!isDockable(dialog)) continue;
+   const rect = dialog.getBoundingClientRect();
+   if (!rect.width || !rect.height) continue;
+   if (rect.width > availableWidth) fits = false;
+   usedHeight += rect.height + (measured.length ? gap : 0);
+   measured.push({ dialog, height: rect.height });
+  }
+  if (!measured.length || !fits || usedHeight > availableHeight) return;
+  let y = top;
+  for (const { dialog, height } of measured) {
+   dialog.classList.add('is-docked-right');
+   dialog.style.setProperty('--dock-left', left + 'px');
+   dialog.style.setProperty('--dock-top', Math.round(y) + 'px');
+   y += height + gap;
+  }
+ };
+ const schedule = () => {
+  if (frame) return;
+  frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(layout) : setTimeout(layout, 0);
+ };
+ const syncOrder = (dialog) => {
+  if (!dialog || dialog.tagName !== 'DIALOG') return;
+  if (!isDockable(dialog)) {
+   clearDialog(dialog);
+   schedule();
+   return;
+  }
+  if (dialog.open) {
+   if (!openOrder.includes(dialog)) openOrder.push(dialog);
+  } else {
+   const index = openOrder.indexOf(dialog);
+   if (index >= 0) openOrder.splice(index, 1);
+   clearDialog(dialog);
+  }
+  schedule();
+ };
+ for (const dialog of document.querySelectorAll('dialog.atlas-dialog')) {
+  if (dialog.open) syncOrder(dialog);
+ }
+ const observer = new MutationObserver((mutations) => {
+  let changed = false;
+  for (const mutation of mutations) {
+   if (
+    mutation.type === 'attributes' &&
+    mutation.attributeName === 'open' &&
+    mutation.target?.tagName === 'DIALOG'
+   ) {
+    syncOrder(mutation.target);
+    changed = true;
+   } else if (mutation.type === 'childList') {
+    for (const node of mutation.addedNodes || []) {
+     if (node?.nodeType !== 1) continue;
+     if (node.tagName === 'DIALOG' && node.open) {
+      syncOrder(node);
+      changed = true;
+     } else if (node.querySelectorAll) {
+      for (const dialog of node.querySelectorAll('dialog.atlas-dialog')) {
+       if (dialog.open) {
+        syncOrder(dialog);
+        changed = true;
+       }
+      }
+     }
+    }
+   }
+  }
+  if (changed) schedule();
+ });
+ observer.observe(document.body, {
+  subtree: true,
+  attributes: true,
+  attributeFilter: ['open'],
+  childList: true,
+ });
+ globalThis.addEventListener?.('resize', schedule, { passive: true });
+ globalThis.visualViewport?.addEventListener?.('resize', schedule, { passive: true });
+ if (typeof ResizeObserver === 'function') {
+  const resizeObserver = new ResizeObserver(schedule);
+  for (const id of mainIds) {
+   const dialog = $(id);
+   if (dialog) resizeObserver.observe(dialog);
+  }
+ }
+}
+setupDialogDocking();
 
 setupShortcuts();
 

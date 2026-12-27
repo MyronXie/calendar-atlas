@@ -466,6 +466,7 @@ export function createAnnualData({
     label: entry.label,
     months: [...entry.months.values()].sort((a, b) => a.year - b.year || a.month - b.month),
     days: entry.days.size,
+    dayList: [...entry.days].sort((a, b) => a - b),
     events: entry.events.size,
     firstDay: Number.isFinite(entry.firstDay) ? entry.firstDay : null,
     lastDay: Number.isFinite(entry.lastDay) ? entry.lastDay : null,

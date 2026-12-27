@@ -132,7 +132,7 @@ assert.ok(
  'featured card uses the deep sea blue background',
 );
 let labels = labelsOf(featured);
-assert.match(featured.texts.find(t=>t.text==='9').font,/80px/);
+assert.match(featured.texts.find(t=>t.text==='9').font,/90px/);
 assert.ok(!featured.texts.some(t=>t.y<330 && ['件','天','位','座','个'].includes(t.text)));
 
 for (const expected of [
@@ -190,6 +190,15 @@ for (const hidden of ['新地点', '事件同比', '首次记录', '重访']) {
 }
 
 // Events and days share the left axis while places use the right.
+for (const [title, center] of [['月度统计',540],['特色活动',207.5],['年度记忆',736]]) {
+ const heading = featured.texts.find(entry => entry.text === title);
+ assert.equal(heading.align,'center',title+' centers its text');
+ assert.equal(heading.x,center,title+' uses its own panel midpoint');
+}
+const monthlyLegend = featured.texts.filter(entry=>entry.y===286);
+assert.deepEqual(monthlyLegend.map(({text,x,align})=>[text,x,align]),[
+ ['事件',139,'left'],['天数',284,'left'],['地点',996,'right'],
+],'line legends start at the left axis and the bar legend ends at the right axis');
 for (const expected of [
  '月度统计',
  '天数',
@@ -285,18 +294,18 @@ for (const kind of ['insights', 'national', 'shanghai']) {
  const farIndex = texts.indexOf(far);
  const farLines = texts
   .slice(farIndex + 1)
-  .filter((entry) => entry.align === 'left' && entry.x === 416 + 10 && /^700 /.test(entry.font));
+  .filter((entry) => entry.align === 'left' && entry.x === 416 + 10 && /^500 /.test(entry.font));
  assert.equal(farLines.length, 2, 'long farthest place names wrap onto two lines');
  assert.equal(farLines.map((entry) => entry.text).join(''), farName, 'wrapped lines keep the full place name');
  for (const line of farLines) {
   assert.ok(line.x + line.text.length * 12 <= 416 + 640 - 10 + 0.01, 'wrapped name stays inside the panel padding');
  }
  const lastBottom = farLines.at(-1).y + fontSize(farLines.at(-1));
- const leftLastBottom = 649 + 72 + 4.5 * ((416 - 72) / 5) + 39 / 2;
+ const leftLastBottom = 648 + 76 + 4.5 * ((416 - 76) / 5) + 34 / 2;
  assert.ok(Math.abs(lastBottom - leftLastBottom) < 0.01, 'farthest name block bottom aligns with the left activity last row');
- assert.ok(649 + 416 - lastBottom >= 14, 'farthest name block keeps a safe bottom margin');
+ assert.ok(648 + 416 - lastBottom >= 14, 'farthest name block keeps a safe bottom margin');
  const nameLines = texts
-  .filter((entry) => entry.x === 416 + 10 && entry.align === 'left' && /^700 /.test(entry.font))
+  .filter((entry) => entry.x === 416 + 10 && entry.align === 'left' && /^500 /.test(entry.font))
   .sort((a, b) => a.y - b.y);
  for (let index = 1; index < nameLines.length; index++) {
   assert.ok(
@@ -308,6 +317,14 @@ for (const kind of ['insights', 'national', 'shanghai']) {
  const dayValue = texts.find((entry) => entry.text === '3月6日 · 4个地点');
  assert.ok(dayLabel && dayValue && dayValue.x - dayValue.text.length * 12 > dayLabel.x + dayLabel.text.length * 12 + 8,
   'memory day label and value keep a readable gap');
+ const leftFirstRowCenter = 648 + 76 + 0.5 * ((416 - 76) / 5);
+ const rightFirstRowTop = dayLabel.y;
+ assert.ok(Math.abs(rightFirstRowTop - (leftFirstRowCenter - 34 / 2)) <= 2,
+  'right memory first row aligns with the left activity first row');
+ const categoryName = texts.find((entry) => entry.text === '餐饮');
+ assert.ok(categoryName && fontSize(categoryName) <= 34 && /^500 /.test(categoryName.font),
+  'activity names shrink and drop bolding');
+ assert.ok(farLines.every((entry) => fontSize(entry) <= 34), 'memory place names shrink to make room');
 }
 
 // ---- National card: light, no sidebar, maximized map, overseas inside map ----
@@ -490,6 +507,7 @@ const denseResult=v3DrawShanghaiTopLabels(recorderCanvas().getContext('2d'),dens
  avoidRects:[{x:806,y:105,width:250,height:248}],
 });
 assert.equal(denseResult.labels.length,10);
+assert.equal(denseResult.labels[0].size,32,'PNG top labels keep their original card proportion');
 for(const [i,{box,name,rank}] of denseResult.labels.entries()){
  assert.equal(rank,i+1);
  assert.equal(name,'样例地点'+i);

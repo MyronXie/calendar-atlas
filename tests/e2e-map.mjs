@@ -25,6 +25,13 @@ async function capture(page,name){
  await page.screenshot({path:file,animations:'disabled',caret:'hide'});
  console.log('screenshot: '+path.relative(repoRoot,file).replaceAll('\\','/'));
 }
+async function captureCanvas(page,selector,name){
+ if(!shotsDir)return;
+ const base64=await page.locator(selector).first().evaluate(canvas=>canvas.toDataURL('image/png').split(',')[1]);
+ const file=path.join(shotsDir,process.platform+'-1080x1080-'+name+'.png');
+ await fs.writeFile(file,Buffer.from(base64,'base64'));
+ console.log('canvas: '+path.relative(repoRoot,file).replaceAll('\\','/'));
+}
 async function guardExternal(page){
  if(!shotsEnabled)return;
  const transparentPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=','base64');
@@ -74,8 +81,8 @@ function syntheticSpanIcs(startYear,endYear,bigYear,bigCount){
 }
 
 // A synthetic year with twelve distinct activity categories and twelve partners
-// so the review detail bar counts (five narrow / eight wide) and month labels
-// can be asserted without touching real data.
+// so the category ranking (eight featured / compact remainder), partner bar
+// counts and month labels can be asserted without touching real data.
 function syntheticReviewIcs(){
  const pad=value=>String(value).padStart(2,'0');
  const events=[
@@ -163,7 +170,7 @@ try{
   const page=await browser.newPage({viewport:{width:320,height:800},deviceScaleFactor:3,hasTouch:true,reducedMotion:'reduce'});
   page.setDefaultTimeout(9000);
   await page.clock.setFixedTime(new Date(2024,11,31,12));
-  const stops=['West','East','Park',...Array.from({length:9},(_,i)=>'City'+(i+1))];
+  const stops=['West','East','Park',...Array.from({length:8},(_,i)=>'City'+(i+1)),'District stop'];
   const ics=syntheticReviewIcs().replaceAll('LOCATION:Park',()=> 'LOCATION:'+stops.shift());
   await page.route('**/api/calendar',route=>route.fulfill({contentType:'text/calendar',body:ics}));
   await page.goto(origin);
@@ -172,7 +179,61 @@ try{
   await page.locator('[data-annual-stat="places"]').click();
   await page.waitForFunction(()=>document.querySelector('#annual-map')?._annualInfo?.labels.length);
   await page.locator('#annual-global-map').waitFor();
-  assert.match(await page.locator('.annual-overseas-places').textContent(),/新加坡/);
+  assert.equal(await page.locator('.annual-overseas-places').count(),0,'global footprint removes the duplicate place list');
+  const globalAria=await page.locator('#annual-global-map').getAttribute('aria-label');
+  assert.match(globalAria,/新加坡/,'global canvas aria-label keeps the visited country');
+  assert.match(globalAria,/1–2月 · 2 天/,'global canvas aria-label keeps month and day detail');
+  assert.match(await page.locator('#annual-global-map').getAttribute('title'),/1–2月 · 2 天/,'global canvas title keeps month and day detail');
+  assert.equal((await page.locator('[data-annual-map-panel="global"] h3').textContent()).trim(),'全球足迹：1 个国家/地区','global heading keeps only the country count');
+  const globalInfo=await page.locator('#annual-global-map').evaluate(node=>node._annualInfo);
+  assert.deepEqual(globalInfo.countries,['新加坡']);
+  assert.equal(globalInfo.cells[0].detail,'1–2月 · 2 天','global country card shows months and deduplicated days');
+  assert.ok(globalInfo.cells[0].nameSize>33&&globalInfo.cells[0].detailSize>=26,'global single-country label uses enlarged fonts and month/day detail');
+  assert.equal(globalInfo.cells[0].sameLine,true,'global country label keeps name and month/day detail on one line');
+  assert.equal(globalInfo.cells[0].labelLines,1,'global country label occupies one line');
+  const globalLabel=()=>page.locator('#annual-global-map').evaluate(node=>{
+   const {nameSize,detailSize,sameLine}=node._annualInfo.cells[0];
+   return {width:node.clientWidth,nameSize,detailSize,sameLine};
+  });
+  const narrowLabel=await globalLabel();
+  await page.setViewportSize({width:1920,height:800});
+  await page.waitForFunction(size=>document.querySelector('#annual-global-map')?._annualInfo?.cells[0]?.nameSize<size,narrowLabel.nameSize);
+  const wideLabel=await globalLabel();
+  assert.ok(wideLabel.width>narrowLabel.width&&wideLabel.detailSize<narrowLabel.detailSize&&wideLabel.sameLine,
+   'the global map recalculates both logical font sizes when the canvas grows');
+  await page.setViewportSize({width:320,height:800});
+  await page.waitForFunction(size=>document.querySelector('#annual-global-map')?._annualInfo?.cells[0]?.nameSize===size,narrowLabel.nameSize);
+  assert.deepEqual(await globalLabel(),narrowLabel,'returning to the original width restores the initial global label layout');
+  const globalSourceHrefs=await page.locator('.annual-map-source a').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')||''));
+  assert.ok(globalSourceHrefs.some(href=>href.includes('openstreetmap.org')),'map footer keeps the OpenStreetMap attribution link');
+  assert.ok(globalSourceHrefs.some(href=>href.includes('geoboundaries.org'))&&globalSourceHrefs.some(href=>href.includes('data.gov.sg')),'Singapore boundary credit moves to the map footer with attribution links');
+  const globalSourceText=await page.locator('.annual-map-source').textContent();
+  assert.doesNotMatch(globalSourceText,/新加坡边界/,'map footer drops the redundant Singapore boundary label');
+  assert.equal((globalSourceText.match(/ODbL/g)||[]).length,1,'map footer merges shared ODbL wording into one attribution note');
+  const firstList=page.locator('.annual-first-places .places-list');
+  await firstList.waitFor();
+  const firstCountText=(await page.locator('#annual-new').textContent()).trim();
+  const firstCount=Number(firstCountText.match(/^首次记录 (\d+) 个$/)?.[1]);
+  assert.ok(firstCount>5,'long first-record total keeps every entry');
+  assert.equal(await page.locator('.annual-first-places [data-annual-new-place]').count(),firstCount,'first-record list never truncates its data');
+  const firstBox=await firstList.evaluate(node=>({client:node.clientHeight,scroll:node.scrollHeight}));
+  assert.ok(firstBox.client<=205&&firstBox.scroll>firstBox.client,'first-record viewport shows at most five rows and scrolls to the rest');
+  await firstList.evaluate(node=>{node.scrollTop=node.scrollHeight;});
+  assert.ok(await page.locator('.annual-first-places [data-annual-new-place]').last().evaluate(node=>{
+   const list=node.closest('.places-list').getBoundingClientRect(),row=node.getBoundingClientRect();
+   return row.bottom<=list.bottom+1&&row.top>=list.top-1;
+  }),'last first-record entry is reachable in the five-row viewport');
+  if(shotsEnabled)await capture(page,'first-record-scroll');
+  const shanghaiLabels=async()=>page.locator('#annual-shanghai-map').evaluate(node=>({
+   labels:(node._annualTopLabels||[]).map(label=>label.name),
+   markers:(node._annualMarkers||[]).map(marker=>marker.name),
+  }));
+  assert.deepEqual(await shanghaiLabels(),{labels:['District stop'],markers:['District stop']},'city view labels its visible top place');
+  if(shotsEnabled)await capture(page,'single-year-footprint');
+  await page.locator('[data-shanghai-map-view="center"]').click();
+  assert.deepEqual(await shanghaiLabels(),{labels:['District stop'],markers:['District stop']},'core view labels its visible top place without stale labels');
+  await page.locator('[data-shanghai-map-view="city"]').click();
+  assert.deepEqual(await shanghaiLabels(),{labels:['District stop'],markers:['District stop']});
   const hits=await page.locator('#annual-map').evaluate(node=>{
    const rect=node.getBoundingClientRect();
    return node._annualInfo.labels.map(({name,secondLine,box,x,y})=>{
@@ -202,11 +263,17 @@ try{
   };
   const globalPoints=await page.locator('#annual-global-map').evaluate(points);
   await page.locator('#annual-export').click();
+  await previewReady(page,1080,1080,'数据洞察');
+  for(const direction of ['prev','next']){
+   const arrow=prefix=>page.locator('#'+prefix+direction+' svg').evaluate(svg=>[
+    svg.querySelector('use').getAttribute('href'),getComputedStyle(svg).width,getComputedStyle(svg).height,
+   ]);
+   assert.deepEqual(await arrow('report-preview-'),await arrow('annual-'),'mobile preview matches the review arrow '+direction);
+  }
   await page.locator('#report-preview-next').tap();
   await previewReady(page,1080,1080,'全国足迹');
   const canvas=page.locator('#report-preview-image canvas');
   const previewPoints=await canvas.evaluate(points);
-  console.log({globalPoints,previewPoints,cityHits:hits.length});
   assert.equal(globalPoints.length,2);
   assert.equal(previewPoints.length,2);
   const slope=([[x,y],[u,v]])=>(y-v)/(u-x);
@@ -256,6 +323,20 @@ try{
     const placesTitle=page.locator('#partner-places-title');
     assert.match(await eventsTitle.textContent(),/^共同时间：\d+次，2024\/06\/\d{2}~2024\/06\/\d{2}$/,'partner popup shows the real count and one compact time range');
     assert.match(await placesTitle.textContent(),/^共同地点：48个$/,'partner popup shows the distinct place total with the requested punctuation');
+    const titleWeights=await page.evaluate(()=>{
+     const detail=id=>{
+      const title=document.getElementById(id),strong=title.querySelector('strong');
+      return {label:strong?.textContent,weight:getComputedStyle(title).fontWeight,labelWeight:strong?getComputedStyle(strong).fontWeight:'',rest:title.textContent.slice(strong?.textContent.length||0)};
+     };
+     return {time:detail('partner-events-title'),places:detail('partner-places-title')};
+    });
+    assert.equal(titleWeights.time.label,'共同时间：','only the common-time caption is bold');
+    assert.equal(titleWeights.places.label,'共同地点：','only the common-place caption is bold');
+    assert.equal(titleWeights.time.weight,'400','partner time heading text stays normal weight');
+    assert.equal(titleWeights.places.weight,'400','partner place heading text stays normal weight');
+    assert.ok(Number(titleWeights.time.labelWeight)>=600&&Number(titleWeights.places.labelWeight)>=600,'partner captions keep bold weight');
+    assert.match(titleWeights.time.rest,/^\d+次，2024\/06\/\d{2}~2024\/06\/\d{2}$/,'count and date range sit outside the bold caption');
+    assert.equal(titleWeights.places.rest,'48个','place total sits outside the bold caption');
     const titleLayout=await page.evaluate(()=>{
      const dialog=document.querySelector('#partner-detail-dialog');
      const head=document.querySelector('.partner-detail-section-head');
@@ -274,7 +355,7 @@ try{
     });
    assert.ok(titleLayout.fits&&titleLayout.headFits&&titleLayout.dialogFits&&titleLayout.inside,'partner heading is not clipped or overflowing at '+width+'x'+height);
    assert.ok(titleLayout.noOverlap&&titleLayout.wraps,'partner heading may wrap naturally without overlapping the list at '+width+'x'+height);
-   const initial=width<=360||height<=640?6:width<=650||height<=760?8:10;
+   const initial=7;
    const outerLayout=()=>page.evaluate(()=>{
     const dialog=document.querySelector('#partner-detail-dialog');
     const body=document.querySelector('#partner-detail-body');
@@ -307,8 +388,8 @@ try{
    const placeMore=body.locator('[data-partner-more="places"]');
    const eventList=page.locator('#partner-events-list');
    const placeList=page.locator('#partner-places-list');
-   assert.equal(await eventRows.count(),initial,'events start at the device limit at '+width+'px');
-   assert.equal(await placeRows.count(),initial,'places start at the device limit at '+width+'px');
+   assert.equal(await eventRows.count(),initial,'events start at seven rows at '+width+'px');
+   assert.equal(await placeRows.count(),initial,'places start at seven rows at '+width+'px');
    assert.equal(await eventMore.isVisible(),true,'events show the load-remaining button at '+width+'px');
    assert.equal(await placeMore.isVisible(),true,'places show the load-remaining button at '+width+'px');
    assert.equal((await eventMore.textContent()).trim(),'加载剩余事件（剩余 '+(48-initial)+'）');
@@ -364,7 +445,6 @@ try{
       overflow:getComputedStyle(list).overflowY,
      };
     });
-    console.log(width,kind,position);
     assert.ok(position.top>0&&Math.abs(position.top-position.max)<=2,kind+' last item reaches the bounded list end at '+width+'px');
     assert.ok(position.reachable,kind+' last item is visible when scrolled to the end at '+width+'px');
     assert.ok(position.client<=322&&['auto','scroll'].includes(position.overflow),kind+' list keeps a bounded scroll height at '+width+'px');
@@ -483,6 +563,841 @@ try{
     console.log(mode,'place',JSON.stringify(await controls('#place-detail-dialog header button')));
    }finally{await probe.close();}
   }
+ }else if(process.argv.includes('--layout-dates')){
+  const pad=value=>String(value).padStart(2,'0');
+  const layoutRows=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Synthetic layout and dates//EN'];
+  layoutRows.push(
+   'BEGIN:VEVENT','UID:layout-earliest','DTSTART:20220609T160000Z','DTEND:20220609T170000Z','SUMMARY:最早本地日','LOCATION:Layout place 0','END:VEVENT',
+   'BEGIN:VEVENT','UID:layout-allday','DTSTART;VALUE=DATE:20220610','DTEND;VALUE=DATE:20220611','SUMMARY:最早全天','LOCATION:Layout place 1','END:VEVENT',
+   'BEGIN:VEVENT','UID:layout-cross','DTSTART:20220611T100000Z','DTEND:20220613T100000Z','SUMMARY:跨日事件','LOCATION:Layout place 2','END:VEVENT',
+   'BEGIN:VEVENT','UID:layout-cancelled','DTSTART:20210101T100000Z','STATUS:CANCELLED','SUMMARY:已取消旧事件','LOCATION:Layout place 3','END:VEVENT',
+   'BEGIN:VEVENT','UID:layout-future','DTSTART:20300101T100000Z','SUMMARY:未来事件','LOCATION:Layout place 4','END:VEVENT',
+  );
+  for(let i=0;i<80;i++){
+   const day=new Date(Date.UTC(2026,4,1+(i%45)));
+   const date=day.getUTCFullYear()+pad(day.getUTCMonth()+1)+pad(day.getUTCDate());
+   layoutRows.push('BEGIN:VEVENT','UID:layout-'+i,'DTSTART;VALUE=DATE:'+date,'DTEND;VALUE=DATE:'+date,'SUMMARY:合成布局事件 '+i,'LOCATION:Layout place '+(i%48),'DESCRIPTION:Partner: Layout partner '+(i%4),'END:VEVENT');
+  }
+  layoutRows.push('END:VCALENDAR');
+  const layoutIcs=layoutRows.join('\r\n');
+  const layoutPlaces=Array.from({length:48},(_,i)=>({
+   location:'Layout place '+i,address:'合成地址 '+(i+1),adcode:'',lat:String(31.2+(i%8)*0.02),lon:String(121.4+(i%6)*0.02),datum:'wgs84',type:'other',valid:'',aliases:'',business_area:'',
+  }));
+  const routeLayout=async(p,getBody)=>{
+   await p.route('**/api/calendar',route=>route.fulfill({contentType:'text/calendar',body:getBody()}));
+   await p.route('**/api/places',async route=>{
+    const response=await route.fetch();
+    const data=await response.json();
+    data.places=[...(data.places||[]),...layoutPlaces];
+    await route.fulfill({response,json:data});
+   });
+  };
+  const rootMetrics=p=>p.evaluate(()=>{
+   const root=document.documentElement;
+   window.scrollTo({top:99999,behavior:'instant'});
+   const scrollY=window.scrollY;
+   window.scrollTo({top:0,behavior:'instant'});
+   const box=selector=>{
+    const el=document.querySelector(selector);
+    return el?{scrollHeight:el.scrollHeight,clientHeight:el.clientHeight,scrollTop:el.scrollTop}:null;
+   };
+   return {scrollHeight:root.scrollHeight,innerHeight,scrollY,overview:box('.home-overview'),placesPane:box('.places-pane'),eventList:box('#eventlist-body'),placesScroll:box('#places .places-scroll')};
+  });
+  const assertNoRootScroll=async(p,label)=>{
+   const metrics=await rootMetrics(p);
+   assert.ok(metrics.scrollHeight<=metrics.innerHeight+1,label+': desktop root scroll range stays within the viewport: '+JSON.stringify(metrics));
+   assert.equal(metrics.scrollY,0,label+': desktop window cannot scroll into blank space');
+   return metrics;
+  };
+  const page=await browser.newPage({viewport:{width:1440,height:900},timezoneId:'Asia/Shanghai'});
+  page.setDefaultTimeout(8000);
+  await page.clock.setFixedTime(new Date('2026-06-14T04:00:00Z'));
+  let calendarBody=layoutIcs;
+  await routeLayout(page,()=>calendarBody);
+  await page.goto(origin);
+  await page.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false);
+  await page.locator('#events .event').first().waitFor();
+  await page.locator('#places [data-insight-open]').first().waitFor({timeout:12000});
+  assert.equal(await page.locator('#from').getAttribute('min'),'2022-06-10','range start min uses the earliest valid event local date');
+  assert.equal(await page.locator('#from').getAttribute('max'),'2026-06-14','range start max uses the latest valid event local date');
+  assert.equal(await page.locator('#to').getAttribute('max'),'2026-06-14','range end max shares the same upper bound');
+  assert.equal(await page.locator('#annual-range-from').getAttribute('min'),'2022-06-10','annual custom start shares the same min date');
+  assert.equal(await page.locator('#annual-range-from').getAttribute('max'),'2026-06-14','annual custom start shares the same max date');
+  assert.equal(await page.locator('#annual-range-to').getAttribute('max'),'2026-06-14','annual custom end shares the same max date');
+  const initial=await assertNoRootScroll(page,'initial desktop');
+  assert.ok(initial.overview.scrollHeight>initial.overview.clientHeight+50,'long event content still scrolls inside the overview');
+  assert.ok(initial.placesPane.scrollHeight>initial.placesPane.clientHeight+50,'long place list still scrolls inside the places pane');
+  const placesPaneEnd=await page.evaluate(()=>{
+   const pane=document.querySelector('.places-pane');
+   const rows=[...document.querySelectorAll('#places [data-insight-open]')];
+   const last=rows.at(-1);
+   pane.scrollTop=pane.scrollHeight;
+   const paneBox=pane.getBoundingClientRect(),lastBox=last.getBoundingClientRect();
+   return {rows:rows.length,scrollTop:pane.scrollTop,max:pane.scrollHeight-pane.clientHeight,reachable:lastBox.top>=paneBox.top-1&&lastBox.bottom<=paneBox.bottom+1};
+  });
+  assert.ok(placesPaneEnd.rows>10&&placesPaneEnd.scrollTop>0,'place pane reaches its own scroll range');
+  assert.ok(Math.abs(placesPaneEnd.scrollTop-placesPaneEnd.max)<=2&&placesPaneEnd.reachable,'place list reaches its last item without root overflow');
+  await assertNoRootScroll(page,'after place pane scroll');
+  await page.locator('#collapse-timeline').click();
+  await page.waitForFunction(()=>!document.querySelector('#timeline-body').hidden);
+  await page.waitForTimeout(250);
+  const timelineExpanded=await assertNoRootScroll(page,'timeline expanded');
+  assert.ok(timelineExpanded.eventList.scrollHeight>timelineExpanded.eventList.clientHeight+50,'timeline expansion gives the event list its own scroll');
+  const eventEnd=await page.evaluate(()=>{
+   const list=document.querySelector('#eventlist-body');
+   const events=[...document.querySelectorAll('#events .event')];
+   const last=events.at(-1);
+   list.scrollTop=list.scrollHeight;
+   const listBox=list.getBoundingClientRect(),lastBox=last.getBoundingClientRect();
+   return {scrollTop:list.scrollTop,max:list.scrollHeight-list.clientHeight,reachable:lastBox.top>=listBox.top-1&&lastBox.bottom<=listBox.bottom+1};
+  });
+  assert.ok(eventEnd.scrollTop>0&&Math.abs(eventEnd.scrollTop-eventEnd.max)<=2&&eventEnd.reachable,'event list reaches its last item without root overflow');
+  await assertNoRootScroll(page,'after event list scroll');
+  await page.locator('#collapse-map').click();
+  await page.waitForFunction(()=>!document.querySelector('#map-body').hidden);
+  await page.waitForFunction(()=>document.querySelector('#map .leaflet-control-zoom-in'),null,{timeout:8000});
+  const mapZoom=page.locator('#map .leaflet-control-zoom-in');
+  assert.equal(await mapZoom.count(),1,'map zoom control stays available in the desktop split layout');
+  await mapZoom.click();
+  const bothExpanded=await assertNoRootScroll(page,'map expanded');
+  assert.ok(bothExpanded.placesScroll.scrollHeight>bothExpanded.placesScroll.clientHeight+50,'map expansion gives the places list its own scroll');
+  const placesEnd=await page.evaluate(()=>{
+   const list=document.querySelector('#places .places-scroll');
+   const rows=[...document.querySelectorAll('#places [data-insight-open]')];
+   const last=rows.at(-1);
+   list.scrollTop=list.scrollHeight;
+   const listBox=list.getBoundingClientRect(),lastBox=last.getBoundingClientRect();
+   return {scrollTop:list.scrollTop,max:list.scrollHeight-list.clientHeight,reachable:lastBox.top>=listBox.top-1&&lastBox.bottom<=listBox.bottom+1};
+  });
+  assert.ok(placesEnd.scrollTop>0&&Math.abs(placesEnd.scrollTop-placesEnd.max)<=2&&placesEnd.reachable,'places list reaches its last item without root overflow');
+  await assertNoRootScroll(page,'after places list scroll');
+  const anchoredScroll=await page.evaluate(()=>({
+   events:document.querySelector('#eventlist-body').scrollTop,
+   places:document.querySelector('#places .places-scroll').scrollTop,
+  }));
+  await page.locator('#places [data-insight-open]').last().click();
+  await page.waitForSelector('#place-detail-dialog[open]');
+  await page.locator('#place-detail-close').click();
+  await page.waitForFunction(()=>!document.querySelector('#place-detail-dialog')?.open);
+  await assertNoRootScroll(page,'after place pop-up');
+  assert.equal(await page.locator('#eventlist-body').evaluate(node=>node.scrollTop),anchoredScroll.events,'closing a place pop-up keeps the event list scroll');
+  assert.equal(await page.locator('#places .places-scroll').evaluate(node=>node.scrollTop),anchoredScroll.places,'closing a place pop-up keeps the places list scroll');
+  await page.locator('#annual').click();
+  await page.waitForSelector('#annual-review[open]');
+  await page.waitForFunction(()=>document.querySelector('#annual-body .annual-stat'));
+  await page.evaluate(()=>{document.querySelector('#annual-review').scrollTop=260;});
+  await page.locator('#annual-close').click();
+  await page.waitForFunction(()=>!document.querySelector('#annual-review')?.open);
+  await assertNoRootScroll(page,'after annual review');
+  assert.equal(await page.locator('#eventlist-body').evaluate(node=>node.scrollTop),anchoredScroll.events,'closing the annual review keeps the event list scroll');
+  assert.equal(await page.locator('#places .places-scroll').evaluate(node=>node.scrollTop),anchoredScroll.places,'closing the annual review keeps the places list scroll');
+  await page.setViewportSize({width:1440,height:500});
+  await page.waitForTimeout(300);
+  const shortWindow=await assertNoRootScroll(page,'short desktop window');
+  assert.ok(shortWindow.eventList.scrollHeight>shortWindow.eventList.clientHeight+50,'short desktop window keeps the list scroll');
+  await page.setViewportSize({width:1440,height:900});
+  await page.waitForTimeout(200);
+  for(const [label,options,checkMobile] of [
+   ['mobile',{viewport:{width:390,height:844},hasTouch:true,isMobile:true},true],
+   ['stacked zoomed desktop',{viewport:{width:1024,height:768}},false],
+  ]){
+   const other=await browser.newPage(options);
+   other.setDefaultTimeout(8000);
+   await other.clock.setFixedTime(new Date('2026-06-14T04:00:00Z'));
+   await routeLayout(other,()=>layoutIcs);
+   await other.goto(origin);
+   await other.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false);
+   await other.locator('#events .event').first().waitFor();
+   const layout=await other.evaluate(()=>{
+    const root=document.documentElement;
+    window.scrollTo({top:99999,behavior:'instant'});
+    const scrollY=window.scrollY;
+    window.scrollTo({top:0,behavior:'instant'});
+    const nav=document.querySelector('.mobile-nav[data-mobile-view="home"]');
+    return {scrollHeight:root.scrollHeight,innerHeight,scrollY,navPosition:nav?getComputedStyle(nav).position:''};
+   });
+   assert.ok(layout.scrollHeight>layout.innerHeight+1,label+' keeps legitimate page scroll range');
+   assert.ok(layout.scrollY>0,label+' can still scroll its page content');
+   if(checkMobile) assert.equal(layout.navPosition,'fixed','mobile bottom navigation stays fixed');
+   await other.close();
+  }
+  // Range start clamping, equal boundary, saved-view restore and refresh/empty updates.
+  await page.locator('#timeline-range').click();
+  await page.waitForSelector('#timeline-range-dialog[open]');
+  await page.fill('#from','2024-01-01');
+  await page.fill('#to','2024-12-31');
+  await page.locator('#timeline-range-form button[type=submit]').click();
+  await page.waitForFunction(()=>document.querySelector('#timeline-range-label')?.textContent==='2024/01/01~2024/12/31');
+  assert.equal(await page.locator('#from').getAttribute('min'),'2022-06-10','narrowing the current range never raises the calendar min');
+  await page.locator('#timeline-range').click();
+  await page.fill('#from','2022-06-09');
+  await page.fill('#to','2022-06-20');
+  await page.locator('#from').dispatchEvent('change');
+  assert.equal(await page.locator('#from').inputValue(),'2022-06-10','manual earlier start clamps to the min date');
+  await page.locator('#timeline-range-form button[type=submit]').click();
+  await page.waitForFunction(()=>document.querySelector('#timeline-range-label')?.textContent==='2022/06/10~2022/06/20');
+  await page.locator('#timeline-range').click();
+  await page.fill('#from','2022-06-01');
+  await page.fill('#to','2022-06-20');
+  await page.locator('#from').blur();
+  assert.equal(await page.locator('#from').inputValue(),'2022-06-10','blurring a typed earlier start clamps to the min date');
+  await page.locator('#timeline-range-cancel').click();
+  await page.locator('#timeline-range').click();
+  await page.waitForSelector('#timeline-range-dialog[open]');
+  assert.deepEqual((await page.locator('.timeline-range-fields label').allInnerTexts()).map(text=>text.trim()),['开始日期','结束日期'],'range dialog labels use the shared start/end wording');
+  assert.match(await page.locator('#range-draft-status').textContent(),/有效范围：2022\/06\/10~2026\/06\/14/,'opening the range dialog shows the effective bounds');
+  assert.equal(await page.locator('[data-range-day="2022-06-09"]').isDisabled(),true,'calendar days before min are disabled');
+  assert.equal(await page.locator('[data-range-day="2022-06-09"]').getAttribute('aria-disabled'),'true','out-of-range calendar days expose aria-disabled');
+  assert.equal(await page.locator('#range-month-prev').isDisabled(),true,'previous month is disabled in the min month');
+  assert.equal(await page.locator('[data-range-day="2022-06-11"]').isDisabled(),false,'in-range calendar days stay selectable');
+  await page.locator('[data-range-day="2022-06-11"]').click();
+  assert.match(await page.locator('#range-draft-status').textContent(),/已选 2022\/06\/11/,'first calendar endpoint shows the anchor prompt');
+  await page.locator('[data-range-day="2022-06-11"]').focus();
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.evaluate(()=>document.activeElement?.dataset.rangeDay),'2022-06-10','arrow key stops on the earliest selectable date');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.evaluate(()=>document.activeElement?.dataset.rangeDay),'2022-06-10','arrow key never focuses a date before min');
+  assert.deepEqual([await page.locator('#from').inputValue(),await page.locator('#to').inputValue()],['2022-06-10','2022-06-20'],'keyboard navigation never selects an out-of-range date');
+  await page.locator('[data-range-day="2022-06-13"]').click();
+  assert.deepEqual([await page.locator('#from').inputValue(),await page.locator('#to').inputValue()],['2022-06-11','2022-06-13'],'in-range calendar endpoints fill the range');
+  await page.locator('#timeline-range-cancel').click();
+  await page.locator('#timeline-range').click();
+  await page.fill('#from','2022-06-10');
+  await page.fill('#to','2022-06-10');
+  await page.locator('#timeline-range-form button[type=submit]').click();
+  await page.waitForFunction(()=>document.querySelector('#timeline-range-label')?.textContent==='2022/06/10~2022/06/10');
+  await page.locator('#timeline-range').click();
+  await page.fill('#from','2022-06-01');
+  await page.fill('#to','2022-06-05');
+  await page.locator('#timeline-range-form button[type=submit]').click();
+  await page.waitForFunction(()=>document.querySelector('#timeline-range-label')?.textContent==='2022/06/10~2022/06/10');
+  assert.equal(await page.locator('#timeline-range-error').isVisible(),false,'clamping a wholly early range keeps a valid start/end order');
+  await page.locator('#timeline-range').click();
+  await page.fill('#from','2022-06-10');
+  await page.fill('#to','2030-01-01');
+  assert.equal(await page.locator('#to').inputValue(),'2026-06-14','typing or pasting a late end clamps to the max date');
+  await page.locator('#timeline-range-form button[type=submit]').click();
+  await page.waitForFunction(()=>document.querySelector('#timeline-range-label')?.textContent==='2022/06/10~2026/06/14');
+  await page.locator('#timeline-range').click();
+  await page.fill('#to','2026-01-01');
+  await page.fill('#from','2030-01-01');
+  assert.deepEqual([await page.locator('#from').inputValue(),await page.locator('#to').inputValue()],['2026-06-14','2026-06-14'],'clamping a late start does not invert start and end');
+  await page.locator('#timeline-range-form button[type=submit]').click();
+  await page.waitForFunction(()=>document.querySelector('#timeline-range-label')?.textContent==='2026/06/14~2026/06/14');
+  await page.locator('#timeline-range').click();
+  await page.waitForSelector('#timeline-range-dialog[open]');
+  assert.equal(await page.locator('[data-range-day="2026-06-20"]').isDisabled(),true,'calendar days after max are disabled');
+  assert.equal(await page.locator('[data-range-day="2026-06-20"]').getAttribute('aria-disabled'),'true');
+  assert.equal(await page.locator('#range-month-next').isDisabled(),true,'next month is disabled in the max month');
+  assert.equal(await page.locator('[data-range-day="2026-06-14"]').isDisabled(),false,'the max date stays selectable');
+  await page.locator('[data-range-day="2026-06-10"]').click();
+  assert.match(await page.locator('#range-draft-status').textContent(),/已选 2026\/06\/10/,'calendar selection starts from an in-range day');
+  await page.locator('[data-range-day="2026-06-13"]').click();
+  assert.deepEqual([await page.locator('#from').inputValue(),await page.locator('#to').inputValue()],['2026-06-10','2026-06-13'],'upper calendar selection fills the range without inversion');
+  await page.locator('#timeline-range-cancel').click();
+  await page.locator('#annual').click();
+  await page.waitForSelector('#annual-review[open]');
+  await page.waitForFunction(()=>!document.querySelector('#annual-year-select')?.disabled);
+  assert.equal(await page.locator('#annual-range-from').getAttribute('min'),'2022-06-10','annual custom start keeps the shared min');
+  await page.locator('#annual-year-select').selectOption('range');
+  await page.waitForFunction(()=>!document.querySelector('#annual-range-controls').hidden);
+  assert.deepEqual((await page.locator('.annual-range-dates label').allInnerTexts()).map(text=>text.trim()),['开始日期','结束日期'],'annual custom labels use the shared start/end wording');
+  const dateFieldStyles=await page.evaluate(()=>{
+   const read=selector=>{
+    const label=document.querySelector(selector),input=label?.querySelector('input');
+    if(!label||!input)return null;
+    const labelStyle=getComputedStyle(label),inputStyle=getComputedStyle(input);
+    return {display:labelStyle.display,fontSize:labelStyle.fontSize,color:labelStyle.color,rowGap:labelStyle.rowGap,marginTop:labelStyle.marginTop,inputMarginTop:inputStyle.marginTop};
+   };
+   return {range:read('.timeline-range-fields label'),annual:read('.annual-range-dates label')};
+  });
+  assert.deepEqual(dateFieldStyles.annual,dateFieldStyles.range,'annual custom date labels reuse the range field typography and layout');
+  assert.equal(dateFieldStyles.annual.inputMarginTop,'0px','date inputs do not stack an extra margin below the label gap');
+  assert.match(await page.locator('#annual-status').textContent(),/有效范围：2022\/06\/10~2026\/06\/14/,'annual custom mode shows the effective bounds');
+  await page.locator('#annual-range-from').fill('2022-06-09');
+  await page.locator('#annual-range-to').fill('2022-06-20');
+  await page.locator('#annual-range-from').dispatchEvent('change');
+  assert.equal(await page.locator('#annual-range-from').inputValue(),'2022-06-10','annual custom start clamps to the min date');
+  assert.match(await page.locator('#annual-status').textContent(),/有效范围：2022\/06\/10~2026\/06\/14/,'annual custom clamp keeps visible bounds feedback');
+  await page.waitForFunction(()=>document.querySelector('#annual-body .annual-stat[data-annual-stat="events"] b')?.textContent==='3');
+  await page.locator('#annual-range-from').fill('2022-06-01');
+  await page.locator('#annual-range-to').fill('2022-06-05');
+  await page.locator('#annual-range-to').dispatchEvent('change');
+  assert.deepEqual([await page.locator('#annual-range-from').inputValue(),await page.locator('#annual-range-to').inputValue()],['2022-06-10','2022-06-10'],'annual custom early range clamps without inversion');
+  assert.match(await page.locator('#annual-status').textContent(),/有效范围：2022\/06\/10~2026\/06\/14/,'annual custom clamp feedback stays visible after change');
+  assert.ok(!(await page.locator('#annual-body').innerText()).includes('请选择有效的起止日期'),'annual custom range still renders after clamping');
+  await page.locator('#annual-range-from').fill('2022-06-01');
+  await page.locator('#annual-range-to').fill('2030-01-01');
+  await page.locator('#annual-range-to').dispatchEvent('input');
+  assert.deepEqual([await page.locator('#annual-range-from').inputValue(),await page.locator('#annual-range-to').inputValue()],['2022-06-10','2026-06-14'],'annual custom pasted late range clamps to both bounds');
+  await page.locator('#annual-close').click();
+  await page.waitForFunction(()=>!document.querySelector('#annual-review')?.open);
+  await page.evaluate(()=>localStorage.setItem('atlas-saved-views-v1',JSON.stringify([{name:'旧范围',range:['2021-01-01','2030-01-01'],criteria:[],recent:false}])));
+  await page.evaluate(()=>document.getElementById('saved-views').click());
+  await page.waitForSelector('#saved-dialog[open]');
+  await page.locator('[data-view-open="0"]').click();
+  await page.waitForFunction(()=>document.querySelector('#timeline-range-label')?.textContent==='2022/06/10~2026/06/14');
+  assert.ok(!(await page.locator('#saved-dialog').evaluate(dialog=>dialog.open)),'saved view restores and closes with a clamped range');
+  const refreshCalendar=async()=>{
+   await page.waitForFunction(()=>{const button=document.querySelector('[data-meta="calendar"]');return button&&!button.disabled;});
+   await page.evaluate(()=>document.querySelector('[data-meta="calendar"]').click());
+  };
+  const refreshedIcs=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Synthetic refreshed//EN','BEGIN:VEVENT','UID:refreshed','DTSTART;VALUE=DATE:20230305','DTEND;VALUE=DATE:20230306','SUMMARY:刷新后的最早事件','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  calendarBody=refreshedIcs;
+  await refreshCalendar();
+  await page.waitForFunction(()=>document.querySelector('#from')?.getAttribute('min')==='2023-03-05',null,{timeout:8000});
+  assert.equal(await page.locator('#annual-range-from').getAttribute('min'),'2023-03-05','calendar refresh updates both start mins');
+  assert.equal(await page.locator('#from').getAttribute('max'),'2023-03-05','calendar refresh updates the shared max');
+  assert.equal(await page.locator('#annual-range-from').getAttribute('max'),'2023-03-05','calendar refresh updates annual max');
+  await page.waitForFunction(()=>document.querySelector('#timeline-range-label')?.textContent==='2023/03/05~2023/03/05');
+  calendarBody=['BEGIN:VCALENDAR','VERSION:2.0','END:VCALENDAR'].join('\r\n');
+  await refreshCalendar();
+  await page.waitForFunction(()=>!document.querySelector('#from')?.hasAttribute('min'),null,{timeout:8000});
+  assert.equal(await page.locator('#annual-range-from').getAttribute('min'),null,'empty calendar clears stale min on both controls');
+  assert.equal(await page.locator('#from').getAttribute('max'),null,'empty calendar clears stale max on calendar controls');
+  assert.equal(await page.locator('#annual-range-from').getAttribute('max'),null,'empty calendar clears stale max on annual controls');
+  calendarBody=refreshedIcs;
+  await refreshCalendar();
+  await page.waitForFunction(()=>document.querySelector('#from')?.getAttribute('min')==='2023-03-05',null,{timeout:8000});
+  calendarBody=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Synthetic future only//EN','BEGIN:VEVENT','UID:future-only','DTSTART;VALUE=DATE:20300101','DTEND;VALUE=DATE:20300102','SUMMARY:只有未来事件','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  await refreshCalendar();
+  await page.waitForFunction(()=>!document.querySelector('#from')?.hasAttribute('min'),null,{timeout:8000});
+  assert.equal(await page.locator('#annual-range-from').getAttribute('min'),null,'future-only data does not become a lower bound');
+  assert.equal(await page.locator('#from').getAttribute('max'),null,'future-only data does not become an upper bound');
+  assert.equal(await page.locator('#annual-range-from').getAttribute('max'),null,'future-only annual data clears both bounds');
+  await page.close();
+  console.log('layout and date min ok');
+ }else if(process.argv.includes('--dialogs-only')){
+  const tripFixtures=[['20260104','20260107','测试甲之旅'],['20250104','20250107','测试乙之旅']]
+   .flatMap(([start,end,title])=>['BEGIN:VEVENT','UID:'+start,'DTSTART;VALUE=DATE:'+start,
+    'DTEND;VALUE=DATE:'+end,'SUMMARY:'+title,'LOCATION:Museum',
+    'DESCRIPTION:Day 1\\nPlace: Museum\\nDay 2\\nPlace: Park','END:VEVENT']).join('\r\n');
+  const wide=await browser.newPage({viewport:{width:1920,height:1200},reducedMotion:'reduce'});
+  try{
+   await wide.route('**/api/calendar',route=>route.fulfill({
+    contentType:'text/calendar',body:fixture.replace('END:VCALENDAR',tripFixtures+'\r\nEND:VCALENDAR'),
+   }));
+   await wide.goto(origin);
+   await wide.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false);
+   await wide.locator('#trips').click();
+   await wide.waitForSelector('#trip-dialog[open]');
+   await wide.locator('[data-trip-day="1"]').waitFor({timeout:10000});
+   await wide.locator('[data-trip-day="1"]').click();
+   const stop=wide.locator('#trip-locations [data-trip-open]').first();
+   await stop.waitFor();
+   const tripBox=await wide.locator('#trip-dialog').boundingBox();
+   await stop.click();
+   await wide.waitForSelector('#place-detail-dialog[open]');
+   await wide.waitForFunction(()=>document.querySelector('#place-detail-dialog')?.classList.contains('is-docked-right'),null,{timeout:5000});
+   const dockedPlace=await wide.locator('#place-detail-dialog').boundingBox();
+   assert.ok(dockedPlace.x>=tripBox.x+tripBox.width+8,'trip child dialog docks to the right of the main window when space allows');
+   assert.ok(Math.abs(dockedPlace.y-tripBox.y)<=2,'first docked dialog aligns with the main window top');
+   assert.ok(dockedPlace.x+dockedPlace.width<=1912,'docked dialog stays inside the viewport');
+   assert.equal(await wide.locator('#place-detail-dialog').evaluate(dialog=>getComputedStyle(dialog,'::backdrop').backgroundColor),'rgba(0, 0, 0, 0)','docked dialog backdrop keeps the main window visible');
+   const eventButton=wide.locator('#place-detail-dialog [data-insight-event]').first();
+   if(await eventButton.count()){
+    await eventButton.click();
+    await wide.waitForSelector('#event-detail-dialog[open]');
+    await wide.waitForFunction(()=>document.querySelector('#event-detail-dialog')?.classList.contains('is-docked-right'),null,{timeout:5000});
+    const dockedEvent=await wide.locator('#event-detail-dialog').boundingBox();
+    assert.ok(dockedEvent.y>=dockedPlace.y+dockedPlace.height+8,'later docked dialogs stack downward in opening order');
+    assert.ok(Math.abs(dockedEvent.x-dockedPlace.x)<=2,'stacked docked dialogs share the right column');
+    if(shotsEnabled)await capture(wide,'dock-right-stack');
+    await wide.keyboard.press('Escape');
+    await wide.waitForFunction(()=>!document.querySelector('#event-detail-dialog')?.open);
+    await wide.waitForFunction(()=>document.querySelector('#place-detail-dialog')?.classList.contains('is-docked-right'));
+    await wide.keyboard.press('Escape');
+    await wide.waitForFunction(()=>!document.querySelector('#place-detail-dialog')?.open);
+    assert.equal(await wide.locator('dialog.is-docked-right').count(),0,'closing nested dialogs clears docking');
+    assert.ok(await stop.evaluate(node=>node===document.activeElement),'closing back to the trip restores focus to its stop');
+   }
+   await wide.locator('#trip-close').click();
+   await wide.waitForFunction(()=>!document.querySelector('#trip-dialog')?.open);
+  }finally{await wide.close();}
+  const annualPage=await browser.newPage({viewport:{width:1920,height:1200},reducedMotion:'reduce'});
+  try{
+   const longPlace='超长合成地点名称'.repeat(6);
+   const longPlace2='另一个超长合成地点名称'.repeat(4);
+   const extraEvents=[
+    ['long-extra-1','20240110','20240111','聚餐','A03',longPlace],
+    ['long-extra-2','20240111','20240112','散步','A01',longPlace],
+    ['long-extra-3','20240112','20240113','散步','A01',longPlace2],
+   ].map(([uid,start,end,title,partner,location])=>[
+    'BEGIN:VEVENT','UID:'+uid,'DTSTART;VALUE=DATE:'+start,'DTEND;VALUE=DATE:'+end,
+    'SUMMARY:'+title,'LOCATION:'+location,'DESCRIPTION:Partner: '+partner,'END:VEVENT',
+   ].join('\r\n')).join('\r\n');
+   const longIcs=syntheticReviewIcs().replaceAll('LOCATION:Park',()=> 'LOCATION:'+longPlace)
+    .replace('END:VCALENDAR',extraEvents+'\r\nEND:VCALENDAR');
+   await annualPage.route('**/api/calendar',route=>route.fulfill({contentType:'text/calendar',body:longIcs}));
+   await annualPage.route('**/api/places',async route=>{
+    const response=await route.fetch();
+    const data=await response.json();
+    data.places.push(
+     {location:longPlace,lat:'40',lon:'100',datum:'wgs84',type:'other',valid:'',adcode:'',aliases:'',business_area:''},
+     {location:longPlace2,lat:'-33.8688',lon:'151.2093',datum:'wgs84',type:'other',valid:'',adcode:'',aliases:'',business_area:''},
+    );
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
+   });
+   await annualPage.goto(origin);
+   await annualPage.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false);
+   await annualPage.evaluate(()=>document.getElementById('annual').click());
+   await annualPage.waitForFunction(()=>{const select=document.querySelector('#annual-year-select');return select&&!select.disabled;},null,{timeout:15000});
+   await annualPage.locator('#annual-year-select').selectOption('2024');
+   await annualPage.waitForFunction(()=>document.querySelector('#annual-body .annual-stat b')?.textContent==='15',null,{timeout:15000});
+   await annualPage.waitForFunction(()=>{const button=document.querySelector('#annual-export');return button&&!button.disabled;},null,{timeout:20000});
+   const memoryLayout=await annualPage.evaluate(()=>{
+    const items=[...document.querySelectorAll('.annual-memory-panel .annual-memory-item')];
+    return items.map(item=>{
+     const label=item.querySelector('.annual-memory-label');
+     const value=item.querySelector('.annual-memory-value');
+     const name=item.querySelector('.annual-memory-name');
+     const unit=item.querySelector('.annual-expense-unit');
+     const rect=item.getBoundingClientRect(), style=getComputedStyle(item);
+     return {
+      theme:item.dataset.memoryTheme,label:label?.textContent.trim()||'',
+      value:value?.querySelector('input')?.value||value?.textContent.trim()||'',
+      children:[...item.children].map(child=>child.className),
+      padding:style.padding,rowGap:style.rowGap,
+      labelTop:label.getBoundingClientRect().top-rect.top,
+      valueTop:value?value.getBoundingClientRect().top-rect.top:null,
+      nameBottom:name?rect.bottom-name.getBoundingClientRect().bottom:null,
+      valueCenter:value?value.getBoundingClientRect().top+value.getBoundingClientRect().height/2-rect.top:null,
+      valueHeight:value?.getBoundingClientRect().height||0,
+      nameHeight:name?.getBoundingClientRect().height||0,
+      nameText:name?.textContent.trim()||'',
+      valueSize:getComputedStyle(value||item).fontSize,
+      unit:unit?.textContent||'',unitSize:unit?getComputedStyle(unit).fontSize:'',
+     };
+    });
+   });
+   assert.ok(memoryLayout.some(item=>item.label==='最长连续活跃'&&item.value==='3 天'),'longest active streak supplies the memory template');
+   assert.ok(memoryLayout.some(item=>item.label==='最远足迹'&&item.nameText===longPlace2),'long farthest place name stays in the unified memory card');
+   assert.ok(memoryLayout.some(item=>item.theme==='expense'&&item.unit==='元'),'metro expense keeps its unit');
+   assert.ok(memoryLayout.every(item=>item.children.length===3&&/annual-memory-label/.test(item.children[0])&&/annual-memory-value/.test(item.children[1])&&/annual-memory-name/.test(item.children[2])),'every memory entry including metro expense shares label, value and detail structure');
+   assert.ok(memoryLayout.every(item=>item.padding===memoryLayout[0].padding&&item.rowGap===memoryLayout[0].rowGap),'memory entries share one padding and row gap');
+   assert.ok(memoryLayout.every(item=>Math.abs(item.labelTop-memoryLayout[0].labelTop)<=0.5&&Math.abs(item.valueTop-memoryLayout[0].valueTop)<=0.5&&Math.abs(item.nameBottom-memoryLayout[0].nameBottom)<=0.5),'memory labels, values and detail lines align to the same top and bottom edges even with wrapped names');
+   assert.ok(memoryLayout.filter(item=>item.theme!=='expense').every(item=>/[\d.]+\s*(天|件|位|个地点|公里|米)$/.test(item.value)),'memory values keep their data units');
+   const expenseMemory=memoryLayout.find(item=>item.theme==='expense');
+   assert.equal(expenseMemory.unitSize,expenseMemory.valueSize,'metro expense unit matches the value typography');
+   const longMemory=memoryLayout.find(item=>item.nameText===longPlace2);
+   assert.ok(longMemory&&longMemory.nameHeight>=30,'long far place name wraps two lines inside the unified memory card');
+   if(shotsEnabled)await capture(annualPage,'annual-memory');
+   await annualPage.locator('[data-annual-stat="events"]').click();
+   await annualPage.locator('#annual-months .annual-month-bar').first().click();
+   await annualPage.locator('#annual-month-detail [data-annual-month-event]').first().click();
+   await annualPage.waitForSelector('#event-detail-dialog[open]');
+   await annualPage.waitForFunction(()=>document.querySelector('#event-detail-dialog')?.classList.contains('is-docked-right'),null,{timeout:5000});
+   const annualBox=await annualPage.locator('#annual-review').boundingBox();
+   const firstDockedBox=await annualPage.locator('#event-detail-dialog').boundingBox();
+   assert.ok(firstDockedBox.x>=annualBox.x+annualBox.width+8,'annual child dialog docks to the right of the review');
+   await annualPage.locator('#event-detail-dialog [data-event-place]').first().click();
+   await annualPage.waitForSelector('#place-detail-dialog[open]');
+   await annualPage.waitForFunction(()=>document.querySelector('#place-detail-dialog')?.classList.contains('is-docked-right'),null,{timeout:5000});
+   const secondDockedBox=await annualPage.locator('#place-detail-dialog').boundingBox();
+   assert.ok(secondDockedBox.y>=firstDockedBox.y+firstDockedBox.height+8,'second docked dialog stacks below the first');
+   await annualPage.setViewportSize({width:1440,height:900});
+   await annualPage.waitForFunction(()=>!document.querySelector('#event-detail-dialog')?.classList.contains('is-docked-right')&&!document.querySelector('#place-detail-dialog')?.classList.contains('is-docked-right'),null,{timeout:5000});
+   assert.equal(await annualPage.locator('#event-detail-dialog').evaluate(dialog=>dialog.open),true,'narrow fallback keeps dialogs open');
+   assert.equal(await annualPage.locator('#place-detail-dialog').evaluate(dialog=>dialog.open),true,'narrow fallback keeps nested dialogs open');
+   await annualPage.setViewportSize({width:1920,height:1200});
+   await annualPage.waitForFunction(()=>document.querySelector('#event-detail-dialog')?.classList.contains('is-docked-right')&&document.querySelector('#place-detail-dialog')?.classList.contains('is-docked-right'),null,{timeout:5000});
+   await annualPage.keyboard.press('Escape');
+   await annualPage.waitForFunction(()=>!document.querySelector('#place-detail-dialog')?.open);
+   assert.equal(await annualPage.locator('#event-detail-dialog').evaluate(dialog=>dialog.open),true,'Escape closes only the topmost docked dialog');
+   await annualPage.keyboard.press('Escape');
+   await annualPage.waitForFunction(()=>!document.querySelector('#event-detail-dialog')?.open);
+   assert.equal(await annualPage.locator('#annual-review').evaluate(dialog=>dialog.open),true,'closing docked dialogs keeps the review open');
+   const activeAfterEventClose=await annualPage.evaluate(()=>document.activeElement?.outerHTML?.slice(0,180));
+   assert.ok(await annualPage.evaluate(()=>document.activeElement?.hasAttribute('data-annual-month-event')),'closing the event dialog restores focus to its month trigger '+activeAfterEventClose);
+   await annualPage.setViewportSize({width:1920,height:800});
+   await annualPage.waitForFunction(()=>{const dialog=document.querySelector('#annual-review');return dialog&&dialog.scrollHeight>dialog.clientHeight+1;},null,{timeout:10000});
+   await annualPage.evaluate(()=>{document.querySelector('#annual-review').scrollTop=180;});
+   const reviewScrollBefore=await annualPage.locator('#annual-review').evaluate(dialog=>dialog.scrollTop);
+   assert.ok(reviewScrollBefore>0,'annual review scrolls before preview opens');
+   await annualPage.locator('#annual-export').click();
+   await annualPage.waitForSelector('#report-preview-dialog.annual-grid #report-preview-image .annual-slide-card',{timeout:20000});
+   await annualPage.waitForFunction(()=>!document.querySelector('#report-preview-dialog')?.classList.contains('is-docked-right'));
+   const previewGrid=await annualPage.evaluate(()=>{
+    const dialog=document.querySelector('#report-preview-dialog');
+    const rect=dialog.getBoundingClientRect();
+    const cards=[...dialog.querySelectorAll('.annual-slide-card')].map(node=>{
+     const box=node.getBoundingClientRect();
+     return {left:box.left,right:box.right,top:box.top,bottom:box.bottom,width:box.width};
+    });
+    return {
+     docked:dialog.classList.contains('is-docked-right'),
+     dockLeft:dialog.style.getPropertyValue('--dock-left'),dockTop:dialog.style.getPropertyValue('--dock-top'),
+     box:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,width:rect.width,height:rect.height},
+     cards,viewport:{width:innerWidth,height:innerHeight},
+     reviewScroll:document.querySelector('#annual-review').scrollTop,
+    };
+   });
+   assert.equal(previewGrid.docked,false,'report preview is excluded from right-side docking');
+   assert.equal(previewGrid.dockLeft,'','preview clears any residual dock left offset');
+   assert.equal(previewGrid.dockTop,'','preview clears any residual dock top offset');
+   assert.ok(previewGrid.box.left>=0&&previewGrid.box.right<=previewGrid.viewport.width&&previewGrid.box.top>=0&&previewGrid.box.bottom<=previewGrid.viewport.height,'wide preview stays inside the viewport');
+   assert.ok(Math.abs(previewGrid.box.left-(previewGrid.viewport.width-previewGrid.box.right))<=2,'wide preview stays horizontally centered');
+   assert.ok(Math.abs(previewGrid.box.top-(previewGrid.viewport.height-previewGrid.box.bottom))<=2,'wide preview stays vertically centered');
+   assert.equal(previewGrid.cards.length,3,'wide preview still renders three annual cards');
+   assert.ok(previewGrid.cards.every(card=>card.width>=300&&card.left>=previewGrid.box.left-1&&card.right<=previewGrid.box.right+1&&card.top>=previewGrid.box.top-1&&card.bottom<=previewGrid.box.bottom+1&&card.right<=previewGrid.viewport.width-8),'all three preview cards stay fully visible inside the centered dialog');
+   assert.ok(previewGrid.cards.every((card,index)=>index===0||card.left>=previewGrid.cards[index-1].right-1),'wide preview cards remain side by side');
+   assert.equal(previewGrid.reviewScroll,reviewScrollBefore,'opening the preview preserves the review scroll position');
+   const previewArrows=await annualPage.evaluate(()=>{
+    const read=selector=>{
+     const button=document.querySelector(selector),icon=button.querySelector('svg'),use=icon?.querySelector('use');
+     const style=getComputedStyle(button),iconStyle=icon?getComputedStyle(icon):null,rect=button.getBoundingClientRect();
+     return {
+      classes:[...button.classList].sort(),label:button.getAttribute('aria-label'),href:use?.getAttribute('href')||'',
+      text:button.textContent.trim(),width:rect.width,height:rect.height,color:style.color,background:style.backgroundColor,
+      border:style.borderColor,radius:style.borderRadius,iconWidth:iconStyle?parseFloat(iconStyle.width):0,iconHeight:iconStyle?parseFloat(iconStyle.height):0,
+      visible:button.checkVisibility(),
+     };
+    };
+    return {
+     previewPrev:read('#report-preview-prev'),previewNext:read('#report-preview-next'),
+     annualPrev:read('#annual-prev'),annualNext:read('#annual-next'),
+    };
+   });
+   for(const [previewKey,annualKey,href,label] of [
+    ['previewPrev','annualPrev','#icon-left','上一张'],
+    ['previewNext','annualNext','#icon-right','下一张'],
+   ]){
+    const preview=previewArrows[previewKey],annual=previewArrows[annualKey];
+    assert.ok(preview.visible,'wide preview keeps '+(label==='上一张'?'previous':'next')+' arrow visible');
+    assert.equal(preview.href,href,'preview arrow reuses the review title icon '+href);
+    assert.equal(preview.text,'','preview arrow uses an icon instead of a text glyph');
+    assert.deepEqual(preview.classes,annual.classes,'preview arrow reuses the annual title button classes');
+    assert.ok(preview.classes.includes('round-control')&&preview.classes.includes('annual-nav'));
+    assert.equal(preview.label,label);
+    assert.ok(Math.abs(preview.width-annual.width)<0.5&&Math.abs(preview.height-annual.height)<0.5,'preview arrow matches the annual title button size');
+    assert.equal(preview.iconWidth,16,'preview arrow icon matches the 16px review icon');
+    assert.equal(preview.iconHeight,16,'preview arrow icon matches the 16px review icon height');
+    assert.equal(preview.color,annual.color,'preview arrow inherits the annual title button colour');
+    assert.equal(preview.background,annual.background,'preview arrow inherits the annual title button fill');
+    assert.equal(preview.border,annual.border,'preview arrow inherits the annual title button border');
+    assert.equal(preview.radius,annual.radius,'preview arrow inherits the annual title button radius');
+   }
+   if(shotsEnabled)await capture(annualPage,'wide-preview-grid');
+   if(shotsEnabled)await captureCanvas(annualPage,'#report-preview-image .annual-slide-card:first-child canvas','long-text-data-insight');
+   await annualPage.setViewportSize({width:900,height:700});
+   await annualPage.waitForFunction(()=>!document.querySelector('#report-preview-dialog')?.classList.contains('annual-grid')&&document.querySelectorAll('#report-preview-image > canvas').length===1,null,{timeout:20000});
+   assert.equal(await annualPage.locator('#report-preview-next').isVisible(),true,'narrow preview keeps next-slide navigation');
+   assert.equal(await annualPage.locator('#report-preview-save').isEnabled(),true,'narrow preview keeps download available');
+   assert.match(await annualPage.locator('#report-preview-position').textContent(),/1 \/ 3/);
+   await annualPage.locator('#report-preview-next').click();
+   await annualPage.waitForFunction(()=>/2 \/ 3/.test(document.querySelector('#report-preview-position')?.textContent||''));
+   await annualPage.setViewportSize({width:1920,height:800});
+   await annualPage.waitForSelector('#report-preview-dialog.annual-grid #report-preview-image .annual-slide-card',{timeout:20000});
+   await annualPage.waitForFunction(()=>!document.querySelector('#report-preview-dialog')?.classList.contains('is-docked-right'));
+   await annualPage.keyboard.press('Escape');
+   await annualPage.waitForFunction(()=>!document.querySelector('#report-preview-dialog')?.open);
+   assert.equal(await annualPage.locator('#annual-review').evaluate(dialog=>dialog.open),true,'closing the preview keeps the review open');
+   assert.equal(await annualPage.locator('#annual-review').evaluate(dialog=>dialog.scrollTop),reviewScrollBefore,'closing the preview restores the review scroll position');
+   assert.ok(await annualPage.locator('#annual-export').evaluate(node=>node===document.activeElement),'closing the preview restores focus to the export trigger');
+   await annualPage.locator('[data-annual-stat="days"]').click();
+   await annualPage.locator('#annual-detail .annual-year-heatmap').waitFor();
+   await annualPage.evaluate(()=>document.querySelector('#annual-detail .annual-year-heatmap').scrollIntoView({block:'center'}));
+   const readHeatmap=()=>annualPage.evaluate(()=>{
+    const panel=document.querySelector('#annual-detail .annual-year-heatmap');
+    const weeks=panel.querySelector('.annual-year-weeks');
+    const firstCell=panel.querySelector('.annual-year-weeks .annual-heatmap-cell[data-heat-date]');
+    const read=date=>{
+     const cell=panel.querySelector('[data-heat-date="'+date+'"]');
+     const style=cell?getComputedStyle(cell):null;
+     return {background:style?.backgroundColor||'',strength:cell?.style.getPropertyValue('--heat-strength')||'',zero:cell?.classList.contains('is-level-0')||false};
+    };
+    return {
+     zero:read('2024-02-29'),minimum:read('2024-02-10'),maximum:read('2024-01-10'),
+     gap:parseFloat(getComputedStyle(weeks).columnGap),
+     cellWidth:firstCell?.getBoundingClientRect().width||0,
+     overflow:panel.scrollWidth>panel.clientWidth+1,
+     weekCount:panel.querySelectorAll('.annual-year-week-number').length,
+     monthLabels:panel.querySelectorAll('.annual-year-month').length,
+    };
+   });
+   const dayHeat=await readHeatmap();
+   assert.equal(dayHeat.minimum.strength,'30%','one active day uses the clearer minimum shade');
+   assert.equal(dayHeat.maximum.strength,'100%');
+   assert.equal(dayHeat.zero.zero,true,'zero days keep their own cell state');
+   assert.equal(dayHeat.zero.strength,'');
+   assert.notEqual(dayHeat.zero.background,dayHeat.minimum.background,'one active day is visibly darker than zero in the day theme');
+   assert.notEqual(dayHeat.minimum.background,dayHeat.maximum.background,'day-theme heat shades increase with count');
+   assert.equal(dayHeat.gap,2,'full-year heatmap narrows the horizontal gap between week columns');
+   assert.ok(dayHeat.cellWidth>=11.5,'full-year heatmap widens each week cell at desktop width');
+   assert.equal(dayHeat.overflow,false,'widened heatmap never overflows horizontally');
+   assert.equal(dayHeat.weekCount,53,'widened heatmap keeps every week column');
+   assert.equal(dayHeat.monthLabels,12,'widened heatmap keeps month alignment markers');
+   const dayDistance=await annualPage.evaluate(()=>{
+    const panel=document.querySelector('#annual-detail .annual-year-heatmap');
+    const rgb=color=>(color.match(/\d+/g)||[]).slice(0,3).map(Number);
+    const zero=rgb(getComputedStyle(panel.querySelector('[data-heat-date="2024-02-29"]')).backgroundColor);
+    const active=rgb(getComputedStyle(panel.querySelector('[data-heat-date="2024-02-10"]')).backgroundColor);
+    return Math.hypot(...zero.map((value,index)=>value-active[index]));
+   });
+   assert.ok(dayDistance>=30,'day-theme active minimum stands clearly apart from the zero fill');
+   if(shotsEnabled)await capture(annualPage,'annual-heatmap-day');
+   await annualPage.emulateMedia({colorScheme:'dark'});
+   await annualPage.waitForFunction(()=>document.body.dataset.colorMode==='night');
+   const nightHeat=await readHeatmap();
+   assert.notEqual(nightHeat.zero.background,nightHeat.minimum.background,'one active day stands apart from zero in the night theme');
+   assert.notEqual(nightHeat.minimum.background,nightHeat.maximum.background,'night-theme heat shades increase with count');
+   const nightDistance=await annualPage.evaluate(()=>{
+    const panel=document.querySelector('#annual-detail .annual-year-heatmap');
+    const rgb=color=>(color.match(/\d+/g)||[]).slice(0,3).map(Number);
+    const zero=rgb(getComputedStyle(panel.querySelector('[data-heat-date="2024-02-29"]')).backgroundColor);
+    const active=rgb(getComputedStyle(panel.querySelector('[data-heat-date="2024-02-10"]')).backgroundColor);
+    return Math.hypot(...zero.map((value,index)=>value-active[index]));
+   });
+   assert.ok(nightDistance>=30,'night-theme active minimum stays clearly separated from the zero fill');
+   if(shotsEnabled)await capture(annualPage,'annual-heatmap-night');
+   await annualPage.emulateMedia({colorScheme:'light'});
+   await annualPage.waitForFunction(()=>document.body.dataset.colorMode==='day');
+   await annualPage.locator('#annual-close').click();
+  }finally{await annualPage.close();}
+  console.log('dialogs ok');
+ }else if(process.argv.includes('--mobile-shell')){
+  for(const [width,height] of [[390,844],[320,568]]){
+   const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
+   try{
+    await page.goto(origin);
+    await page.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false);
+    const readHeaders=()=>page.evaluate(()=>{
+     const read=selector=>{
+      const header=document.querySelector(selector), style=getComputedStyle(header);
+      const title=header.querySelector('.section-heading')||header.querySelector('.map-title-group');
+      const chevron=title?.querySelector('.section-chevron');
+      const controls=[...header.querySelectorAll('.places-header-controls > *, .event-display-options button, .map-tools button, .map-tools select')].filter(el=>el.checkVisibility());
+      const rect=el=>{const r=el?.getBoundingClientRect();return r?{left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}:null;};
+      const iconStyle=el=>{if(!el)return null;const s=getComputedStyle(el);return {width:parseFloat(s.width),height:parseFloat(s.height),color:s.color,stroke:s.stroke};};
+      return {
+       header:rect(header),padding:[style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft],
+       gap:style.columnGap,height:rect(header)?.height,title:rect(title),
+       titleStyle:title?{gap:getComputedStyle(title).gap,fontSize:getComputedStyle(title).fontSize,color:getComputedStyle(title).color}:null,
+       chevron:rect(chevron),chevronStyle:iconStyle(chevron),
+       controls:controls.map(el=>({id:el.id||el.tagName,box:rect(el),icon:iconStyle(el.querySelector('svg'))})),
+      };
+     };
+     return {map:read('#map-header'),places:read('.places-head'),events:read('.event-head')};
+    });
+    const assertTitleBar=(label,header,expectedColor)=>{
+     assert.equal(header.height,44,label+' header stays 44px high at '+width+'px');
+     assert.deepEqual(header.padding,['4px','12px','4px','12px'],label+' header uses the shared mobile padding at '+width+'px');
+     assert.ok(header.title&&header.title.height===30,label+' title is vertically centered at '+width+'px');
+     assert.ok(Math.abs(header.title.left-(header.header.left+12))<0.5,label+' title keeps the same inset from the card edge at '+width+'px');
+     assert.ok(Math.abs(header.title.top-(header.header.top+7))<0.5,label+' title keeps the same vertical inset at '+width+'px');
+     assert.equal(header.titleStyle.gap,'7px',label+' icon-to-title spacing matches at '+width+'px');
+     assert.equal(header.titleStyle.fontSize,'18px',label+' title typography matches at '+width+'px');
+     assert.deepEqual(header.chevronStyle&&[header.chevronStyle.width,header.chevronStyle.height],[16,16],label+' title icon is 16px at '+width+'px');
+     assert.equal(header.chevronStyle.color,expectedColor,label+' title icon colour matches at '+width+'px');
+    };
+    const assertToolIcons=(label,header,expectedColor)=>{
+     assert.ok(header.controls.length>0,label+' header renders visible tool icons at '+width+'px');
+     for(const control of header.controls){
+      if(!control.icon)continue;
+      assert.ok(control.icon.width===18&&control.icon.height===18,label+' '+control.id+' icon is 18px at '+width+'px');
+      assert.equal(control.icon.color,expectedColor,label+' '+control.id+' icon colour matches at '+width+'px');
+     }
+    };
+    const homeHeaders=await readHeaders();
+    const accent='rgb(77, 113, 71)';
+    assertTitleBar('event',homeHeaders.events,accent);
+    const eventToolColor=homeHeaders.events.controls[0].icon.color;
+    assertToolIcons('event',homeHeaders.events,eventToolColor);
+    assert.equal(await page.locator('#eventlist-body').isVisible(),true,'event list starts expanded');
+    await page.locator('#collapse-eventlist').tap();
+    await page.waitForFunction(()=>document.querySelector('#eventlist-body').hidden);
+    assert.equal(await page.locator('#collapse-eventlist').getAttribute('aria-expanded'),'false');
+    assert.equal(await page.locator('#event-display-options').isHidden(),true,'event tools hide when the event section collapses');
+    await page.locator('#collapse-eventlist').tap();
+    await page.waitForFunction(()=>!document.querySelector('#eventlist-body').hidden);
+    assert.equal(await page.locator('#collapse-eventlist').getAttribute('aria-expanded'),'true');
+    assert.equal(await page.locator('#event-display-options').isVisible(),true,'event tools return when the event section expands');
+    await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').tap();
+    await page.waitForFunction(()=>document.body.dataset.mobilePane==='places');
+    if(!(await page.locator('#map-body').isHidden()))await page.locator('#collapse-map').tap();
+    await page.waitForFunction(()=>document.querySelector('#map-body').hidden);
+    const placesHeaders=await readHeaders();
+    assertTitleBar('map',placesHeaders.map,accent);
+    assertTitleBar('places',placesHeaders.places,accent);
+    assertToolIcons('places',placesHeaders.places,eventToolColor);
+    assert.equal(placesHeaders.places.title.left-placesHeaders.places.header.left,placesHeaders.map.title.left-placesHeaders.map.header.left,'places title starts at the same left inset as the map title at '+width+'px');
+    assert.equal(placesHeaders.places.title.top-placesHeaders.places.header.top,placesHeaders.map.title.top-placesHeaders.map.header.top,'places title sits on the same baseline as the map title at '+width+'px');
+    assert.equal(await page.locator('#places-body').isVisible(),true,'place list starts expanded');
+    await page.locator('#collapse-places').tap();
+    await page.waitForFunction(()=>document.querySelector('#places-body').hidden);
+    assert.equal(await page.locator('#collapse-places').getAttribute('aria-expanded'),'false');
+    assert.equal(await page.locator('#places-header-controls').isHidden(),true,'place tools hide when the place section collapses');
+    await page.locator('#collapse-places').tap();
+    await page.waitForFunction(()=>!document.querySelector('#places-body').hidden);
+    assert.equal(await page.locator('#collapse-places').getAttribute('aria-expanded'),'true');
+    assert.equal(await page.locator('#places-header-controls').isVisible(),true,'place tools return when the place section expands');
+    const pickerTarget=await page.evaluate(()=>{
+     const picker=document.querySelector('.map-title-picker').getBoundingClientRect();
+     const points=[picker.left+12,picker.left+picker.width/2,picker.right-10].map(x=>{
+      const hit=document.elementFromPoint(x,picker.top+picker.height/2);
+      return {tag:hit?.tagName,id:hit?.id};
+     });
+     const select=document.querySelector('#level').getBoundingClientRect();
+     return {picker:{left:picker.left,top:picker.top,width:picker.width,height:picker.height},select:{left:select.left,top:select.top,width:select.width,height:select.height},points};
+    });
+    assert.ok(pickerTarget.select.height>=36,'collapsed map level select fills the title row touch target');
+    assert.ok(Math.abs(pickerTarget.select.left-pickerTarget.picker.left)<0.5&&Math.abs(pickerTarget.select.top-pickerTarget.picker.top)<0.5,'level select covers the title picker');
+    assert.ok(pickerTarget.points.every(point=>point.tag==='SELECT'&&point.id==='level'),'touch points across the map title all target the level select');
+    await page.evaluate(()=>{
+     window.__levelTapCount=0;
+     document.querySelector('#level').addEventListener('click',()=>{window.__levelTapCount++;});
+    });
+    await page.locator('#level').tap();
+    const afterTap=await page.evaluate(()=>({
+     active:document.activeElement?.id,
+     taps:window.__levelTapCount,
+     hidden:document.querySelector('#map-body').hidden,
+     expanded:document.querySelector('#collapse-map').getAttribute('aria-expanded'),
+    }));
+    assert.equal(afterTap.active,'level','tapping the collapsed map title opens or focuses the native level menu');
+    assert.ok(afterTap.taps>=1,'touch reaches the level select instead of the collapse button');
+    assert.equal(afterTap.hidden,true,'opening the level menu does not expand the map section');
+    assert.equal(afterTap.expanded,'false','tapping the level menu does not toggle the map collapse button');
+    await page.locator('#level').selectOption('shanghai');
+    await page.waitForFunction(()=>!document.querySelector('#map-body').hidden);
+    assert.equal(await page.locator('#level').inputValue(),'shanghai','level option takes effect from the collapsed state');
+    assert.match(await page.locator('#map-title').textContent(),/上海/,'map title reflects the chosen level');
+    assert.equal(await page.locator('#collapse-map').getAttribute('aria-expanded'),'true','choosing a level expands the map');
+    const expandedHeaders=await readHeaders();
+    assertToolIcons('map',expandedHeaders.map,eventToolColor);
+    const fourDigit=await page.locator('.places-head').evaluate(header=>{
+     const count=header.querySelector('#places-count'),filter=header.querySelector('#places-filter'),controls=header.querySelector('#places-header-controls');
+     const title=header.querySelector('#collapse-places');
+     const original=count.innerHTML,hidden=filter.hidden;
+     count.innerHTML='<span class="count-hit">1024</span> / <span class="count-total">1054</span> 个';
+     filter.hidden=false;
+     const boxes=[count,filter,controls].map(el=>el.getBoundingClientRect());
+     const result={ordered:boxes.every((box,i)=>!i||box.left>=boxes[i-1].right-0.5),boxes:boxes.map(box=>({left:box.left,right:box.right,width:box.width})),titleWidth:title.getBoundingClientRect().width,titleOverflow:title.scrollWidth-title.clientWidth,height:header.getBoundingClientRect().height,overflow:header.scrollWidth-header.clientWidth,titleVisible:title.getBoundingClientRect().height>0};
+     count.innerHTML=original;filter.hidden=hidden;
+     return result;
+    });
+    assert.ok(fourDigit.ordered&&fourDigit.titleVisible,'four-digit count, filter hint and controls stay ordered with the place title at '+width+'px');
+    assert.ok(fourDigit.height<=48&&fourDigit.overflow<=0,'four-digit count keeps the place heading on one row at '+width+'px');
+    await page.locator('#collapse-map').tap();
+    await page.waitForFunction(()=>document.querySelector('#map-body').hidden);
+    if(shotsEnabled)await capture(page,'mobile-shell-'+width);
+   }finally{await page.close();}
+  }
+  {
+   const placeNames=Array.from({length:40},(_,i)=>'合成地点'+String(i+1).padStart(2,'0'));
+   const pad=value=>String(value).padStart(2,'0');
+   const rows=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Synthetic mobile shell places//EN'];
+   placeNames.forEach((name,index)=>{
+    const day=1+(index%28);
+    const next=new Date(Date.UTC(2024,0,day+1));
+    rows.push('BEGIN:VEVENT','UID:place-month-'+index,'DTSTART;VALUE=DATE:2024'+pad(1)+pad(day),
+     'DTEND;VALUE=DATE:'+next.getUTCFullYear()+pad(next.getUTCMonth()+1)+pad(next.getUTCDate()),
+     'SUMMARY:合成地点事件 '+index,'LOCATION:'+name,'END:VEVENT');
+   });
+   rows.push('BEGIN:VEVENT','UID:place-month-next','DTSTART;VALUE=DATE:20240201','DTEND;VALUE=DATE:20240202','SUMMARY:二月事件','LOCATION:二月地点','END:VEVENT','END:VCALENDAR');
+   const annualIcs=rows.join('\r\n');
+   const extraPlaces=[...placeNames,'二月地点'].map((name,index)=>({
+    location:name,lat:String(30.7+(index%8)*0.03),lon:String(120.5+(index%9)*0.03),datum:'wgs84',type:'other',valid:'',adcode:'330402',aliases:'',business_area:'',
+   }));
+   for(const [width,height] of [[390,844],[320,568],[1280,900]]){
+    const page=await browser.newPage({viewport:{width,height},hasTouch:width<=650,isMobile:width<=650,reducedMotion:'reduce'});
+    try{
+     await page.route('**/api/calendar',route=>route.fulfill({contentType:'text/calendar',body:annualIcs}));
+     await page.route('**/api/places',async route=>{
+      const response=await route.fetch();
+      const data=await response.json();
+      data.places=[...(data.places||[]),...extraPlaces];
+      await route.fulfill({response,json:data});
+     });
+     await page.goto(origin);
+     await page.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false,null,{timeout:15000});
+     await page.evaluate(()=>document.getElementById('annual').click());
+     await page.locator('#annual-body .annual-stats').waitFor();
+     await page.waitForFunction(()=>{const select=document.querySelector('#annual-year-select');return select&&!select.disabled;},null,{timeout:15000});
+     await page.locator('#annual-year-select').selectOption('2024');
+     await page.waitForFunction(()=>document.querySelector('#annual-body .annual-stat b')?.textContent==='41',null,{timeout:15000});
+     await page.waitForFunction(()=>{const b=document.querySelector('#annual-export');const retry=document.querySelector('#annual-map-retry');return (b&&!b.disabled)||(retry&&!retry.hidden);},null,{timeout:20000});
+     await page.locator('[data-annual-stat="places"]').click();
+     await page.locator('#annual-detail[data-metric="places"]').waitFor({state:'visible'});
+     const readLayout=()=>page.evaluate(()=>{
+      const rect=node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
+      const summary=rect(document.querySelector('#annual-summary'));
+      const top=rect(document.querySelector('#annual-detail .annual-side-module'));
+      const first=rect(document.querySelector('.annual-first-places'));
+      const list=document.querySelector('.annual-first-places .places-list');
+      return {
+       summary,top,first,
+       firstList:{clientHeight:list.clientHeight,scrollHeight:list.scrollHeight,overflow:getComputedStyle(list).overflowY,count:list.children.length},
+      };
+     });
+     const before=await readLayout();
+     assert.ok(before.first.width>0,'first-record card renders for the synthetic places year');
+     assert.ok(Math.abs(before.first.left-before.top.left)<=1,'first-record card shares the top-place column at '+width+'px');
+     assert.ok(Math.abs(before.first.width-before.top.width)<=1,'first-record card matches the top-place width at '+width+'px');
+     assert.ok(Math.abs((before.first.top-before.top.bottom)-10)<=2,'first-record card follows top places with the shared gap at '+width+'px');
+     assert.equal(before.firstList.count,41,'first-record list keeps all new places at '+width+'px');
+     assert.ok(before.firstList.scrollHeight>before.firstList.clientHeight+1,'first-record list scrolls after five rows at '+width+'px');
+     assert.ok(before.firstList.clientHeight>=200&&before.firstList.clientHeight<=206,'first-record list shows five rows at '+width+'px');
+     if(width<=650){
+      assert.ok(before.summary.bottom<=before.top.top+1,'mobile order keeps monthly distribution above top places at '+width+'px');
+      assert.ok(before.top.bottom<=before.first.top+1,'mobile order keeps top places above first records at '+width+'px');
+     }
+     await page.locator('#annual-months button').first().click();
+     await page.locator('#annual-month-detail').waitFor({state:'visible'});
+     const monthPlaces=await page.evaluate(()=>{
+      const list=document.querySelector('#annual-month-detail .annual-month-chips[aria-label="地点"]');
+      list.scrollTop=0;
+      const listBox=list.getBoundingClientRect();
+      const rows=new Map();
+      for(const item of list.children){
+       const box=item.getBoundingClientRect();
+       const top=Math.round((box.top-listBox.top)*100)/100;
+       rows.set(top,Math.max(rows.get(top)??0,Math.round((box.bottom-listBox.top)*100)/100));
+      }
+      const rowList=[...rows.entries()].sort((a,b)=>a[0]-b[0]).map(([top,bottom])=>({top,bottom}));
+      const last=list.lastElementChild;
+      list.scrollTop=list.scrollHeight;
+      const lastBox=last.getBoundingClientRect(), scrolledBox=list.getBoundingClientRect();
+      const result={
+       count:list.children.length,rows:rowList,clientHeight:list.clientHeight,scrollHeight:list.scrollHeight,
+       overflow:getComputedStyle(list).overflowY,inlineMax:list.style.maxHeight||'',
+       lastReachable:lastBox.bottom<=scrolledBox.bottom+1&&lastBox.top>=scrolledBox.top-1,
+       scrollTop:list.scrollTop,
+      };
+      list.scrollTop=0;
+      return result;
+     });
+     assert.equal(monthPlaces.count,40,'January place list contains every distinct place at '+width+'px');
+     assert.ok(monthPlaces.rows.length>=6,'January place list has enough rows to scroll at '+width+'px');
+     assert.ok(monthPlaces.rows[4].bottom<=monthPlaces.clientHeight+1,'fifth place row is fully visible at '+width+'px');
+     assert.ok(monthPlaces.rows[5].top>=monthPlaces.clientHeight-0.5,'sixth place row is not partially clipped at '+width+'px');
+     assert.ok(Math.abs(monthPlaces.clientHeight-monthPlaces.rows[4].bottom)<=1.5,'place list viewport ends exactly after the fifth row at '+width+'px');
+     assert.ok(monthPlaces.scrollHeight>monthPlaces.clientHeight+1,'place list scrolls beyond the first five rows at '+width+'px');
+     assert.ok(monthPlaces.scrollTop>0&&monthPlaces.lastReachable,'last monthly place remains reachable by scrolling at '+width+'px');
+     assert.equal(monthPlaces.overflow,'auto','monthly place list owns its scroll at '+width+'px');
+     const after=await readLayout();
+     assert.ok(after.summary.height>before.summary.height+10,'monthly place detail enlarges the monthly distribution at '+width+'px');
+     if(width>650){
+      assert.ok(Math.abs(after.first.top-before.first.top)<=1.5,'desktop first-record card does not move when monthly distribution grows at '+width+'px');
+      assert.ok(Math.abs((after.first.top-after.top.bottom)-10)<=2,'desktop first-record card stays directly below top places at '+width+'px');
+      assert.ok(after.first.top<after.summary.bottom,'desktop first-record card sits beside the taller monthly distribution at '+width+'px');
+     }else{
+      assert.ok(after.summary.bottom<=after.top.top+1&&after.top.bottom<=after.first.top+1,'mobile order stays distribution, top places, first records at '+width+'px');
+     }
+     if(shotsEnabled)await capture(page,'annual-places-five-rows-'+width);
+     await page.locator('#annual-months button').nth(1).click();
+     await page.waitForFunction(()=>document.querySelectorAll('#annual-month-detail [data-annual-month-place]').length===1);
+     const smallMonth=await page.evaluate(()=>{
+      const list=document.querySelector('#annual-month-detail .annual-month-chips[aria-label="地点"]');
+      const item=list.firstElementChild.getBoundingClientRect(),box=list.getBoundingClientRect();
+      return {count:list.children.length,inlineMax:list.style.maxHeight||'',clientHeight:list.clientHeight,scrollHeight:list.scrollHeight,visible:item.top>=box.top-1&&item.bottom<=box.bottom+1};
+     });
+     assert.equal(smallMonth.count,1,'short month keeps its single place visible at '+width+'px');
+     assert.ok(smallMonth.visible&&smallMonth.scrollHeight<=smallMonth.clientHeight+1&&smallMonth.inlineMax==='','short monthly place list grows naturally without scroll at '+width+'px');
+    }finally{await page.close();}
+   }
+  }
+  console.log('mobile shell ok');
  }else{
  if(!process.argv.includes('--annual-only')){
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
@@ -1070,6 +1985,7 @@ try{
  assert.ok(await page.locator('.annual-memory-panel').isVisible(),'overview keeps the annual memories');
  assert.ok(await page.locator('.annual-expense-card #annual-metro-expense').isVisible(),'metro expense is directly editable in the overview card');
  assert.equal(await page.locator('#annual-months').isVisible(),false,'monthly chart stays hidden until a metric is selected');
+ assert.equal(await page.locator('#annual-year-distribution').count(),0,'standard years do not add the custom yearly distribution');
  assert.ok(await page.locator('#annual-peak').isVisible(),'summary title shows as the overview title');
  const overviewOrder=await page.locator('#annual-body').evaluate(body=>{
   const stats=body.querySelector('.annual-stats'), peak=body.querySelector('#annual-peak');
@@ -1167,8 +2083,17 @@ try{
  await page.locator('[data-annual-stat="events"]').click();
  await page.locator('#annual-detail').waitFor({state:'visible'});
  await page.locator('#annual-months').evaluate(node=>Promise.all(node.getAnimations({subtree:true}).map(animation=>animation.finished)));
- assert.equal(await page.locator('.annual-bar-stem').first().evaluate(node=>getComputedStyle(node).backgroundColor),
-  await page.locator('.annual-month-bar:not(.active) i').first().evaluate(node=>getComputedStyle(node).backgroundColor));
+  assert.equal(await page.locator('#annual-detail .annual-bars, #annual-detail .annual-bar, #annual-detail .annual-bar-stem').count(),0,'event categories drop the bar chart and proportional stems');
+  const eventCategoryColor=await page.evaluate(()=>{
+   const icon=document.querySelector('.annual-category-item .annual-featured-icon');
+   const probe=document.createElement('span');
+   probe.style.color='var(--metric-events)';
+   document.body.append(probe);
+   const metric=getComputedStyle(probe).color;
+   probe.remove();
+   return {icon:icon?getComputedStyle(icon).color:'',metric};
+  });
+  assert.ok(eventCategoryColor.icon&&eventCategoryColor.icon===eventCategoryColor.metric,'event category icons keep the events metric colour');
  await inspectA11y('#annual-review');
   await capture(page,'annual-review');
  assert.equal(await page.locator('#annual-months button[aria-pressed="true"]').count(),0,'returning from the overview clears the old expanded month');
@@ -1209,7 +2134,9 @@ try{
     assert.equal(await page.locator('#annual-month-detail thead th').filter({hasText:/^(周一|周二|周三|周四|周五|周六|周日)$/}).count(),7,'heatmap columns run Monday to Sunday');
     assert.ok(await page.locator('#annual-month-detail .annual-heatmap-cell:not(.is-blank)').count()>=28,'heatmap keeps every day of the month');
     assert.equal(await page.locator('#annual-month-detail .annual-heatmap-cell:not(.is-blank):not(.is-level-0):not(.is-outside)').count(),monthCount,'heatmap shades every active day');
-    assert.ok(await page.locator('#annual-month-detail .annual-heatmap-count').count()>0,'heatmap shows readable counts');
+    assert.equal(await page.locator('#annual-month-detail .annual-heatmap-count').count(),0,'heatmap drops visible event counts');
+    assert.ok(await page.locator('#annual-month-detail .annual-heatmap-inner time').first().evaluate(node=>parseFloat(getComputedStyle(node).fontSize)>=13),'monthly heatmap enlarges the day date');
+    assert.match(await page.locator('#annual-month-detail .annual-heatmap-cell .sr-only').first().textContent(),/件事件|无记录|范围外/,'monthly heatmap keeps screen-reader counts');
     assert.ok(await page.locator('#annual-month-detail .annual-heatmap-legend').isVisible());
    }
    if(key==='places'){
@@ -1254,8 +2181,36 @@ try{
    if(key==='events')
     assert.ok(await page.locator('#annual-detail .annual-performance-panel').isVisible(),'events show the separate performance panel');
    assert.ok(modules.every(module=>module.border>0&&module.background!=='rgba(0, 0, 0, 0)'&&module.scroll<=module.client+1),key+' frames each module without overflow');
-   const entryBorders=await page.locator('#annual-detail .annual-bar, #annual-detail .annual-row').evaluateAll(nodes=>nodes.map(node=>parseFloat(getComputedStyle(node).borderTopWidth)));
+   const entryBorders=await page.locator('#annual-detail .annual-bar, #annual-detail .annual-row, #annual-detail .annual-category-item').evaluateAll(nodes=>nodes.map(node=>parseFloat(getComputedStyle(node).borderTopWidth)));
    assert.ok(entryBorders.every(width=>width===0),key+' does not frame individual entries');
+   if(key==='events'){
+    assert.equal(await page.locator('#annual-detail .annual-bars, #annual-detail .annual-bar, #annual-detail .annual-bar-stem').count(),0,key+' category ranking drops bars and proportional lengths');
+    const categoryRank=await page.locator('#annual-detail .annual-category-item').evaluateAll(nodes=>nodes.map(node=>{
+     const box=node.getBoundingClientRect();
+     const card=node.closest('.annual-side-module').getBoundingClientRect();
+     const name=node.querySelector('.annual-category-name');
+     const value=node.querySelector('.annual-category-value');
+     return {
+      rank:Number(node.dataset.categoryRank),top:node.classList.contains('is-top'),
+      size:parseFloat(getComputedStyle(node).fontSize),
+      name:name?.textContent.trim()||'',value:value?.textContent.trim()||'',
+      icon:Boolean(node.querySelector('.annual-category-icon use')),
+      sr:node.querySelector('.sr-only')?.textContent.trim()||'',
+      width:box.width,left:box.left,right:box.right,boxTop:box.top,boxBottom:box.bottom,
+      within:box.left>=card.left-1&&box.right<=card.right+1&&box.width>0,
+      fits:node.scrollWidth<=node.clientWidth+1,
+     };
+    }));
+    assert.equal(categoryRank.length,1,key+' shows only the fixture activity category as a full row');
+    assert.deepEqual(categoryRank.map(item=>item.rank),[1],key+' keeps the original ranking order');
+    assert.equal(categoryRank[0].name,'餐饮',key+' uses the activity label derived from the fixture place type');
+    assert.ok(categoryRank.every((item,index)=>item.top===(index<3)),key+' emphasizes ranks one to three');
+    assert.ok(categoryRank.every(item=>item.icon&&item.name&&/^\d+$/.test(item.value)&&item.sr===item.name+' '+item.value),key+' featured categories show icon, name, count and full screen-reader label');
+    assert.ok(categoryRank.every(item=>item.within&&item.fits),key+' featured categories fit the card without overlap');
+    assert.equal(await page.locator('#annual-detail .annual-bar-more-item').count(),0,key+' keeps no compact remainder for a single fixture category');
+    assert.ok(await page.locator('#annual-detail .annual-category-rank').evaluate(node=>node.scrollWidth<=node.clientWidth+1),key+' category ranking has no horizontal overflow');
+    continue;
+   }
    if(key==='days'){
     assert.equal(await page.locator('#annual-detail .annual-bars').count(),0,key+' reuses the shared monthly chart');
     assert.equal(await page.locator('#annual-detail .annual-week-bar').count(),0,key+' replaced the weekday bars');
@@ -1489,6 +2444,32 @@ try{
  assert.equal(await reports.locator('#trip-choice').evaluate(el=>getComputedStyle(el).opacity),'0');
  await reports.locator('[data-trip-day="1"]').click();
  const visibleStop=reports.locator('[data-trip-place]').first();
+ const tripNameStyles=await reports.evaluate(()=>{
+   const probe=document.createElement('span');
+   probe.style.color='var(--deep)';
+   document.body.append(probe);
+   const deep=getComputedStyle(probe).color;
+   probe.remove();
+   const read=selector=>{
+     const node=document.querySelector(selector);
+     const style=node?getComputedStyle(node):null;
+     return style?{color:style.color,weight:style.fontWeight,size:style.fontSize}:null;
+   };
+   return {
+     deep,
+     title:read('#trip-title'),
+     choiceTitle:read('#trip-choice-title'),
+     annualTitle:read('#annual-title-display'),
+     stop:read('#trip-locations .trip-stop .detail-text-action'),
+   };
+ });
+ assert.ok(tripNameStyles.annualTitle,'annual title style is available for comparison');
+ for(const key of ['title','choiceTitle']){
+   assert.ok(tripNameStyles[key]&&tripNameStyles[key].color===tripNameStyles.deep&&tripNameStyles[key].weight==='650',key+' trip title uses the shared heading colour and weight');
+   assert.equal(tripNameStyles[key].weight,tripNameStyles.annualTitle.weight,key+' trip title weight matches the annual review title');
+   assert.equal(tripNameStyles[key].size,tripNameStyles.annualTitle.size,key+' trip title size matches the shared heading font');
+ }
+ assert.ok(tripNameStyles.stop&&tripNameStyles.stop.color===tripNameStyles.deep&&tripNameStyles.stop.weight==='400','trip stop names use the deeper homepage colour with normal weight');
  await reports.locator('[data-trip-open]').first().click();
  await reports.locator('#place-detail-dialog[open]').waitFor();
  await reports.locator('#place-detail-close').click();
@@ -2175,7 +3156,7 @@ try{
     await draft.fill('#to','2026-01-31');
     await draft.locator('#timeline-range-form button[type="submit"]').click();
     await rangeDialog.waitFor({state:'hidden'});
-    assert.equal((await draft.locator('#timeline-range-label').textContent()).trim(),'2026/01/01~2026/01/31','confirmed range is applied');
+    assert.equal((await draft.locator('#timeline-range-label').textContent()).trim(),'2026/01/01~2026/01/03','confirmed range clamps to the latest valid event date');
    } finally {
     await draft.close();
    }
@@ -2351,6 +3332,83 @@ try{
      labels:await review.locator('#annual-detail .annual-bar-label').evaluateAll(nodes=>nodes.map(node=>node.textContent.trim())),
      size:await review.locator('#annual-detail .annual-bars').evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth})),
     });
+    const readCategories=async()=>({
+     items:await review.locator('#annual-detail .annual-category-item').evaluateAll(nodes=>nodes.map(node=>{
+      const icon=node.querySelector('.annual-category-icon'),name=node.querySelector('.annual-category-name'),value=node.querySelector('.annual-category-value');
+      const iconBox=icon?.getBoundingClientRect(),nameBox=name?.getBoundingClientRect(),valueBox=value?.getBoundingClientRect();
+      const nameStyle=name?getComputedStyle(name):null;
+      const nameLineHeight=nameStyle?parseFloat(nameStyle.lineHeight):0;
+      const nameLines=name&&nameBox&&nameLineHeight?Math.round(nameBox.height/nameLineHeight):0;
+      return {
+       rank:Number(node.dataset.categoryRank),
+       top:node.classList.contains('is-top'),
+       size:parseFloat(getComputedStyle(node).fontSize),
+       name:name?.textContent.trim()||'',
+       title:name?.getAttribute('title')||'',
+       nameLines,
+       whiteSpace:nameStyle?.whiteSpace||'',
+       nameRight:nameBox?.right??0,valueLeft:valueBox?.left??0,iconRight:iconBox?.right??0,
+       value:value?.textContent.trim()||'',
+       sr:node.querySelector('.sr-only')?.textContent.trim()||'',
+       icon:Boolean(node.querySelector('.annual-category-icon use')),
+       fits:node.scrollWidth<=node.clientWidth+1,
+       left:node.getBoundingClientRect().left,right:node.getBoundingClientRect().right,
+       boxTop:node.getBoundingClientRect().top,boxBottom:node.getBoundingClientRect().bottom,
+       iconCenter:iconBox?iconBox.top+iconBox.height/2:0,
+       nameCenter:nameBox?nameBox.top+nameBox.height/2:0,
+       valueCenter:valueBox?valueBox.top+valueBox.height/2:0,
+       nameColor:nameStyle?.color||'',
+      };
+     })),
+     rest:await review.locator('#annual-detail .annual-bar-more-item').evaluateAll(nodes=>nodes.map(node=>({
+      text:node.innerText.trim(),
+      title:node.getAttribute('title')||'',
+      aria:node.getAttribute('aria-label')||'',
+      icon:node.querySelector('use')?.getAttribute('href')||'',
+     }))),
+     bars:await review.locator('#annual-detail .annual-bars, #annual-detail .annual-bar, #annual-detail .annual-bar-stem').count(),
+     size:await review.locator('#annual-detail .annual-category-rank').evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth})),
+     gap:await review.locator('#annual-detail .annual-category-rank').evaluate(node=>parseFloat(getComputedStyle(node).columnGap)),
+     moreMargin:await review.locator('#annual-detail .annual-bar-more').count()
+      ? await review.locator('#annual-detail .annual-bar-more').evaluate(node=>parseFloat(getComputedStyle(node).marginTop))
+      : 0,
+     deep:await review.evaluate(()=>{
+      const probe=document.createElement('span');
+      probe.style.color='var(--deep)';
+      document.body.append(probe);
+      const color=getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+     }),
+    });
+    const assertCategoryRank=async(expectedTotal,label)=>{
+     const rank=await readCategories();
+     assert.equal(rank.items.length,Math.min(7,expectedTotal),label+' keeps up to seven category rows');
+     assert.deepEqual(rank.items.map(item=>item.rank),rank.items.map((_,index)=>index+1),label+' keeps the original category order');
+     assert.ok(rank.items.every((item,index)=>item.top===(index<3)),label+' emphasizes only the first three');
+     if(rank.items.length>3)
+      assert.ok(rank.items.slice(0,3).every(item=>item.size>rank.items[3].size),label+' top three use a larger font');
+     assert.ok(rank.items.every(item=>item.icon&&item.name&&/^\d+$/.test(item.value)&&item.sr===item.name+' '+item.value&&item.fits),label+' category rows show icon, name, count and full accessible label without overflow');
+     assert.ok(rank.items.every(item=>item.title===item.name),label+' category names keep full title hints');
+     assert.ok(rank.items.slice(0,7).every(item=>item.nameColor===rank.deep),label+' first seven category names use the deep text colour');
+     assert.ok(rank.items.every(item=>item.nameLines<=1&&item.whiteSpace==='nowrap'),label+' category names stay on one single line');
+     assert.ok(rank.items.every(item=>Math.abs(item.iconCenter-item.nameCenter)<=1.5&&Math.abs(item.valueCenter-item.nameCenter)<=1.5),label+' category icon, name and value align vertically on one row');
+     assert.ok(rank.items.every(item=>item.iconRight<=item.nameRight+1&&item.nameRight<=item.valueLeft+1),label+' category icon, name and value do not overlap');
+     const topRow=rank.items.slice(0,3),restRow=rank.items.slice(3);
+     if(topRow.length>1) assert.ok(topRow.every(item=>Math.abs(item.boxTop-topRow[0].boxTop)<=1),label+' ranks one to three share one row');
+     if(restRow.length>1) assert.ok(restRow.every(item=>Math.abs(item.boxTop-restRow[0].boxTop)<=1),label+' ranks four to seven share the next row');
+     if(topRow.length&&restRow.length) assert.ok(restRow[0].boxTop>=topRow[0].boxBottom-1,label+' the second ranking row sits below the first');
+     assert.ok(rank.items.every((item,index)=>rank.items.slice(index+1).every(other=>
+      item.boxBottom<=other.boxTop+1||item.right<=other.left+1||other.boxBottom<=item.boxTop+1||other.right<=item.left+1)),label+' category items never overlap');
+     assert.equal(rank.rest.length,Math.max(0,expectedTotal-7),label+' keeps categories from rank eight compact');
+     assert.ok(rank.rest.every(item=>/^\d+$/.test(item.text)&&item.title===item.aria&&/\d+$/.test(item.title)&&/[^\d]/.test(item.title)&&item.icon.startsWith('#icon-activity-')),label+' compact categories keep icon, count and full hint');
+     assert.equal(rank.bars,0,label+' category ranking keeps no bar chart or proportional stems');
+     assert.ok(rank.size.scroll<=rank.size.client+1,label+' category ranking does not overflow horizontally');
+     assert.ok(rank.gap>=10,label+' category columns keep breathing room');
+     if(rank.rest.length)assert.ok(rank.moreMargin<=4,label+' compact remainder sits close to the second row');
+     return rank;
+    };
+    let bars;
     const overview=review.locator('#annual-overview');
     assert.ok(await overview.isVisible());
     const mobileHead=await review.locator('#annual-overview-table thead').evaluate(thead=>({
@@ -2469,6 +3527,34 @@ try{
       assert.equal(await yearHeat.locator('[data-heat-date="2024-03-01"]').evaluate(node=>node.classList.contains('is-month-top')),true,'a month end mid-week keeps its boundary');
       assert.equal(await yearHeat.locator('.annual-year-band').nth(1).locator('[data-heat-date="2024-07-01"]').evaluate(node=>node.classList.contains('is-month-left')),true,'the half-year band split keeps the July boundary');
       assert.equal(await yearHeat.locator('.annual-year-weeks .annual-heatmap-cell.is-month-top, .annual-year-weeks .annual-heatmap-cell.is-month-left').count()>20,true,'month boundaries follow actual calendar edges');
+      const boundaryLines=await yearHeat.locator('[data-heat-date="2024-02-01"]').evaluate(cell=>{
+       const weeks=cell.closest('.annual-year-weeks');
+       const box=cell.getBoundingClientRect();
+       const neighbor=date=>weeks.querySelector('[data-heat-date="'+date+'"]').getBoundingClientRect();
+       const above=neighbor('2024-01-31'),below=neighbor('2024-02-02');
+       const previous=neighbor('2024-01-25'),next=neighbor('2024-02-08');
+       const top=getComputedStyle(cell,'::before');
+       const left=getComputedStyle(cell,'::after');
+       const cellStyle=getComputedStyle(cell);
+       return {
+        rowGap:box.top-above.bottom,columnGap:box.left-previous.right,
+        topStyle:top.borderTopStyle,leftStyle:left.borderLeftStyle,
+        topCenter:box.top+parseFloat(cellStyle.borderTopWidth)+parseFloat(top.top)+parseFloat(top.borderTopWidth)/2,
+        leftCenter:box.left+parseFloat(cellStyle.borderLeftWidth)+parseFloat(left.left)+parseFloat(left.borderLeftWidth)/2,
+        topEnd:box.right-parseFloat(cellStyle.borderRightWidth)-parseFloat(top.right),
+        leftEnd:box.bottom-parseFloat(cellStyle.borderBottomWidth)-parseFloat(left.bottom),
+        topMid:(box.top+above.bottom)/2,leftMid:(box.left+previous.right)/2,
+        rightMid:(box.right+next.left)/2,bottomMid:(box.bottom+below.top)/2,
+        cellTop:cellStyle.borderTopStyle,cellLeft:cellStyle.borderLeftStyle,
+       };
+      });
+      assert.ok(boundaryLines.rowGap>=4&&boundaryLines.columnGap>=1&&boundaryLines.columnGap<=2,'month separators keep a visible row gap while narrowing the horizontal week gap');
+      assert.equal(boundaryLines.topStyle,'dashed','month top separator is dashed');
+      assert.equal(boundaryLines.leftStyle,'dashed','month side separator is dashed');
+      assert.ok(Math.abs(boundaryLines.topCenter-boundaryLines.topMid)<0.25&&Math.abs(boundaryLines.leftCenter-boundaryLines.leftMid)<0.25,'separator stroke centers bisect the actual gaps between adjacent cells');
+      assert.ok(Math.abs(boundaryLines.topEnd-boundaryLines.rightMid)<0.25&&Math.abs(boundaryLines.leftEnd-boundaryLines.bottomMid)<0.25,'separator ends meet at the actual gap centers for turning corners');
+      assert.equal(boundaryLines.cellTop,'solid','month separators do not replace the cell border');
+      assert.equal(boundaryLines.cellLeft,'solid','month side separators do not press the cell edge');
       const yearLegend=await yearHeat.locator('.annual-heatmap-legend').textContent();
       assert.match(yearLegend,/1 件/);
       assert.doesNotMatch(yearLegend,/2–3|4–6|7 件以上/,'legend drops fixed count buckets');
@@ -2497,7 +3583,8 @@ try{
      const detail=review.locator('#annual-month-detail');
      if(key==='days'){
       assert.equal(await detail.locator('thead th').count(),7);
-      assert.equal(await detail.locator('[data-heat-date="2024-01-10"] .annual-heatmap-count').textContent(),'1件');
+      assert.equal(await detail.locator('[data-heat-date="2024-01-10"] .annual-heatmap-count').count(),0,'month heatmap hides visible event counts');
+      assert.match(await detail.locator('[data-heat-date="2024-01-10"] .sr-only').textContent(),/2024年1月10日，1 件事件/,'month heatmap keeps accessible counts');
       await review.locator('#annual-months button').nth(1).click();
       assert.equal(await detail.locator('[data-heat-date]').count(),29);
      }else{
@@ -2517,12 +3604,9 @@ try{
     }
     const categoryLabels=new Set(['生日','婚礼','餐饮','电影','话剧','脱口秀','桌游','剧本杀','现场音乐','游乐园','看展','散步']);
     await review.locator('[data-annual-stat="events"]').click();
-    let bars=await readBars();
-    assert.equal(bars.count,6,'mobile width shows the first six category bars');
-    assert.equal(new Set(bars.labels).size,bars.count,'category bars are distinct');
-    assert.ok(bars.labels.every(label=>categoryLabels.has(label)),'category bars use activity labels');
-    assert.ok(bars.values.every(value=>/^\d+$/.test(value)),'category bars show numeric values');
-    assert.ok(bars.size.scroll<=bars.size.client+1,'narrow category bars must not overflow horizontally');
+    const mobileRank=await assertCategoryRank(12,'mobile');
+    assert.equal(new Set(mobileRank.items.map(item=>item.name)).size,mobileRank.items.length,'mobile category rows are distinct');
+    assert.ok(mobileRank.items.every(item=>categoryLabels.has(item.name)),'mobile category rows use activity labels');
     await review.locator('#annual-months button').first().click();
     const janEventRow=review.locator('#annual-month-detail .annual-month-row').first();
     const janTitleBox=await janEventRow.locator('[data-annual-month-event]').boundingBox();
@@ -2535,21 +3619,12 @@ try{
     assert.ok(Math.abs(janDateWidth-decDateWidth)<0.5,'event date column keeps a uniform width');
     await review.locator('#annual-months button').nth(11).click();
     const restCategories=review.locator('#annual-detail .annual-bar-more');
-    assert.ok(await restCategories.isVisible(),'truncated categories keep a concise data list');
+    assert.ok(await restCategories.isVisible(),'categories beyond rank seven keep a concise data list');
     assert.equal((await review.locator('#annual-detail .annual-side-module h4').first().textContent()).trim(),'类别排行','category ranking uses the concise heading');
-    assert.equal(await restCategories.locator('.annual-bar-more-item').count(),6,'truncated categories keep all remaining entries');
-    const restItems=await restCategories.locator('.annual-bar-more-item').evaluateAll(nodes=>nodes.map(node=>({
-     text:node.innerText.trim(),
-     title:node.getAttribute('title')||'',
-     aria:node.getAttribute('aria-label')||'',
-     icon:node.querySelector('use')?.getAttribute('href')||'',
-    })));
-    assert.ok(restItems.every(item=>/^\d+$/.test(item.text)),'remaining categories show only their numeric count');
-    assert.ok(restItems.every(item=>item.title===item.aria&&/\d+$/.test(item.title)&&/[^\d]/.test(item.title)),'remaining category names stay in the hint and accessible name');
-    assert.ok(restItems.every(item=>item.icon.startsWith('#icon-activity-')),'remaining categories keep their activity icons');
+    assert.equal(await restCategories.locator('.annual-bar-more-item').count(),5,'remaining categories start at rank eight');
     assert.doesNotMatch(await restCategories.textContent(),/其余/,'truncated categories drop the redundant lead-in');
     const eventsModuleText=await review.locator('#annual-detail .annual-side-module').first().textContent();
-    const eventsAccessibleText=eventsModuleText+' '+restItems.map(item=>item.aria).join(' ');
+    const eventsAccessibleText=eventsModuleText+' '+mobileRank.rest.map(item=>item.aria).join(' ');
     assert.ok([...categoryLabels].every(label=>eventsAccessibleText.includes(label)),'all category names remain represented in visible labels or hints');
     const performance=review.locator('#annual-detail .annual-performance-panel');
     assert.ok(await performance.isVisible(),'events show an independent performance panel');
@@ -2560,6 +3635,32 @@ try{
     assert.deepEqual(await performance.locator('.annual-performance-title').evaluateAll(nodes=>nodes.map(node=>node.dataset.performanceCategory)),['话剧','脱口秀','现场音乐'],'performance categories use existing activity labels');
     assert.deepEqual(await performance.locator('.annual-performance-title use').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href'))),['#icon-activity-drama','#icon-activity-talk','#icon-activity-music'],'category icons distinguish performance kinds');
     assert.ok((await performance.locator('.annual-performance-title').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')))).every(label=>/5月10日|6月10日|9月10日/.test(label)&&/话剧|脱口秀|现场音乐/.test(label)&&/查看事件详情/.test(label)),'performance titles keep accessible date, category and action');
+    const performanceSummary=performance.locator('.annual-performance-summary');
+    assert.equal(await performanceSummary.locator('.annual-performance-stat').count(),3,'performance heading summarises every performed category');
+    const performanceSummaryItems=await performanceSummary.locator('.annual-performance-stat').evaluateAll(nodes=>nodes.map(node=>({
+      count:node.querySelector('b')?.textContent||'',
+      icon:node.querySelector('use')?.getAttribute('href')||'',
+      aria:node.getAttribute('aria-label')||'',
+      title:node.getAttribute('title')||'',
+    })));
+    assert.ok(performanceSummaryItems.every(item=>/^\d+$/.test(item.count)&&item.icon.startsWith('#icon-activity-')&&/\d+ 次$/.test(item.aria)&&item.aria===item.title),'performance summary pairs type icons and counts with full labels');
+    const performanceHeadBox=await performance.locator('.annual-side-head').boundingBox();
+    const performanceSummaryBox=await performanceSummary.boundingBox();
+    assert.ok(performanceHeadBox&&performanceSummaryBox&&performanceSummaryBox.x+performanceSummaryBox.width>=performanceHeadBox.x+performanceHeadBox.width-2,'performance summary sits at the right edge of the heading');
+    const reviewNameStyles=await review.evaluate(()=>{
+      const probe=document.createElement('span');
+      probe.style.color='var(--deep)';
+      document.body.append(probe);
+      const deep=getComputedStyle(probe).color;
+      probe.remove();
+      const read=selector=>[...document.querySelectorAll(selector)].filter(node=>node.getClientRects().length).map(node=>{
+        const style=getComputedStyle(node);
+        return {color:style.color,weight:style.fontWeight,text:node.textContent.trim()};
+      });
+      return {deep,performance:read('.annual-performance-title'),memories:read('.annual-memory-name')};
+    });
+    assert.ok(reviewNameStyles.performance.length>0&&reviewNameStyles.performance.every(item=>item.color===reviewNameStyles.deep&&item.weight==='650'),'only performance event names use bold weight while keeping the deeper homepage colour');
+    assert.ok(reviewNameStyles.memories.every(item=>item.color===reviewNameStyles.deep&&item.weight==='400'),'review memory names use the deeper homepage colour with normal weight');
     const performanceTitle=performance.locator('.annual-performance-title').first();
     await performanceTitle.click();
     await review.waitForSelector('#event-detail-dialog[open]');
@@ -2584,12 +3685,52 @@ try{
     await review.locator('[data-annual-stat="places"]').click();
     assert.equal(await review.locator('#annual-detail .annual-bars').count(),0,'places keep no chart on a narrow screen');
     assert.equal(await review.locator('#annual-detail .annual-detail-row').count(),0,'places no longer repeat the annual top rows');
-    assert.equal(await review.locator('#annual-top-places .annual-row .annual-name').first().evaluate(node=>getComputedStyle(node).fontWeight),'600','top-place ranking keeps its own weight');
+    const topPlaceStyle=await review.locator('#annual-top-places .annual-row .annual-name').first().evaluate(node=>{
+      const probe=document.createElement('span');
+      probe.style.color='var(--deep)';
+      document.body.append(probe);
+      const deep=getComputedStyle(probe).color;
+      probe.remove();
+      const style=getComputedStyle(node);
+      return {color:style.color,weight:style.fontWeight,deep};
+    });
+    assert.equal(topPlaceStyle.weight,'400','top-place ranking uses normal text weight');
+    assert.equal(topPlaceStyle.color,topPlaceStyle.deep,'top-place names use the deeper homepage name colour');
+    const topPlaceMarks=await review.locator('#annual-top-places .annual-row').evaluateAll(nodes=>nodes.map(node=>{
+      const medal=node.querySelector('.annual-rank-medal'),number=node.querySelector('.annual-rank-number');
+      return {
+        rank:Number(node.dataset.annualPlace)+1,
+        medal:medal?.getAttribute('data-annual-medal')||'',
+        medalText:medal?.textContent.trim()||'',
+        number:number?.getAttribute('data-annual-rank')||'',
+        numberText:number?.textContent.trim()||'',
+        before:getComputedStyle(node,'::before').content,
+        after:getComputedStyle(node,'::after').content,
+      };
+    }));
+    assert.ok(topPlaceMarks.length>=1,'places list ranks its top places');
+    const medalRanks=topPlaceMarks.slice(0,3).map(item=>item.medal);
+    assert.deepEqual(medalRanks,medalRanks.map((_,index)=>String(index+1)),'top three places show gold, silver and bronze medals');
+    assert.deepEqual(topPlaceMarks.slice(0,3).map(item=>item.medalText),medalRanks,'medals carry their rank digits');
+    assert.ok(topPlaceMarks.slice(3,5).every((item,index)=>item.number===String(index+4)&&item.numberText===String(index+4)),'ranks four and five use rank number markers');
+    assert.ok(topPlaceMarks.every(item=>item.before==='none'&&item.after==='none'),'top-place rows drop percentage bars');
     const firstRecord=review.locator('#annual-detail .annual-first-places');
     assert.ok(await firstRecord.isVisible(),'places show the first-record list inline');
     assert.match(await review.locator('#annual-detail #annual-new').textContent(),/^首次记录 \d+ 个$/,'first-record heading drops the percentage');
     assert.ok(await firstRecord.locator('[data-annual-new-place]').count()>0,'first-record list keeps place rows');
+    const compactFirstList=await firstRecord.locator('.places-list').evaluate(node=>({
+     rows:node.querySelectorAll('.places-item').length,client:node.clientHeight,scroll:node.scrollHeight,
+    }));
+    assert.ok(compactFirstList.rows<5&&compactFirstList.client<205&&compactFirstList.scroll<=compactFirstList.client+1,'small first-record lists size to their rows without empty viewport space');
     assert.equal(await firstRecord.locator('.places-text b').first().evaluate(node=>getComputedStyle(node).fontWeight),'400','first-record place names use normal body weight');
+    assert.equal(await firstRecord.locator('.places-text b').first().evaluate(node=>{
+      const probe=document.createElement('span');
+      probe.style.color='var(--deep)';
+      document.body.append(probe);
+      const deep=getComputedStyle(probe).color;
+      probe.remove();
+      return getComputedStyle(node).color===deep;
+    }),true,'first-record place names use the deeper homepage colour');
     assert.equal(await firstRecord.locator('.place-meta').count(),0,'first-record rows keep only place names');
     assert.equal(await firstRecord.evaluate(node=>Boolean(node.closest('.annual-module'))),false,'first-record list has one frame without nesting');
     assert.equal(await review.locator('#annual-revisits').count(),0);
@@ -2830,10 +3971,8 @@ try{
     assert.ok(stickyDesktop.statsZ<stickyDesktop.headerZ,'desktop sticky tabs stay below the header');
     await review.evaluate(()=>{document.querySelector('#annual-review').scrollTop=0;});
     await review.locator('[data-annual-stat="events"]').click();
-    bars=await readBars();
-    assert.equal(bars.count,8,'wide screen shows the first eight category bars');
-    assert.equal(new Set(bars.labels).size,bars.count,'wide category bars are distinct');
-    assert.ok(bars.size.scroll<=bars.size.client+1,'wide category bars do not overflow');
+    const wideRank=await assertCategoryRank(12,'wide desktop');
+    assert.equal(new Set(wideRank.items.map(item=>item.name)).size,wideRank.items.length,'wide category rows are distinct');
     // Wide desktop preview shows all three annual cards side by side and
     // downloads the active card rather than a fixed/default layout.
     await review.locator('#annual-export').click();
@@ -2950,9 +4089,8 @@ try{
     });
     assert.equal(compactDetail.tracks,1,'320px detail cards fall back to a single column');
     assert.equal(compactDetail.overflow,false,'320px detail cards do not overflow horizontally');
-    const narrowBars=await readBars();
-    assert.equal(narrowBars.count,5,'320px shows five category bars without squeezing');
-    assert.ok(narrowBars.size.scroll<=narrowBars.size.client+1,'320px category bars do not overflow');
+    const narrowRank=await assertCategoryRank(12,'320px');
+    assert.equal(narrowRank.items.length,7,'320px keeps the three-plus-four category rows without squeezing');
     const narrowRest=review.locator('#annual-detail .annual-bar-more');
     assert.doesNotMatch(await narrowRest.textContent(),/其余/,'320px drops the remaining-category lead-in');
     const narrowRestItems=await narrowRest.locator('.annual-bar-more-item').evaluateAll(nodes=>nodes.map(node=>({
@@ -2960,7 +4098,7 @@ try{
      title:node.getAttribute('title')||'',
      icon:Boolean(node.querySelector('use')),
     })));
-    assert.equal(narrowRestItems.length,7,'320px keeps the remaining category data');
+    assert.equal(narrowRestItems.length,5,'320px keeps the remaining category data from rank eight');
     assert.ok(narrowRestItems.every(item=>/^\d+$/.test(item.text)&&item.title.includes(' ')&&item.icon),'320px keeps compact icon-and-count entries with full names in hints');
     assert.ok(await review.locator('#annual-detail .annual-performance-panel').isVisible(),'320px keeps the performance panel');
     assert.equal(await review.locator('#annual-detail .annual-detail-head, #annual-detail .annual-detail-change').count(),0,'320px drops visible detail heading and year-over-year note');
@@ -2969,7 +4107,7 @@ try{
     assert.equal(await review.locator('#annual-detail-unit').textContent(),'单位：件');
     assert.ok(await review.locator('#annual-detail-unit').evaluate(node=>node.classList.contains('sr-only')),'320px keeps the unit hint screen-reader only');
     assert.equal(await review.locator('#annual-detail').evaluate(node=>/比(?:上年|上年同期)(?:多|少)|与上年(?:同期)?持平/.test(node.innerText)),false,'320px keeps no year-over-year copy');
-    assert.equal(await review.locator('#annual-detail .annual-bar').first().evaluate(node=>parseFloat(getComputedStyle(node).borderTopWidth)),0,'ranking entries are not individually framed');
+    assert.equal(await review.locator('#annual-detail .annual-category-item').first().evaluate(node=>parseFloat(getComputedStyle(node).borderTopWidth)),0,'ranking entries are not individually framed');
     await review.locator('[data-annual-stat="events"]').click();
     assert.ok(await overview.isVisible());
     assert.ok(await overview.evaluate(node=>node.scrollWidth<=node.clientWidth+1),'overview cards fit at 320px');
@@ -3246,7 +4384,10 @@ try{
      const legend=panel.querySelector('.annual-heatmap-legend');
      const weeks=[...panel.querySelectorAll('.annual-year-week-number')].map(node=>{
       const rect=node.getBoundingClientRect();
-      return {text:node.textContent,current:node.classList.contains('is-current-week'),visible:getComputedStyle(node).visibility!=='hidden',left:rect.left,right:rect.right,top:rect.top};
+      const range=document.createRange();
+      range.selectNodeContents(node);
+      const textRect=range.getBoundingClientRect();
+      return {text:node.textContent,current:node.classList.contains('is-current-week'),visible:getComputedStyle(node).visibility!=='hidden',left:rect.left,right:rect.right,top:rect.top,textLeft:textRect.left,textRight:textRect.right};
      });
      return {
       days:['2024-01-10','2024-01-11','2024-01-12','2024-01-13','2024-01-14','2024-01-15','2024-01-16','2024-01-17'].map(date=>[date,read(date)]),
@@ -3254,28 +4395,41 @@ try{
       swatches:[...legend.querySelectorAll('i.is-level-active')].map(node=>({strength:node.style.getPropertyValue('--heat-strength'),background:getComputedStyle(node).backgroundColor})),
       weeks,
       weekCount:weeks.length,
+      outside:panel.querySelectorAll('.annual-heatmap-cell.is-outside').length,
+      blank:panel.querySelectorAll('.annual-heatmap-cell.is-blank').length,
      };
     });
     const expectedCounts=[1,2,3,4,6,7,8];
     assert.deepEqual(yearScale.days.slice(0,7).map(([,day])=>day.count),expectedCounts,'year heatmap keeps exact daily counts');
-    assert.deepEqual(yearScale.days.slice(0,7).map(([,day])=>parseInt(day.strength,10)),[28,39,49,59,80,90,100],'each count gets a continuous stronger shade');
+    assert.deepEqual(yearScale.days.slice(0,7).map(([,day])=>parseInt(day.strength,10)),[30,40,50,60,80,90,100],'each count maps continuously between the shared period minimum and maximum');
     assert.equal(yearScale.days[6][1].strong,true);
     assert.equal(yearScale.days[3][1].strong,false);
     assert.notEqual(yearScale.days[0][1].background,yearScale.days[6][1].background,'count 1 and the maximum render different shades');
+    assert.notEqual(yearScale.days[0][1].background,yearScale.days[7][1].background,'one active day is clearly darker than the zero fill');
     assert.equal(yearScale.days[7][1].count,0);
     assert.equal(yearScale.days[7][1].zero,true,'zero days stay distinct from active days');
     assert.equal(yearScale.days[7][1].strength,'');
     assert.equal(yearScale.legendText.includes('8 件'),true,'legend follows the actual maximum of eight');
     assert.doesNotMatch(yearScale.legendText,/2–3|4–6|7 件以上/,'legend drops fixed ranges');
     assert.equal(yearScale.swatches.length,8,'legend exposes every count up to the actual maximum');
+    assert.equal(yearScale.outside,0,'full-year period has no out-of-range cells');
+    assert.ok(yearScale.blank>0,'full-year grid keeps trailing blank padding cells');
+    assert.doesNotMatch(yearScale.legendText,/范围外/,'full-year legend hides the out-of-range key when it never appears');
     assert.equal(new Set(yearScale.swatches.map(item=>item.strength)).size,8,'legend shades advance with every count');
     assert.equal(new Set(yearScale.swatches.map(item=>item.background)).size,8,'legend shades are visually distinct');
     assert.equal(yearScale.weekCount,53);
-    assert.equal(yearScale.weeks.filter(week=>week.visible).length<yearScale.weekCount,true,'narrow screen hides alternate week labels');
+    const adjacentTextOverlaps=yearScale.weeks.map((week,index)=>{
+     const prev=yearScale.weeks[index-1];
+     return prev&&Math.abs(week.top-prev.top)<2&&week.textLeft<prev.textRight-0.01;
+    });
+    if(adjacentTextOverlaps.some(Boolean))
+     assert.ok(yearScale.weeks.filter(week=>week.visible).length<yearScale.weekCount,'narrow screen hides alternate week labels when text overlaps');
+    else
+     assert.equal(yearScale.weeks.filter(week=>week.visible).length,yearScale.weekCount,'narrow screen shows every week label when text fits');
     const visibleWeeks=yearScale.weeks.filter(week=>week.visible);
     for(let index=1;index<visibleWeeks.length;index++){
      if(Math.abs(visibleWeeks[index].top-visibleWeeks[index-1].top)<2)
-      assert.ok(visibleWeeks[index].left>=visibleWeeks[index-1].right-1,'visible week labels do not overlap');
+      assert.ok(visibleWeeks[index].textLeft>=visibleWeeks[index-1].textRight-0.01,'visible week labels do not overlap');
     }
     const currentWeek=yearScale.weeks.find(week=>week.current);
     assert.ok(currentWeek&&currentWeek.visible&&currentWeek.text==='53','the current week stays labeled and visible');
@@ -3291,13 +4445,15 @@ try{
        const right=Math.max(...monthCells.map(cell=>cell.getBoundingClientRect().right));
        const rect=label.getBoundingClientRect();
        return {
-        text,center:(rect.left+rect.right)/2,expected:(left+right)/2,left:rect.left,right:rect.right,top:rect.top,
+        text,title:label.getAttribute('title')||'',center:(rect.left+rect.right)/2,expected:(left+right)/2,left:rect.left,right:rect.right,top:rect.top,
         within:rect.left>=bandBox.left-1&&rect.right<=bandBox.right+1,
        };
       });
      });
     });
     assert.equal(monthCenters.length,12,'full-year heatmap keeps twelve month labels');
+    assert.ok(monthCenters.every(item=>/^\d{1,2}月$/.test(item.text)),'single-year month labels add no year');
+    assert.ok(monthCenters.every(item=>item.title==='2024年'+Number(item.text.match(/(\d+)月/)[1])+'月'),'month label hover keeps the full year and month');
     assert.ok(monthCenters.every(item=>Math.abs(item.center-item.expected)<1.5&&item.within),'month labels center over each month actual week span');
     for(let index=1;index<monthCenters.length;index++){
      if(Math.abs(monthCenters[index].top-monthCenters[index-1].top)<2)
@@ -3316,7 +4472,7 @@ try{
       strong:cell.classList.contains('is-strong'),
      };
     });
-    assert.equal(januaryScale.swatches,8,'January month heatmap follows its visible maximum of eight');
+    assert.equal(januaryScale.swatches,8,'January month heatmap follows the shared period range');
     assert.equal(januaryScale.strength,'100%');
     assert.equal(januaryScale.strong,true);
     await page.locator('#annual-months button').nth(1).click();
@@ -3334,10 +4490,10 @@ try{
       day10:read('2024-02-10'),day11:read('2024-02-11'),
      };
     });
-    assert.deepEqual(februaryScale.swatches,['1 件','2 件'],'a month whose maximum is below seven scales to that visible maximum');
-    assert.equal(februaryScale.legendText.includes('7 件'),false);
-    assert.equal(februaryScale.day10.strength,'59%');
-    assert.equal(februaryScale.day11.strength,'100%');
+    assert.deepEqual(februaryScale.swatches,['1 件','2 件','3 件','4 件','5 件','6 件','7 件','8 件'],'every month uses the same shared period scale');
+    assert.equal(februaryScale.legendText.includes('7 件'),true);
+    assert.equal(februaryScale.day10.strength,'30%');
+    assert.equal(februaryScale.day11.strength,'40%');
     await page.locator('[data-annual-stat="events"]').click();
     await page.locator('#annual-months button').first().click();
     await page.locator('#annual-month-detail [data-annual-month-event]').first().waitFor();
@@ -3421,6 +4577,9 @@ try{
     await page.locator('#annual-range-to').dispatchEvent('change');
     await page.locator('[data-annual-stat="days"]').click();
     await page.locator('#annual-detail .annual-year-heatmap').waitFor();
+    assert.equal(await page.locator('#annual-year-distribution').count(),0,'a single-year custom period hides the yearly distribution');
+    assert.equal(await page.locator('#annual-years .annual-year-bar').count(),0,'a single-year custom period renders no yearly bars');
+    assert.doesNotMatch(await page.locator('#annual-detail').innerText(),/年度分布/,'a single-year custom period keeps no empty distribution section');
     const customHeat=await page.evaluate(()=>{
      const panel=document.querySelector('#annual-detail .annual-year-heatmap');
      const read=date=>{
@@ -3446,6 +4605,29 @@ try{
     assert.equal(customHeat.zero.countText,'0');
     assert.equal(customHeat.active.strength,'100%');
     assert.match(customHeat.legend,/范围外/);
+    await page.locator('[data-annual-stat="events"]').click();
+    const sparseCategories=await page.evaluate(()=>{
+     const module=document.querySelector('#annual-detail .annual-side-module');
+     const items=[...module.querySelectorAll('.annual-category-item')];
+     return {
+      count:items.length,
+      top:items.every(item=>item.classList.contains('is-top')),
+      names:items.map(item=>item.querySelector('.annual-category-name')?.textContent.trim()||''),
+      more:module.querySelectorAll('.annual-bar-more-item').length,
+      bars:module.querySelectorAll('.annual-bars, .annual-bar, .annual-bar-stem').length,
+      overflow:module.scrollWidth>module.clientWidth+1,
+      sameRow:items.length<2||items.every(item=>Math.abs(item.getBoundingClientRect().top-items[0].getBoundingClientRect().top)<=1),
+      fits:items.every(item=>item.scrollWidth<=item.clientWidth+1),
+     };
+    });
+    assert.equal(sparseCategories.count,2,'fewer than three categories render only the actual categories');
+    assert.equal(sparseCategories.top,true,'all categories under three use the top rank treatment');
+    assert.ok(sparseCategories.names.length===2&&sparseCategories.names.every(Boolean),'sparse category rows keep their names');
+    assert.equal(sparseCategories.more,0,'fewer than eight categories keep no compact remainder');
+    assert.equal(sparseCategories.bars,0,'sparse categories keep no bar chart');
+    assert.equal(sparseCategories.overflow,false,'sparse category rows fit the narrow card');
+    assert.equal(sparseCategories.sameRow,true,'fewer categories share the actual row count');
+    assert.equal(sparseCategories.fits,true,'sparse category rows keep their content inside');
     await page.setViewportSize({width:1280,height:900});
     await page.locator('#annual-year-select').selectOption('2024');
     await page.waitForFunction(()=>document.querySelector('#annual-review').dataset.year==='2024');
@@ -3496,11 +4678,37 @@ try{
       const first=layout.cards.find(card=>/annual-first-places/.test(card.className));
       assert.ok(top,'places wide layout keeps the top-place card');
       assert.ok(Math.abs(layout.summary.width-top.width)<1,'places summary and top-place cards have equal widths');
-      assert.ok(Math.abs(layout.summary.top-top.top)<2&&layout.summary.right<=top.left+1,'places summary and top-place cards sit side by side in reading order');
-      if(first){
-       assert.ok(first.top>=Math.max(layout.summary.bottom,top.bottom)-1,'places first-record card follows the paired cards');
-       assert.ok(first.left<=layout.summary.left+1&&first.right>=top.right-1,'unpaired first-record card uses the full width');
-      }
+     assert.ok(Math.abs(layout.summary.top-top.top)<2&&layout.summary.right<=top.left+1,'places summary and top-place cards sit side by side in reading order');
+     if(first){
+      assert.ok(Math.abs(first.width-top.width)<1,'first-record card matches the top-place card width at half page width');
+      assert.ok(Math.abs(first.left-top.left)<1,'first-record card sits in the same column as the top-place card');
+      assert.ok(first.top>=top.bottom-1,'first-record card sits below the top-place card');
+      assert.ok(Math.abs((first.top-top.bottom)-10)<=2,'first-record card follows the top-place card with the shared column gap');
+      const beforeDetail=await page.evaluate(()=>{
+       const rect=node=>{const r=node.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height};};
+       return {
+        summary:rect(document.querySelector('#annual-summary')),
+        top:rect(document.querySelector('#annual-detail .annual-side-module')),
+        first:rect(document.querySelector('.annual-first-places')),
+       };
+      });
+      await page.locator('#annual-months button').first().click();
+      await page.locator('#annual-month-detail').waitFor({state:'visible'});
+      const withMonthDetail=await page.evaluate(()=>{
+       const rect=node=>{const r=node.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height};};
+       return {
+        summary:rect(document.querySelector('#annual-summary')),
+        top:rect(document.querySelector('#annual-detail .annual-side-module')),
+        first:rect(document.querySelector('.annual-first-places')),
+       };
+      });
+      assert.ok(withMonthDetail.summary.height>beforeDetail.summary.height+10,'expanding monthly places grows only the monthly distribution column');
+      assert.ok(Math.abs(withMonthDetail.first.top-beforeDetail.first.top)<=1.5,'first-record card does not move when monthly distribution grows');
+      assert.ok(Math.abs((withMonthDetail.first.top-withMonthDetail.top.bottom)-10)<=2,'first-record card remains directly under top places');
+      assert.ok(withMonthDetail.first.top<withMonthDetail.summary.bottom,'first-record card stays beside the taller monthly distribution instead of being pushed below it');
+      await page.locator('#annual-months button').first().click();
+      await page.locator('#annual-month-detail').waitFor({state:'hidden'});
+     }
      }
      if(key==='days'){
       const wideHeat=await page.evaluate(()=>{
@@ -3536,38 +4744,219 @@ try{
      }
     }
     await page.locator('#annual-year-select').selectOption('range');
-    await page.locator('#annual-range-from').fill('2024-12-31');
-    await page.locator('#annual-range-to').fill('2025-01-01');
+    await page.locator('#annual-range-from').fill('2022-12-31');
+    await page.locator('#annual-range-to').fill('2023-01-01');
     await page.locator('#annual-range-to').dispatchEvent('change');
-    await page.waitForFunction(()=>document.querySelector('#annual-overview-table tbody tr')?.innerText.includes('2024年'));
+    await page.waitForFunction(()=>document.querySelector('#annual-overview-table tbody tr')?.innerText.includes('2022年'));
+    const customYears=await page.evaluate(()=>({
+      title:document.querySelector('#annual-year-title')?.textContent.trim()||'',
+      years:[...document.querySelectorAll('#annual-years .annual-year-bar')].map(node=>({
+        year:node.dataset.annualYear,label:node.getAttribute('aria-label')||'',title:node.getAttribute('title')||'',
+        short:node.querySelector('.annual-year-label')?.textContent.trim()||'',text:node.textContent.trim(),
+        top:node.getBoundingClientRect().top,left:node.getBoundingClientRect().left,right:node.getBoundingClientRect().right,
+      })),
+      unit:document.querySelector('#annual-detail-unit')?.textContent||'',
+    }));
+    const customYearsFit=await page.locator('#annual-years').evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth}));
+    assert.equal(customYears.title,'年度分布','custom periods add the yearly distribution above the monthly chart');
+    assert.deepEqual(customYears.years.map(item=>item.year),['2022','2023'],'yearly distribution lists natural years in ascending order');
+    assert.ok(customYears.years.every(item=>item.label.startsWith(item.year+'年，')&&item.title===item.label),'yearly bars expose full years in aria and hover hints');
+    assert.deepEqual(customYears.years.map(item=>item.short),["'22","'23"],'yearly bar labels shorten to two-digit years');
+    assert.ok(customYears.years.every(item=>item.short==="'"+item.year.slice(-2)&&!item.text.includes(item.year+'年')),'visible yearly labels use the short year form');
+    assert.ok(customYears.years.every(item=>Math.abs(item.top-customYears.years[0].top)<=1),'yearly bars share a single row');
+    assert.ok(customYearsFit.scroll<=customYearsFit.client+1,'yearly bars fit the container without wrapping overflow');
     await page.locator('[data-annual-stat="days"]').click();
     await page.locator('#annual-detail .annual-year-heatmap').waitFor();
+    assert.match(await page.locator('#annual-years .annual-year-bar').first().getAttribute('aria-label'),/^2022年，\d+ 天$/,'yearly distribution switches units with the metric');
     const crossYearWeek=await page.evaluate(()=>{
      const panel=document.querySelector('#annual-detail .annual-year-heatmap');
-     const cell1=panel.querySelector('[data-heat-date="2024-12-31"]');
-     const cell2=panel.querySelector('[data-heat-date="2025-01-01"]');
+     const cell1=panel.querySelector('[data-heat-date="2022-12-31"]');
+     const cell2=panel.querySelector('[data-heat-date="2023-01-01"]');
      const columnOf=cell=>{
       const wrap=cell.closest('.annual-year-weeks');
       return Math.floor([...wrap.children].indexOf(cell)/7);
      };
      const labels=[...panel.querySelectorAll('.annual-year-week-number')].map(node=>({text:node.textContent.trim(),current:node.classList.contains('is-current-week')}));
+     const monthNodes=[...panel.querySelectorAll('.annual-year-month')];
      return {
       col1:columnOf(cell1),col2:columnOf(cell2),
       week1:cell1.dataset.yearWeek,week2:cell2.dataset.yearWeek,
       aria1:cell1.getAttribute('aria-label')||'',aria2:cell2.getAttribute('aria-label')||'',
+      title1:cell1.getAttribute('title')||'',title2:cell2.getAttribute('title')||'',
       labels,
-      monthLabels:[...panel.querySelectorAll('.annual-year-month')].map(node=>node.textContent.trim()),
+      monthLabels:monthNodes.map(node=>node.textContent.trim()),
+      monthTitles:monthNodes.map(node=>node.getAttribute('title')||''),
      };
     });
     assert.equal(crossYearWeek.col1,crossYearWeek.col2,'cross-year dates share one compact week column');
     assert.equal(crossYearWeek.week1,'53');
     assert.equal(crossYearWeek.week2,'01');
-    assert.match(crossYearWeek.aria1,/2024年12月31日，第 53 周/);
-    assert.match(crossYearWeek.aria2,/2025年1月1日，第 1 周/);
-    const crossLabel=crossYearWeek.labels.find(label=>label.current);
-    assert.ok(crossLabel&&crossLabel.text.includes('53')&&crossLabel.text.includes('01')&&!crossLabel.text.includes('54'),'cross-year week label keeps both year-relative numbers in one column');
-    assert.equal(crossYearWeek.labels.filter(label=>label.text.includes('/')).length,1,'cross-year boundary stays one week column');
-    assert.deepEqual(crossYearWeek.monthLabels,['2024年12月','2025年1月'],'cross-year month labels keep both years');
+    assert.match(crossYearWeek.aria1,/2022年12月31日，第 53 周/);
+    assert.match(crossYearWeek.aria2,/2023年1月1日，第 1 周/);
+    assert.equal(crossYearWeek.title1,crossYearWeek.aria1,'cross-year date hover keeps the full date');
+    assert.equal(crossYearWeek.title2,crossYearWeek.aria2,'cross-year date hover keeps the full date');
+    assert.ok(!crossYearWeek.labels.some(label=>label.text.includes('53')||label.text.includes('/')),'cross-year shared week label drops the previous year 53');
+    assert.equal(crossYearWeek.labels.filter(label=>label.text==='01').length,1,'cross-year shared week label shows only 01');
+    assert.equal(crossYearWeek.labels.filter(label=>label.text.includes('/')).length,0,'cross-year boundary stays one week column');
+    assert.deepEqual(crossYearWeek.monthLabels,['2022年12月','2023年1月'],'multi-year half-year starts show four-digit year and month');
+    assert.deepEqual(crossYearWeek.monthTitles,['2022年12月','2023年1月'],'cross-year month label hover keeps full years');
+    const crossBands=await page.evaluate(()=>{
+     const panel=document.querySelector('#annual-detail .annual-year-heatmap');
+     const dates=[...panel.querySelectorAll('.annual-heatmap-cell[data-heat-date]')].map(cell=>cell.dataset.heatDate);
+     return {
+      bands:[...panel.querySelectorAll('.annual-year-band')].map(band=>({
+       months:[...band.querySelectorAll('.annual-year-month')].map(node=>node.textContent.trim()),
+       weeks:band.querySelectorAll('.annual-year-week-number').length,
+      })),
+      dates,
+      outside:panel.querySelectorAll('.annual-heatmap-cell.is-outside').length,
+      legend:panel.querySelector('.annual-heatmap-legend')?.textContent||'',
+     };
+    });
+    assert.deepEqual(crossBands.bands.map(band=>band.months),[['2022年12月'],['2023年1月']],'cross-year range splits into aligned half-year bands');
+    assert.equal(crossBands.dates.length,new Set(crossBands.dates).size,'cross-year half-year bands keep every touched date once');
+    assert.equal(crossBands.dates.length,62,'cross-year half-year bands keep all dates of both touched months');
+    assert.ok(crossBands.bands.every(band=>band.weeks<=28),'at most 28 week columns stay in each band');
+    assert.ok(crossBands.outside>0,'custom partial months can render out-of-range dates');
+    assert.match(crossBands.legend,/范围外/,'out-of-range key appears when out-of-range cells actually exist');
+    await page.locator('#annual-range-from').fill('2022-12-01');
+    await page.locator('#annual-range-to').fill('2023-01-31');
+    await page.locator('#annual-range-to').dispatchEvent('change');
+    await page.waitForFunction(()=>document.querySelectorAll('#annual-detail .annual-year-heatmap [data-heat-date="2022-12-01"]').length===1);
+    const fullMonthHeat=await page.evaluate(()=>{
+     const panel=document.querySelector('#annual-detail .annual-year-heatmap');
+     return {
+      dates:panel.querySelectorAll('.annual-heatmap-cell[data-heat-date]').length,
+      outside:panel.querySelectorAll('.annual-heatmap-cell.is-outside').length,
+      blank:panel.querySelectorAll('.annual-heatmap-cell.is-blank').length,
+      future:panel.querySelectorAll('.annual-heatmap-cell.is-future').length,
+      legend:panel.querySelector('.annual-heatmap-legend')?.textContent||'',
+     };
+    });
+    assert.equal(fullMonthHeat.dates,62,'full-month custom range keeps both complete months');
+    assert.equal(fullMonthHeat.outside,0,'full calendar months have no out-of-range dates');
+    assert.ok(fullMonthHeat.blank>0,'cross-year month grid keeps leading or trailing blank padding cells');
+    assert.equal(fullMonthHeat.future,0,'past full-month range has no future cells');
+    assert.doesNotMatch(fullMonthHeat.legend,/范围外/,'out-of-range key hides when only padding blanks remain');
+    assert.doesNotMatch(fullMonthHeat.legend,/未来/,'future key hides when the range has no future days');
+    await page.locator('#annual-range-from').fill('2022-11-15');
+    await page.locator('#annual-range-to').fill('2024-02-10');
+    await page.locator('#annual-range-to').dispatchEvent('change');
+    await page.waitForFunction(()=>document.querySelectorAll('#annual-detail .annual-year-heatmap [data-heat-date="2024-02-29"]').length===1);
+    const multiYearHeat=await page.evaluate(()=>{
+     const panel=document.querySelector('#annual-detail .annual-year-heatmap');
+     const rangeBox=node=>{
+      const range=document.createRange();
+      range.selectNodeContents(node);
+      const rect=range.getBoundingClientRect();
+      return {left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom};
+     };
+     const columnOf=cell=>{
+      const wrap=cell.closest('.annual-year-weeks');
+      return Math.floor([...wrap.children].indexOf(cell)/7);
+     };
+     const cell2022=panel.querySelector('[data-heat-date="2022-12-31"]');
+     const cell2023=panel.querySelector('[data-heat-date="2023-01-01"]');
+     const sharedWeek=cell2022?.closest('.annual-year-band')?.querySelectorAll('.annual-year-week-number')[columnOf(cell2022)]?.textContent.trim()||'';
+     const labels=[...panel.querySelectorAll('.annual-year-week-number')].map(node=>({
+      text:node.textContent.trim(),visible:getComputedStyle(node).visibility!=='hidden',box:rangeBox(node),current:node.classList.contains('is-current-week'),
+     }));
+     return {
+      bands:[...panel.querySelectorAll('.annual-year-band')].map(band=>({
+       months:[...band.querySelectorAll('.annual-year-month')].map(node=>({text:node.textContent.trim(),title:node.getAttribute('title')||''})),
+       weeks:band.querySelectorAll('.annual-year-week-number').length,
+      })),
+      labels,
+      sharedColumns:[columnOf(cell2022),columnOf(cell2023)],
+      sharedWeek,
+      sharedCell:panel.querySelector('[data-heat-date="2022-12-26"]')?.getAttribute('aria-label')||'',
+      sharedTitle:panel.querySelector('[data-heat-date="2022-12-26"]')?.getAttribute('title')||'',
+     };
+    });
+    assert.deepEqual(multiYearHeat.bands.map(band=>band.months.map(month=>month.text)),[
+      ['2022年11月','12月'],
+      ['2023年1月','2月','3月','4月','5月','6月'],
+      ['2023年7月','8月','9月','10月','11月','12月'],
+      ['2024年1月','2月'],
+    ],'later months in the same half-year shorten to month only');
+    assert.deepEqual(multiYearHeat.bands.flatMap(band=>band.months.map(month=>month.title)),[
+      '2022年11月','2022年12月',
+      '2023年1月','2023年2月','2023年3月','2023年4月','2023年5月','2023年6月',
+      '2023年7月','2023年8月','2023年9月','2023年10月','2023年11月','2023年12月',
+      '2024年1月','2024年2月',
+    ],'multi-year month hover keeps the full year and month');
+    assert.deepEqual(multiYearHeat.bands.map(band=>band.weeks),[8,26,27,9],'multi-year bands follow the January and July half-year boundaries');
+    assert.ok(multiYearHeat.bands.every(band=>band.weeks<=28),'multi-year bands stay within 28 weeks');
+    assert.deepEqual(multiYearHeat.sharedColumns[0],multiYearHeat.sharedColumns[1],'multi-year cross-year dates share one week column');
+    assert.equal(multiYearHeat.sharedWeek,'01','multi-year cross-year column shows only 01');
+    assert.ok(!multiYearHeat.labels.some(label=>label.text.includes('/')),'multi-year week labels never stack two year-relative numbers');
+    assert.match(multiYearHeat.sharedCell,/2022年12月26日，第 53 周/,'cross-year cells keep the exact week in aria');
+    assert.equal(multiYearHeat.sharedTitle,multiYearHeat.sharedCell,'cross-year cells keep the exact week in title');
+    assert.equal(multiYearHeat.labels.every(label=>label.visible),true,'1280 multi-year heatmap shows every week label');
+    const visibleOverlap=multiYearHeat.labels.filter(label=>label.visible).some((label,index,list)=>{
+     const prev=list[index-1];
+     return prev&&Math.abs(label.box.top-prev.box.top)<2&&label.box.left<prev.box.right-0.01;
+    });
+    assert.equal(visibleOverlap,false,'1280 multi-year week label text never overlaps');
+    const readYearBars=()=>page.evaluate(()=>{
+     const bars=[...document.querySelectorAll('#annual-years .annual-year-bar')];
+     const container=document.querySelector('#annual-years');
+     return {
+      bars:bars.map(node=>{
+       const box=node.getBoundingClientRect(),label=node.querySelector('.annual-year-label');
+       return {
+        year:node.dataset.annualYear,short:label?.textContent.trim()||'',aria:node.getAttribute('aria-label')||'',title:node.getAttribute('title')||'',
+        top:box.top,left:box.left,right:box.right,width:box.width,labelScroll:label?.scrollWidth||0,labelClient:label?.clientWidth||0,
+       };
+      }),
+      client:container?.clientWidth||0,scroll:container?.scrollWidth||0,
+     };
+    });
+    const wideYears=await readYearBars();
+    assert.equal(wideYears.bars.length,3,'multi-year custom period lists every natural year');
+    assert.deepEqual(wideYears.bars.map(item=>item.short),["'22","'23","'24"],'multi-year labels abbreviate each natural year');
+    assert.ok(wideYears.bars.every(item=>item.title===item.aria&&item.title.startsWith(item.year+'年，')),'year bars keep full years in hover and aria labels');
+    assert.ok(wideYears.bars.every(item=>Math.abs(item.top-wideYears.bars[0].top)<=1),'1280 yearly bars share a single row');
+    assert.ok(wideYears.scroll<=wideYears.client+1,'1280 yearly bars fit on one row without overflow');
+    await page.setViewportSize({width:320,height:700});
+    await page.waitForFunction(()=>document.querySelector('#annual-detail .annual-year-heatmap .annual-year-band')?.getBoundingClientRect().width<300);
+    const narrowMultiYear=await page.evaluate(()=>{
+     const panel=document.querySelector('#annual-detail .annual-year-heatmap');
+     const box=node=>{
+      const range=document.createRange();
+      range.selectNodeContents(node);
+      const rect=range.getBoundingClientRect();
+      return {left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom};
+     };
+     return [...panel.querySelectorAll('.annual-year-band')].map(band=>{
+      const labels=[...band.querySelectorAll('.annual-year-week-number')].map(node=>({
+        text:node.textContent.trim(),visible:getComputedStyle(node).visibility!=='hidden',box:box(node),
+       }));
+       const visibleIndices=labels.map((label,index)=>label.visible?index:-1).filter(index=>index>=0);
+       const visibleLabels=labels.filter(label=>label.visible);
+       return {
+        total:labels.length,
+        visible:visibleLabels.length,
+        overlap:visibleLabels.some((label,index)=>index>0&&Math.abs(label.box.top-visibleLabels[index-1].box.top)<2&&label.box.left<visibleLabels[index-1].box.right-0.01),
+        gaps:visibleIndices.slice(1).map((value,index)=>value-visibleIndices[index]),
+        firstVisible:labels[0]?.visible||false,
+       };
+     });
+    });
+    assert.ok(narrowMultiYear.some(band=>band.visible<band.total&&band.visible>0),'320 multi-year bands show every other week label instead of hiding all');
+    assert.ok(narrowMultiYear.every(band=>!band.overlap),'320 multi-year visible week labels never overlap');
+    const narrowYears=await readYearBars();
+    assert.equal(narrowYears.bars.length,3,'320 keeps all natural years in the yearly distribution');
+    assert.ok(narrowYears.bars.every(item=>Math.abs(item.top-narrowYears.bars[0].top)<=1),'320 yearly bars share a single row');
+    assert.ok(narrowYears.scroll<=narrowYears.client+1,'320 yearly bars fit without horizontal overflow');
+    assert.ok(narrowYears.bars.every(item=>item.labelScroll<=item.labelClient+1),'320 short year labels are not clipped');
+    assert.ok(narrowYears.bars.every((item,index)=>narrowYears.bars.slice(index+1).every(other=>item.right<=other.left+1||other.right<=item.left+1)),'320 yearly bars do not overlap');
+    assert.ok(narrowMultiYear.filter(band=>band.visible<band.total).every(band=>band.gaps.every(gap=>gap>=2)),'320 multi-year week labels alternate columns');
+    assert.ok(narrowMultiYear.every(band=>band.firstVisible),'320 multi-year bands keep their first week label');
+    await page.setViewportSize({width:1280,height:900});
+    await page.waitForFunction(()=>[...document.querySelectorAll('#annual-detail .annual-year-heatmap .annual-year-week-number')].every(node=>!node.classList.contains('is-week-hidden')));
+    const restoredMultiYear=await page.evaluate(()=>[...document.querySelectorAll('#annual-detail .annual-year-heatmap .annual-year-week-number')].filter(node=>getComputedStyle(node).visibility!=='hidden').length);
+    assert.equal(restoredMultiYear,await page.locator('#annual-detail .annual-year-heatmap .annual-year-week-number').count(),'1280 redraw restores every multi-year week label after a narrow width');
    } finally {
     await page.close();
    }
@@ -3658,8 +5047,9 @@ try{
     await page.waitForFunction(()=>{const b=document.querySelector('#annual-export');return b&&!b.disabled;},null,{timeout:20000});
     const globalPanel=page.locator('[data-annual-map-panel="global"]');
     assert.equal(await globalPanel.count(),1,'overseas visits add a standalone global footprint card');
-    assert.match(await globalPanel.locator('h3').textContent(),/^全球足迹：1 个国家\/地区 · 1 个地点$/);
-    assert.match(await globalPanel.locator('.annual-overseas-places').textContent(),/日本/,'global card lists visited overseas places');
+    assert.match(await globalPanel.locator('h3').textContent(),/^全球足迹：1 个国家\/地区$/,'global heading drops the place count');
+    assert.equal(await globalPanel.locator('.annual-overseas-places').count(),0,'global card removes the duplicate place list');
+    assert.match(await globalPanel.locator('#annual-global-map').getAttribute('aria-label'),/日本/,'global canvas aria-label keeps overseas details');
     assert.ok(await globalPanel.locator('#annual-global-map').isVisible(),'global footprint draws its own map canvas');
     const nationalPanel=page.locator('[data-annual-map-panel="china"]');
     assert.doesNotMatch(await nationalPanel.textContent(),/境外|国家\/地区/,'national footprint removes overseas and country labels');
@@ -3671,11 +5061,22 @@ try{
     );
     const firstRecord=page.locator('.annual-first-places');
     assert.match(await page.locator('#annual-new').textContent(),/^首次记录 \d+ 个$/,'first-record heading omits the percentage');
-    assert.ok(await firstRecord.locator('[data-annual-new-place]').count()>=40,'long first-record list keeps every new place');
+    const firstTotal=Number((await page.locator('#annual-new').textContent()).match(/^首次记录 (\d+) 个$/)?.[1]);
+    assert.ok(firstTotal>=40,'first-record heading keeps the full count');
+    assert.equal(await firstRecord.locator('[data-annual-new-place]').count(),firstTotal,'first-record list keeps every new place');
     assert.equal(await firstRecord.locator('.places-text b').first().evaluate(node=>getComputedStyle(node).fontWeight),'400','long first-record list keeps normal body weight');
     assert.equal(await firstRecord.locator('.place-meta').count(),0,'long first-record rows keep only place names');
-    const listBox=await firstRecord.locator('.places-list').evaluate(node=>({scroll:node.scrollHeight,client:node.clientHeight}));
-    assert.ok(listBox.scroll>listBox.client+50,'first-record list keeps its own bounded scroll area');
+    const firstList=firstRecord.locator('.places-list');
+    const rowHeight=await firstRecord.locator('.places-item').first().evaluate(node=>node.getBoundingClientRect().height);
+    const listBox=await firstList.evaluate(node=>({scroll:node.scrollHeight,client:node.clientHeight,overflow:getComputedStyle(node).overflowY}));
+    assert.ok(Math.abs(listBox.client-rowHeight*5)<=2,'first-record viewport shows at most five rows');
+    assert.ok(listBox.scroll>listBox.client+rowHeight,'first-record list scrolls vertically for further rows');
+    assert.match(listBox.overflow,/auto|scroll/,'first-record list keeps an internal scroll container');
+    await firstList.evaluate(node=>{node.scrollTop=node.scrollHeight;});
+    assert.ok(await firstRecord.locator('[data-annual-new-place]').last().evaluate(node=>{
+     const list=node.closest('.places-list').getBoundingClientRect(),row=node.getBoundingClientRect();
+     return row.bottom<=list.bottom+1&&row.top>=list.top-1;
+    }),'last first-record entry becomes reachable by scrolling the viewport');
     const scrollEnd=await page.evaluate(()=>{
      const dialog=document.querySelector('#annual-review');
      const source=dialog.querySelector('.annual-map-source');
