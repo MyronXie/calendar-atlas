@@ -48,7 +48,8 @@ async function until(ready, description) {
 function slideReady(label) {
  const index = ['card', 'national', 'shanghai'].indexOf(label) + 1;
  return until(() => activeLabel() === label && image.getAttribute('aria-busy') === 'false' &&
-  position.textContent.startsWith(index + ' / 3') && !dialog.classList.contains('annual-grid') &&
+  position.textContent === ['数据洞察', '全国足迹', '上海足迹'][index - 1] + ' ' + index + '/3' &&
+  !dialog.classList.contains('annual-grid') &&
   !$('report-preview-save').disabled, label);
 }
 const result = (label) => {
@@ -80,8 +81,7 @@ test('annual preview removes the layout dropdown and keeps a resettable position
  await open();
  assert.equal(layout.hidden, true, 'annual preview hides the trip layout dropdown');
  assert.deepEqual(options(), [], 'annual preview no longer builds layout options');
- assert.match(position.textContent, /1 \/ 3/);
- assert.equal(position.textContent, '1 / 3');
+  assert.equal(position.textContent, '数据洞察 1/3');
  $('report-preview-prev').click();
  await slideReady('shanghai');
  $('report-preview-next').click();
@@ -89,10 +89,10 @@ test('annual preview removes the layout dropdown and keeps a resettable position
  assert.equal(activeLabel(), 'card');
  key('ArrowRight');
  await slideReady('national');
- assert.match(position.textContent, /2 \/ 3/);
+  assert.equal(position.textContent, '全国足迹 2/3');
  assert.equal(activeLabel(), 'national');
  await open();
- assert.match(position.textContent, /1 \/ 3/);
+  assert.equal(position.textContent, '数据洞察 1/3');
  assert.equal(activeLabel(), 'card');
 });
 
@@ -117,14 +117,14 @@ test('swipes wrap, vertical gestures do not switch, taps advance, while mouse cl
  await slideReady('shanghai');
  assert.equal(activeLabel(), 'shanghai');
  click(image,400);
- assert.match(position.textContent,/3 \/ 3/);
+  assert.equal(position.textContent,'上海足迹 3/3');
  // A new touch starts a fresh tap even after a swipe.
  pointer('down', 150, 150, 'touch');
  pointer('up', 150, 150, 'touch');
  await slideReady('card');
  // Some browsers skip click after a swipe, others deliver it late.
  click(image, 150);
- assert.match(position.textContent,/1 \/ 3/);
+  assert.equal(position.textContent,'数据洞察 1/3');
  await slideReady('card');
  assert.equal(activeLabel(), 'card');
  await open();
@@ -186,7 +186,7 @@ test('wide desktop renders three cards side by side and switching updates downlo
  assert.ok(cards.every((card) => card.querySelector('canvas').getAttribute('aria-hidden') === 'true'));
  assert.equal(cards[0].querySelector('canvas').getAttribute('aria-label'), null);
  assert.equal($('report-preview-save').getAttribute('aria-label'), '下载数据洞察 PNG');
- assert.equal(position.textContent, '1 / 3');
+  assert.equal(position.textContent, '数据洞察 1/3');
  assert.equal(share.hidden, true, 'data insights preview does not expose the extra share button');
  click(cards[1]);
  await until(() => !share.hidden, 'map share');
@@ -236,4 +236,123 @@ test('trip layout options and touch controls remain independent', async () => {
  await layout.onchange();
 
  assert.equal(activeLabel(), 'card');
+});
+
+test('share errors clear on retry, cancel and slide changes while late responses cannot overwrite newer work', async () => {
+ window.innerWidth = 1440;
+ const pending = [];
+ Object.defineProperty(globalThis.navigator, 'share', {
+  value: () => new Promise((resolve, reject) => pending.push({ resolve, reject })),
+  configurable: true,
+ });
+ Object.defineProperty(globalThis.navigator, 'canShare', { value: () => true, configurable: true });
+ Object.defineProperty(globalThis, 'isSecureContext', { value: true, configurable: true });
+ const notices = { card: '数据提示', national: '全国提示', shanghai: '上海提示' };
+ const noticeRender = () =>
+  prepareReportPreview(async (_, key) => ({ ...result(key), notice: notices[key] }), () => '失败');
+ await openReportPreview('回顾 PNG 预览', false, noticeRender);
+ assert.equal(dialog.classList.contains('annual-grid'), true);
+ const cards = [...image.querySelectorAll('.annual-slide-card')];
+ const status = $('report-preview-status');
+ const startShare = async () => {
+  const promise = share.onclick();
+  return { promise, request: pending[pending.length - 1] };
+ };
+ click(cards[1]);
+  await until(() => !share.hidden && position.textContent.startsWith('全国足迹 2/3'), 'national share ready');
+ assert.equal(status.textContent, '全国提示', 'the image notice is shown by default');
+ let shareAttempt = await startShare();
+ shareAttempt.request.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' }));
+ await shareAttempt.promise;
+ assert.equal(status.textContent, '分享不可用，请下载 PNG。');
+ shareAttempt = await startShare();
+ assert.equal(status.textContent, '全国提示', 'retrying share clears the previous error immediately');
+ shareAttempt.request.resolve();
+ await shareAttempt.promise;
+ assert.equal(status.textContent, '全国提示', 'successful retry keeps the image notice');
+ shareAttempt = await startShare();
+ shareAttempt.request.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' }));
+ await shareAttempt.promise;
+ assert.equal(status.textContent, '分享不可用，请下载 PNG。');
+ shareAttempt = await startShare();
+ shareAttempt.request.reject(Object.assign(new Error('cancel'), { name: 'AbortError' }));
+ await shareAttempt.promise;
+ assert.equal(status.textContent, '全国提示', 'cancelling clears the previous share error');
+ shareAttempt = await startShare();
+ shareAttempt.request.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' }));
+ await shareAttempt.promise;
+ assert.equal(status.textContent, '分享不可用，请下载 PNG。');
+ click(cards[2]);
+  await until(() => !share.hidden && position.textContent.startsWith('上海足迹 3/3'), 'shanghai share ready');
+ assert.equal(status.textContent, '上海提示', 'switching images clears the share error and shows the new notice');
+ shareAttempt = await startShare();
+ click(cards[0]);
+  await until(() => position.textContent.startsWith('数据洞察 1/3') && share.hidden, 'card selected');
+ assert.equal(status.textContent, '数据提示');
+ shareAttempt.request.reject(Object.assign(new Error('late'), { name: 'NotAllowedError' }));
+ await shareAttempt.promise;
+ assert.equal(status.textContent, '数据提示', 'a late failure cannot overwrite a newer slide');
+ click(cards[1]);
+  await until(() => !share.hidden && position.textContent.startsWith('全国足迹 2/3'), 'national share ready again');
+ shareAttempt = await startShare();
+ click(cards[0]);
+  await until(() => position.textContent.startsWith('数据洞察 1/3') && share.hidden, 'card selected again');
+ shareAttempt.request.resolve();
+ await shareAttempt.promise;
+ assert.equal(status.textContent, '数据提示', 'a late success cannot overwrite a newer slide');
+});
+
+test('failed map slides show clear states while data insight stays previewable and savable offline', async () => {
+ window.innerWidth = 1440;
+ const renderWithMapFailure = () =>
+  prepareReportPreview(async (_, key) => {
+   if (key !== 'card') throw new Error('地图加载失败，无法生成' + (key === 'national' ? '全国足迹' : '上海足迹') + '。');
+   return result(key);
+  }, () => '失败');
+ await openReportPreview('回顾 PNG 预览', false, renderWithMapFailure);
+ const cards = [...image.querySelectorAll('.annual-slide-card')];
+ assert.equal(cards.length, 3);
+ assert.equal(cards[0].querySelector('canvas') !== null, true, 'data insights still renders when maps fail');
+ assert.ok(cards[1].classList.contains('is-failed') && cards[2].classList.contains('is-failed'));
+ assert.match(cards[1].textContent, /全国足迹/);
+ assert.match(cards[1].textContent, /地图加载失败/);
+ assert.equal(cards[1].getAttribute('aria-label'), '全国足迹，生成失败');
+ assert.equal($('report-preview-save').disabled, false);
+ click(cards[1]);
+  assert.equal($('report-preview-save').disabled, true, 'failed slide cannot be saved as a broken file');
+  assert.match($('report-preview-status').textContent, /全国足迹/);
+  assert.match($('report-preview-status').textContent, /地图加载失败/);
+  const downloads = [];
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => {
+   return 'blob:test';
+  };
+ URL.revokeObjectURL = () => {};
+ const linkClick = window.HTMLAnchorElement.prototype.click;
+ window.HTMLAnchorElement.prototype.click = function () {
+  downloads.push(this.download);
+  };
+  try {
+   click(cards[0]);
+   await until(() => $('report-preview-save').disabled === false, 'data insight selected');
+   await $('report-preview-save').onclick();
+   assert.deepEqual(downloads, ['card.png'], 'single data insight save works offline');
+   window.innerWidth = 390;
+  dialog.close();
+  dialog.onclose();
+  await openReportPreview('回顾 PNG 预览', false, renderWithMapFailure);
+  key('ArrowRight');
+  await until(() => activeLabel() === undefined && image.querySelector('.preview-failed-card'), 'single failed slide');
+  assert.match(image.textContent, /全国足迹/);
+  assert.match(image.textContent, /地图加载失败/);
+  assert.equal($('report-preview-save').disabled, true);
+  key('ArrowLeft');
+  await until(() => activeLabel() === 'card' && image.querySelector('canvas'), 'back to data insight');
+  assert.equal($('report-preview-save').disabled, false);
+ } finally {
+  window.HTMLAnchorElement.prototype.click = linkClick;
+  URL.createObjectURL = originalCreate;
+  URL.revokeObjectURL = originalRevoke;
+ }
 });

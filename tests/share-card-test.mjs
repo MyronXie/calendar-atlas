@@ -9,6 +9,7 @@ function recorderCanvas() {
   texts: [],
   rects: [],
   arcs: [],
+  lines: [],
   strokes: 0,
   strokeStyles: [],
   width: 0,
@@ -26,8 +27,10 @@ function recorderCanvas() {
   globalAlpha: 1,
   imageSmoothingQuality: '',
   _rect: null,
+  _path: [],
   beginPath() {
    this._rect = null;
+   this._path = [];
   },
   roundRect(x, y, width, height) {
    this._rect = { x, y, width, height };
@@ -48,10 +51,10 @@ function recorderCanvas() {
    canvas.rects.push({ color: this.fillStyle, x, y, width, height });
   },
   fillText(text, x, y) {
-   canvas.texts.push({ text: String(text), x, y, font: this.font, align: this.textAlign });
+   canvas.texts.push({ text: String(text), x, y, font: this.font, align: this.textAlign, color: this.fillStyle });
   },
   strokeText(text, x, y) {
-   canvas.texts.push({ text: String(text), x, y, font: this.font, align: this.textAlign });
+   canvas.texts.push({ text: String(text), x, y, font: this.font, align: this.textAlign, color: this.strokeStyle });
   },
   measureText(text) {
    return { width: Array.from(String(text)).length * 12 };
@@ -68,9 +71,14 @@ function recorderCanvas() {
   arc(x, y, radius) {
    canvas.arcs.push({ x, y, radius });
   },
-  moveTo() {},
-  lineTo() {},
+  moveTo(x, y) {
+   this._path.push({ x, y });
+  },
+  lineTo(x, y) {
+   this._path.push({ x, y });
+  },
   stroke() {
+   if (this._path.length) canvas.lines.push(this._path);
    canvas.strokes += 1;
    canvas.strokeStyles.push(this.strokeStyle);
   },
@@ -185,7 +193,8 @@ const custom = drawAnnualCard(
 );
 const customLabels = labelsOf(custom);
 assert.ok(customLabels.includes('时段据点') && !customLabels.includes('年度据点'));
-assert.ok(customLabels.includes('同月合计') && !customLabels.includes('月度统计'));
+assert.ok(!customLabels.includes('同月合计') && !customLabels.includes('月度统计'), 'custom monthly panel title is removed');
+assert.ok(!customLabels.includes('时段记忆') && !customLabels.includes('年度记忆'), 'custom memory panel title is removed');
 assert.ok(customLabels.includes('Atlas · 2025年12月1日 – 2026年2月1日 时段回顾'), 'custom period header');
 assert.ok(customLabels.includes('2025年12月31日 · 5个地点'), 'custom memory day keeps its year and place count');
 
@@ -193,22 +202,31 @@ for (const hidden of ['新地点', '事件同比', '首次记录', '重访']) {
  assert.ok(!joined(custom).includes(hidden), 'custom hides unavailable metric: ' + hidden);
 }
 
-// Events and days share the left axis while places use the right.
-for (const [title, center] of [['月度统计',540],['特色活动',207.5],['年度记忆',736]]) {
- const heading = featured.texts.find(entry => entry.text === title);
- assert.equal(heading.align,'center',title+' centers its text');
- assert.equal(heading.x,center,title+' uses its own panel midpoint');
+// Panel titles are removed from the PNG while their contents stay in place.
+for (const title of ['月度统计','同月合计','特色活动','年度记忆','时段记忆']) {
+ assert.ok(!labelsOf(featured).includes(title), 'featured card removes panel title: ' + title);
 }
-const monthlyLegend = featured.texts.filter(entry=>entry.y===286);
+const statLabel = featured.texts.find(entry => entry.text === '事件' && /^650 35px/.test(entry.font));
+assert.ok(statLabel && statLabel.y === 116, 'stats row shifts down to increase header spacing');
+const monthlyLegend = featured.texts.filter(entry=>entry.y===304);
 assert.deepEqual(monthlyLegend.map(({text,x,align})=>[text,x,align]),[
- ['事件',139,'left'],['天数',284,'left'],['地点',996,'right'],
+ ['事件',139,'left'],['天数',284,'left'],['地点·右轴',996,'right'],
 ],'line legends start at the left axis and the bar legend ends at the right axis');
-for (const expected of [
- '月度统计',
- '天数',
- '事件',
- '地点',
- '1月',
+for (const entry of monthlyLegend) assert.match(entry.font,/^600 30px/,'legend text uses 30px');
+for (const entry of featured.texts.filter(t=>t.text==='1月'||t.text==='12月')) {
+ assert.match(entry.font,/^600 28px/,'month labels use 28px');
+}
+const axisTicks=featured.texts.filter(t=>/^600 28px/.test(t.font)&&['20','15','10','5','8','6','4','2'].includes(t.text));
+const leftTicks=axisTicks.filter(t=>['20','15','10','5'].includes(t.text));
+const rightTicks=axisTicks.filter(t=>['8','6','4','2'].includes(t.text));
+assert.ok(leftTicks.length>=4&&rightTicks.length>=4,'both axes expose tick labels');
+assert.ok(leftTicks.every(t=>t.color!=='#4F93D1'),'left axis keeps neutral ink');
+assert.ok(rightTicks.every(t=>t.color==='#4F93D1'),'right places axis uses the bar light blue at 28px');
+ for (const expected of [
+  '事件',
+  '地点·右轴',
+  '天数',
+  '1月',
  '12月',
  '20',
  '15',
@@ -235,15 +253,14 @@ assert.ok(labels.indexOf('现场音乐') < labels.indexOf('餐饮'));
 // Labels and values are derived from distinct dates and month details.
 for(const hidden of ['左轴','右轴','事件同比','周末活跃','新地点','城市','地点最多月份','最长连续活跃']) assert.ok(!labels.includes(hidden));
 assert.ok(!labels.includes('活跃热力图'));
-for (const expected of [
- '特色活动',
- '餐饮',
+ for (const expected of [
+  '餐饮',
  '散步',
  '电影',
  '看展',
  '现场音乐',
-  '年度记忆', '单日足迹之最', '3月6日 · 4个地点', '年度据点', '甲地', '3次',
-]) {
+   '单日足迹之最', '3月6日 · 4个地点', '年度据点', '甲地', '3次',
+ ]) {
  assert.ok(labelsOf(featured).includes(expected), 'bottom module label: ' + expected);
 }
 assert.ok(!labelsOf(featured).includes('最忙一天'), 'the old busiest-events label is gone');
@@ -291,7 +308,7 @@ for (const kind of ['insights', 'national', 'shanghai']) {
  const title = texts.find((entry) => entry.text === '年度记忆');
  const label = texts.find((entry) => entry.text === '年度据点');
  const far = texts.find((entry) => entry.text === '最远足迹');
- assert.ok(title && fontSize(title) >= 40, 'memory panel title is enlarged');
+ assert.ok(!title, 'memory panel title is removed');
  assert.ok(label && fontSize(label) >= 36, 'memory item labels are enlarged');
  assert.ok(far && fontSize(far) >= 36, 'farthest footprint label is enlarged');
  assert.ok(texts.some((entry) => entry.text === '1235 公里'), 'farthest footprint distance is kept');
@@ -305,9 +322,14 @@ for (const kind of ['insights', 'national', 'shanghai']) {
   assert.ok(line.x + line.text.length * 12 <= 416 + 640 - 10 + 0.01, 'wrapped name stays inside the panel padding');
  }
  const lastBottom = farLines.at(-1).y + fontSize(farLines.at(-1));
- const leftLastBottom = 648 + 76 + 4.5 * ((416 - 76) / 5) + 34 / 2;
+ const bottomY = 660;
+ const bottomH = 404;
+ const categoryTop = 20;
+ const categoryRow = (bottomH - categoryTop * 2) / 5;
+ const leftLastBottom = bottomY + categoryTop + 4.5 * categoryRow + 34 / 2;
  assert.ok(Math.abs(lastBottom - leftLastBottom) < 0.01, 'farthest name block bottom aligns with the left activity last row');
- assert.ok(648 + 416 - lastBottom >= 14, 'farthest name block keeps a safe bottom margin');
+ assert.ok(bottomY + bottomH - lastBottom >= 14, 'farthest name block keeps a safe bottom margin');
+ assert.ok(lastBottom <= bottomY + bottomH - 14, 'long memory names are never clipped by the card bottom');
  const nameLines = texts
   .filter((entry) => entry.x === 416 + 10 && entry.align === 'left' && /^500 /.test(entry.font))
   .sort((a, b) => a.y - b.y);
@@ -321,14 +343,32 @@ for (const kind of ['insights', 'national', 'shanghai']) {
  const dayValue = texts.find((entry) => entry.text === '3月6日 · 4个地点');
  assert.ok(dayLabel && dayValue && dayValue.x - dayValue.text.length * 12 > dayLabel.x + dayLabel.text.length * 12 + 8,
   'memory day label and value keep a readable gap');
- const leftFirstRowCenter = 648 + 76 + 0.5 * ((416 - 76) / 5);
+ const leftFirstRowCenter = bottomY + categoryTop + 0.5 * categoryRow;
  const rightFirstRowTop = dayLabel.y;
  assert.ok(Math.abs(rightFirstRowTop - (leftFirstRowCenter - 34 / 2)) <= 2,
   'right memory first row aligns with the left activity first row');
  const categoryName = texts.find((entry) => entry.text === '餐饮');
  assert.ok(categoryName && fontSize(categoryName) <= 34 && /^500 /.test(categoryName.font),
   'activity names shrink and drop bolding');
- assert.ok(farLines.every((entry) => fontSize(entry) <= 34), 'memory place names shrink to make room');
+assert.ok(farLines.every((entry) => fontSize(entry) <= 34), 'memory place names shrink to make room');
+}
+
+// Overlong memory names stay within two lines and keep the branch number and suffix.
+{
+ const branchName='上海市黄浦区外滩滨江步道超长名称合成观景平台分馆7（东门店）'.repeat(4);
+ const branchCard=drawAnnualCard({...base,top:[[branchName,2]],mostPlacesDay:null,details:{categories:[]}},nationalMap,palette,'card');
+ const lines=branchCard.texts.filter(entry=>entry.x===416+10&&entry.align==='left'&&/^500 /.test(entry.font)&&entry.text.includes('滨江步道'));
+ assert.equal(lines.length,2,'overlong memory name uses at most two lines');
+ assert.ok(lines.map(entry=>entry.text).join('').includes('…'),'overlong memory name uses a middle ellipsis');
+ assert.ok(lines.map(entry=>entry.text).join('').endsWith('分馆7（东门店）'),'middle ellipsis preserves branch number and suffix');
+}
+
+// Without featured categories the memory blocks compact instead of stretching to the panel bottom.
+{
+ const compactCard=drawAnnualCard({...base,details:{categories:[]}},nationalMap,palette,'card');
+ const fullCard=drawAnnualCard({...base},nationalMap,palette,'card');
+ const secondY=canvas=>canvas.texts.find(entry=>entry.text==='年度据点').y;
+ assert.ok(secondY(compactCard)<secondY(fullCard)-40,'empty featured activities compress memory whitespace');
 }
 
 // ---- National card: light, no sidebar, maximized map, overseas inside map ----
@@ -467,6 +507,13 @@ assert.ok(shJoined.includes('（一号店）'), 'long top place names wrap inste
 assert.ok(!shLabels.some(t=>/^[）)]/.test(t)), 'branch suffix stays together');
 assert.ok(shJoined.includes('乙地'), 'second top place gets a label');
 assert.ok(!shLabels.some((text) => text.endsWith('…')), 'V3 map labels never use ellipsis');
+for (const label of shanghai._topLabels || []) {
+ const { box, leaderEnd } = label;
+ assert.ok(
+  leaderEnd.x >= box.left && leaderEnd.x <= box.right && leaderEnd.y >= box.top && leaderEnd.y <= box.bottom,
+  'Shanghai leader ends inside its label box: ' + label.name,
+ );
+}
 
 // Empty Shanghai state.
 const noVisits = drawAnnualCard({ ...base, shanghaiPoints: [] }, null, palette, 'shanghai', null);
@@ -495,8 +542,11 @@ const empty = drawAnnualCard({ ...emptyReport }, null, palette, 'card');
 assert.equal(empty.width, 1080);
 assert.equal(empty.height, 1080);
 const emptyLabels = labelsOf(empty);
-for (const expected of ['数据洞察', '月度统计', '事件', '地点', '特色活动', '年度记忆', '暂无地点记录']) {
+ for (const expected of ['数据洞察', '事件', '地点·右轴', '暂无地点记录']) {
  assert.ok(emptyLabels.includes(expected), 'empty card label: ' + expected);
+}
+for (const removed of ['月度统计', '同月合计', '特色活动', '年度记忆', '时段记忆']) {
+ assert.ok(!emptyLabels.includes(removed), 'empty card removes panel title: ' + removed);
 }
 assert.ok(emptyLabels.includes('暂无月度记录'));
 assert.ok(emptyLabels.includes('暂无类别记录'));
@@ -521,5 +571,44 @@ for(const [i,{box,name,rank}] of denseResult.labels.entries()){
  assert.ok(box.right<806 || box.top>353);
  for(const {box:b} of denseResult.labels.slice(0,i)){
   assert.ok(box.right<=b.left || box.left>=b.right || box.bottom<=b.top || box.top>=b.bottom);
+  }
+}
+
+// Export labels extend leaders into the label box toward the glyphs without
+// crossing text, and merge projected-coincident places to one representative.
+{
+ const markers=[
+  {name:'重合代表',count:9,x:300,y:273,radius:6},
+  {name:'重合副点甲',count:7,x:300.4,y:273.2,radius:6},
+  {name:'重合副点乙',count:5,x:299.7,y:272.8,radius:6},
+  {name:'相邻点',count:4,x:342,y:273,radius:6},
+  {name:'长名称地点合成测试分馆东门店（一号店）'.repeat(2),count:3,x:220,y:330,radius:6},
+ ];
+ const canvas=recorderCanvas();
+ const result=v3DrawShanghaiTopLabels(canvas.getContext('2d'),markers,{
+  mapRect:{x:24,y:105,width:1032,height:957},logicalWidth:552,logicalHeight:547,
+ });
+ assert.equal(result.labels.filter(label=>label.name.includes('重合')).length,1,'coincident projected markers emit one representative label');
+ const representative=result.labels.find(label=>label.name==='重合代表');
+ assert.ok(representative?.merged,'representative label records its merged members');
+ assert.deepEqual(representative.members,['重合代表','重合副点甲','重合副点乙']);
+ assert.equal(representative.count,21,'merged label preserves combined place count');
+ assert.ok(result.labels.some(label=>label.name==='相邻点'),'distinguishable adjacent point keeps its own label');
+ assert.equal(result.labels.filter(label=>label.merged).length,1,'only coincident points merge');
+ for(const label of result.labels){
+  const {box,leaderEnd,lines,size,rank}=label;
+  assert.ok(leaderEnd.x>box.left&&leaderEnd.x<box.right&&leaderEnd.y>box.top&&leaderEnd.y<box.bottom,
+   'leader extends inside the label box: '+label.name);
+  const textX=box.left+(rank<=5?54:10);
+  const textTop=box.top+7;
+  const distance=Math.min(...lines.map((line,index)=>{
+   const rect={left:textX,top:textTop+index*(size+4),right:textX+line.length*12,bottom:textTop+index*(size+4)+size};
+   return Math.hypot(
+    Math.max(rect.left-leaderEnd.x,0,leaderEnd.x-rect.right),
+    Math.max(rect.top-leaderEnd.y,0,leaderEnd.y-rect.bottom),
+   );
+  }));
+  assert.ok(distance<=4,'leader stays close to actual glyphs: '+label.name);
  }
+ assert.equal(canvas.lines.filter(path=>path.length===2).length,result.labels.length*2,'one outlined leader per exported label');
 }

@@ -1,4 +1,4 @@
-import {parseCalendar} from './lib/core.js';
+import {parseCalendarData} from './lib/core.js';
 import {parseAtlasConfig,parseCSV} from './lib/data-formats.js';
 
 const importing=document.documentElement.dataset.mobileSource==='import';
@@ -15,6 +15,18 @@ const dateKey=name=>'updatedAt:'+name;
 const sourceDateKey=name=>'sourceModifiedAt:'+name;
 const resultKey='packageImportResult';
 const packageLabels={'calendar.ics':'日历','place.csv':'地点','config.json':'配置'};
+const calendarGuidance='请重新导出 ICS。';
+const calendarImportReason=message=>{
+ const reason=String(message||'日历无效')
+  .replace(/[，,。.\s]*请重新导出 ICS。?$/,'')
+  .replace(/[。.\s]+$/,'')
+  .trim();
+ return /没有有效事件|未读到有效事件/.test(reason)?'未读到有效事件':reason;
+};
+const calendarImportDetail=(message,{kept=false}={})=>{
+ const reason=calendarImportReason(message);
+ return kept?reason+'，已保留原日历。'+calendarGuidance:reason+'。'+calendarGuidance;
+};
 const timestamp=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?Date.parse(value):null;
 const formattedTime=value=>timestamp(value)===null?'未知':new Date(value).toLocaleString('zh-CN',{hour12:false});
 let dbRequest,storedData;
@@ -46,8 +58,11 @@ async function writeFiles(files,{sourceModifiedAt={},result,expected}={}){
  for(const source of Object.values(sources)){
   if(!Object.hasOwn(files,source.name))continue;
   try{source.parse(files[source.name]);}
-  catch(error){throw Error(source.name+'：'+(source.name==='calendar.ics'
-   ?'没有读到有效日历事件，请从日历应用重新导出 ICS。':error.message));}
+  catch(error){
+   const wrapped=Error(source.name==='calendar.ics'?calendarImportReason(error.message):source.name+'：'+error.message);
+   if(source.name==='calendar.ics')wrapped.calendarError=true;
+   throw wrapped;
+  }
  }
  const db=await openDB();
  const savedAt=new Date().toISOString();
@@ -93,8 +108,8 @@ async function consumeImportResult(){
  });
 }
 function validateCalendar(text){
- const events=parseCalendar(text);
- if(!events.some(event=>Number.isFinite(event.startDate?.toJSDate().getTime())))throw Error('日历没有有效事件');
+ const {events}=parseCalendarData(text);
+ if(!events?.length)throw Error('未读到有效事件');
 }
 
 const routes=new Map([...Object.keys(sources),'meta','package-result'].map(name=>[new URL('api/'+name,base).href,name]));
@@ -158,6 +173,7 @@ function showImport(files={},storageUnavailable=false){
  const form=dialog.querySelector('form'),button=dialog.querySelector('#imp-go');
  const close=dialog.querySelector('#imp-close'),status=dialog.querySelector('#imp-msg');
  if(storageUnavailable)status.textContent='无法读取浏览器存储。请检查站点存储权限，或改用普通浏览窗口后重试。';
+ const hasExisting=Boolean(files[name]);
  dialog.onclose=()=>dialog.remove();
  dialog.oncancel=event=>{if(button.disabled)event.preventDefault();};
  const input=form.elements.namedItem(name);
@@ -176,9 +192,10 @@ function showImport(files={},storageUnavailable=false){
   try{
    const file=form.elements.namedItem(name).files[0];
    await writeFiles({[name]:await file.text()});
+   status.textContent='';
    location.reload();
   }catch(error){
-   status.textContent='导入失败：'+error.message;
+   status.textContent='导入失败：'+(error.calendarError?calendarImportDetail(error.message,{kept:hasExisting}):error.message);
    button.disabled=close.disabled=calendar.disabled=pack.disabled=false;
   }
  };
@@ -319,6 +336,7 @@ function showPackageImport(){
     expected:snapshot,sourceModifiedAt:sourceTimes,
     result:{updated:updated.map(name=>packageLabels[name]),unchanged:unchanged.map(name=>packageLabels[name]),skipped:skipped.map(name=>packageLabels[name])},
    });
+   status.textContent='';
    location.reload();
   }catch(error){
    busy=false;
@@ -330,7 +348,7 @@ function showPackageImport(){
     if(next===revision&&list.childElementCount)status.textContent='数据已在其他页面更新，请重新核对后再确认。';
     return;
    }
-   status.textContent='更新失败：'+error.message;
+   status.textContent='更新失败：'+(error.calendarError?calendarImportDetail(error.message,{kept:Boolean(snapshot?.['calendar.ics'])}):error.message);
    updateApply();
   }
  };

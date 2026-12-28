@@ -116,9 +116,82 @@ try{
  const initial=page.getByRole('dialog',{name:'导入电脑数据包'});
  await initial.getByRole('button',{name:'关闭',exact:true}).click();
  assert.ok(await page.locator('#imp-calendar').isVisible());
+ const partialBad=['BEGIN:VCALENDAR','VERSION:2.0',
+  'BEGIN:VEVENT','UID:valid-first','DTSTART:20250101T100000','SUMMARY:Valid sentinel','END:VEVENT',
+  'BEGIN:VEVENT','UID:broken-second','DTSTART:broken','SUMMARY:Secret sentinel','DESCRIPTION:Secret sentinel body','END:VEVENT',
+  'END:VCALENDAR'].join('\r\n');
+ const readFileState=(target,file)=>target.evaluate(file=>new Promise(resolve=>{
+  const open=indexedDB.open('atlas-data');
+  open.onsuccess=()=>{
+   const store=open.result.transaction('files').objectStore('files');
+   const keys=[file,'updatedAt:'+file,'sourceModifiedAt:'+file],out={};
+   let pending=keys.length;
+   for(const key of keys){
+    const req=store.get(key);
+    req.onsuccess=()=>{out[key]=req.result??null;if(--pending===0)resolve(out);};
+   }
+  };
+ }),file);
+ const readPageFileState=file=>readFileState(page,file);
+ // First import in a fresh context at 402x874 and 874x402: a partially broken calendar writes nothing.
+ const firstContext=await browser.newContext({viewport:{width:402,height:874},isMobile:true,hasTouch:true,deviceScaleFactor:3});
+ try{
+  const firstPage=await firstContext.newPage();
+  await firstPage.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
+  await firstPage.waitForSelector('#atlas-import-card[open]',{timeout:15000});
+  await firstPage.locator('#atlas-import-card input[name="calendar.ics"]').setInputFiles({name:'partial-bad-first.ics',mimeType:'text/calendar',buffer:Buffer.from(partialBad)});
+  await firstPage.click('#imp-go');
+  await firstPage.waitForFunction(()=>/第 2 个 VEVENT 的 DTSTART 无效/.test(document.querySelector('#imp-msg')?.textContent||''));
+  const firstImportMessage=await firstPage.locator('#imp-msg').textContent();
+  assert.match(firstImportMessage,/导入失败：第 2 个 VEVENT 的 DTSTART 无效/);
+  assert.match(firstImportMessage,/^导入失败：第 2 个 VEVENT 的 DTSTART 无效。请重新导出 ICS。$/);
+  assert.doesNotMatch(firstImportMessage,/。。|请从日历应用/);
+  assert.doesNotMatch(firstImportMessage,/Secret sentinel|Valid sentinel/);
+  assert.equal(await firstPage.locator('#imp-go').isEnabled(),true,'failed first import can be retried');
+  const emptyFileState=await readFileState(firstPage,'calendar.ics');
+  assert.equal(emptyFileState['calendar.ics'],null,'failed first import writes no calendar');
+  assert.equal(emptyFileState['updatedAt:calendar.ics'],null,'failed first import writes no updated time');
+  const portraitMessage=await firstPage.locator('#imp-msg').boundingBox();
+  assert.ok(portraitMessage&&portraitMessage.x>=0&&portraitMessage.x+portraitMessage.width<=402,'first import error fits 402x874');
+  await firstPage.setViewportSize({width:874,height:402});
+  const landscapeMessage=await firstPage.locator('#imp-msg').boundingBox();
+  assert.ok(landscapeMessage&&landscapeMessage.x>=0&&landscapeMessage.x+landscapeMessage.width<=874,'first import error fits 874x402');
+  await firstPage.locator('#atlas-import-card input[name="calendar.ics"]').setInputFiles({name:'empty.ics',mimeType:'text/calendar',buffer:Buffer.from('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n')});
+  await firstPage.click('#imp-go');
+  await firstPage.waitForFunction(()=>/未读到有效事件。请重新导出 ICS。/.test(document.querySelector('#imp-msg')?.textContent||''));
+  assert.equal(await firstPage.locator('#imp-msg').textContent(),'导入失败：未读到有效事件。请重新导出 ICS。','first invalid import gives one reason and one action');
+  assert.notEqual(await firstPage.locator('#source-calendar-state').textContent(),'已导入','failed first import does not create a loaded calendar state');
+  assert.equal((await readFileState(firstPage,'calendar.ics'))['calendar.ics'],null,'empty invalid first import writes no calendar');
+ }finally{await firstContext.close();}
  const upload=page.locator('[data-upload-source="calendar"] + input[type="file"]');
  await upload.setInputFiles(path.join(root,'tests','fixtures','fixture.ics'));
  await page.waitForFunction(()=>document.querySelector('#source-calendar-state')?.textContent==='已导入');
+ const fixtureText=await fs.readFile(path.join(root,'tests','fixtures','fixture.ics'),'utf8');
+ const oldFileState=await readPageFileState('calendar.ics');
+ assert.equal(oldFileState['calendar.ics'],fixtureText);
+ const oldEventCount=await page.locator('#events [data-event-detail]').count();
+ assert.ok(oldEventCount>0,'fixture calendar renders events before the broken upload');
+ await page.evaluate(()=>{document.querySelector('#meta-status').textContent='';});
+ await upload.setInputFiles({name:'partial-bad.ics',mimeType:'text/calendar',buffer:Buffer.from(partialBad)});
+ await page.waitForFunction(()=>/第 2 个 VEVENT 的 DTSTART 无效/.test(document.querySelector('#meta-status')?.textContent||''));
+ const failureText=await page.locator('#meta-status').textContent();
+ assert.match(failureText,/导入日历失败：第 2 个 VEVENT 的 DTSTART 无效/);
+ assert.doesNotMatch(failureText,/Secret sentinel|Valid sentinel/,'import error does not leak event content');
+ assert.equal(await page.locator('#source-calendar-state').textContent(),'已导入','failed import keeps the loaded state');
+ assert.equal(await page.locator('#data-source-alert').isHidden(),true,'failed import shows one concise error');
+ assert.equal(await page.locator('#events [data-event-detail]').count(),oldEventCount,'failed import keeps in-memory events');
+ assert.deepEqual(await readPageFileState('calendar.ics'),oldFileState,'failed import keeps old bytes, version and updated time');
+  assert.equal(await page.evaluate(async()=>await (await fetch('api/calendar')).text()),fixtureText);
+  // A calendar with no usable events keeps the existing old calendar and reports one concise update error.
+  await page.evaluate(()=>{document.querySelector('#meta-status').textContent='';});
+  await upload.setInputFiles({name:'empty-no-events.ics',mimeType:'text/calendar',buffer:Buffer.from('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n')});
+  await page.waitForFunction(()=>/未读到有效事件，已保留原日历。请重新导出 ICS。/.test(document.querySelector('#meta-status')?.textContent||''));
+  const noEventsMessage=await page.locator('#meta-status').textContent();
+  assert.match(noEventsMessage,/导入日历失败：未读到有效事件，已保留原日历。请重新导出 ICS。$/);
+  assert.doesNotMatch(noEventsMessage,/。。|请从日历应用/);
+  assert.equal(await page.locator('#source-calendar-state').textContent(),'已导入','empty invalid update keeps the loaded state');
+  assert.deepEqual(await readPageFileState('calendar.ics'),oldFileState,'empty invalid update keeps old bytes');
+  assert.equal(await page.locator('#data-source-alert').isHidden(),true,'invalid update shows one concise error');
  // Exercise the native dialog stack on the imported synthetic calendar.
  await page.evaluate(()=>document.querySelector('#annual').click());
  const review=page.locator('#annual-review');
@@ -136,9 +209,11 @@ try{
  assert.match(await partnerDialog.innerText(),/2026\/01\/01/);
  assert.equal(await partnerDialog.locator('#partner-detail-filter').getAttribute('aria-label'),'筛选同伴');
  const partnerText=await partnerDialog.locator('#partner-detail-body').innerText();
- assert.ok(partnerText.indexOf('共同时间：')>=0&&partnerText.indexOf('共同时间：')<partnerText.indexOf('共同地点：'),'common time comes before common places');
- assert.match(await partnerDialog.locator('#partner-events-title').textContent(),/^共同时间：\d+次，2026\/01\/01/);
- assert.match(await partnerDialog.locator('#partner-places-title').textContent(),/^共同地点：\d+个$/);
+ assert.ok(partnerText.indexOf('相关事件：')>=0&&partnerText.indexOf('相关事件：')<partnerText.indexOf('相关地点：'),'common events come before common places');
+ assert.match(await partnerDialog.locator('#partner-events-title').textContent(),/^相关事件：\d+ 件$/);
+ assert.match(await partnerDialog.locator('.places-detail-range').textContent(),/^2026\/01\/01 至 \d{4}\/\d{2}\/\d{2}$/);
+ assert.deepEqual(await partnerDialog.locator('[data-partner-scope]').allTextContents(),['当前','全库']);
+ assert.match(await partnerDialog.locator('#partner-places-title').textContent(),/^相关地点：\d+ 个$/);
  assert.equal(await partnerDialog.locator('[data-partner-more]').count(),0,'small partner lists show no load-more button');
  for(const kind of ['place','event']){
   const child=partnerDialog.locator('[data-partner-'+kind+']').first();
@@ -149,7 +224,7 @@ try{
  }
  await page.keyboard.press('Escape');
  await page.waitForFunction(node=>document.activeElement===node,await partner.elementHandle(),{timeout:5000});
- await review.locator('[data-partner-view="months"]').tap({timeout:4000});
+ assert.equal(await review.locator('[data-partner-view="months"]').count(),0);
  await partner.press('Enter',{timeout:4000});
  assert.equal(await partnerDialog.isVisible(),true);
  assert.equal(await partnerDialog.locator('h2').textContent(),await partner.getAttribute('data-annual-partner'));
@@ -168,6 +243,14 @@ try{
  await page.waitForFunction(()=>!document.querySelector('#atlas-import-card'));
  assert.equal(await page.locator('dialog[open]').count(),0,'original page is ready for further interaction');
  assert.notEqual(await page.evaluate(()=>getComputedStyle(document.body).overflow),'hidden','leaving the review restores page scroll');
+ const verifyPage=await context.newPage();
+ try{
+  await verifyPage.goto(page.url(),{waitUntil:'domcontentloaded'});
+  await verifyPage.waitForFunction(()=>document.querySelector('#source-calendar-state')?.textContent==='已导入',null,{timeout:15000});
+  await verifyPage.waitForSelector('#events [data-event-detail]',{timeout:15000});
+  assert.equal(await verifyPage.locator('#events [data-event-detail]').count(),oldEventCount,'reload keeps the old calendar after a rejected import');
+  assert.equal(await verifyPage.evaluate(async()=>(await fetch('api/calendar')).text()),fixtureText);
+ }finally{await verifyPage.close();}
  await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="home"]').click();
  assert.equal(await page.evaluate(()=>document.body.dataset.mobilePane),'home');
  assert.ok(await page.locator('#events [data-event-detail]').first().isVisible(),'original page stays operable after leaving the review');
@@ -306,6 +389,22 @@ try{
  await importDialog.getByText('数据包生成时间：未知',{exact:true}).waitFor();
  assert.equal(await comparison.locator('span').nth(1).textContent(),'未知');
  await importDialog.getByRole('button',{name:'关闭',exact:true}).click();
+ await page.evaluate(()=>document.querySelector('#data-package-action').click());
+ const badPackDialog=page.getByRole('dialog',{name:'导入电脑数据包'});
+ const badPackFiles=['calendar.ics','place.csv','config.json'];
+ const beforeBadPack=await Promise.all(badPackFiles.map(readPageFileState));
+ const badPack=JSON.stringify({
+  format:pack.format,version:1,generatedAt:pack.generatedAt,sourceModifiedAt:pack.sourceModifiedAt,
+  files:{'calendar.ics':partialBad,'place.csv':pack.files['place.csv'],'config.json':pack.files['config.json']},
+ });
+ await badPackDialog.locator('input[type=file]').setInputFiles({name:'partial-bad-package.json',mimeType:'application/json',buffer:Buffer.from(badPack)});
+ await badPackDialog.getByText('确认要更新的数据。').waitFor();
+ await badPackDialog.getByRole('button',{name:'更新所选数据'}).click();
+ await badPackDialog.getByText('更新失败：第 2 个 VEVENT 的 DTSTART 无效',{exact:false}).waitFor();
+ assert.doesNotMatch(await badPackDialog.locator('[role=status]').textContent(),/Secret sentinel|Valid sentinel/);
+ assert.deepEqual(await Promise.all(badPackFiles.map(readPageFileState)),beforeBadPack,'invalid package writes none of the selected files');
+ assert.equal(await page.evaluate(async()=>(await fetch('api/places')).status),404,'valid place in a failed package is not written');
+ await badPackDialog.getByRole('button',{name:'关闭',exact:true}).click();
 
 
  // Imported records must survive an offline reload alongside the cached app shell.
@@ -328,6 +427,44 @@ try{
  }
  assert.deepEqual(detailSizes,[[36,36],[36,36]]);
 
+ // Offline annual review keeps data insights, preview/downloads the 1080 PNG and recovers maps consistently.
+ await page.evaluate(async()=>{
+  for(const key of await caches.keys()){
+   const cache=await caches.open(key);
+   for(const request of await cache.keys()){
+    if(/data\/(china|city-boundaries|world)\.topo\.json$|data\/shanghai-landmarks\.json$/.test(new URL(request.url).pathname))await cache.delete(request);
+   }
+  }
+ });
+ await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="annual"]').click();
+ const offlineReview=page.locator('#annual-review');
+ await page.waitForSelector('#annual-review[open]',{timeout:15000});
+ await offlineReview.locator('.annual-stats').waitFor();
+ await page.waitForFunction(()=>{const b=document.querySelector('#annual-export');const r=document.querySelector('#annual-map-retry');return (b&&!b.disabled)||(r&&!r.hidden);},null,{timeout:15000});
+ await page.waitForFunction(()=>{const retry=document.querySelector('#annual-map-retry');const status=document.querySelector('#annual-status')?.textContent||'';return (retry&&!retry.hidden)||/不可用/.test(status);},null,{timeout:15000});
+ const offlineStats=await offlineReview.locator('.annual-stat').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
+ const offlineAnnualStatus=await page.locator('#annual-status').textContent();
+ assert.match(offlineAnnualStatus,/数据洞察/,'offline map failure keeps data insight export available');
+ assert.match(offlineAnnualStatus,/不可用/,'offline map failure reports missing maps');
+ assert.equal(await page.locator('#annual-map-retry').isHidden(),false,'offline map failure exposes retry');
+ await page.locator('#annual-export').click();
+ await page.waitForFunction(()=>{const canvas=document.querySelector('#report-preview-image canvas');return canvas&&canvas.width===1080&&canvas.height===1080;},null,{timeout:20000});
+ const offlinePreview=page.waitForEvent('download');
+ await page.locator('#report-preview-save').click();
+ const offlinePng=await offlinePreview;
+ assert.ok(offlinePng.suggestedFilename().endsWith('-数据洞察.png'));
+ const offlinePngBytes=await fs.readFile(await offlinePng.path());
+ assert.ok(offlinePngBytes.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])),'offline data insight downloads a PNG');
+ await page.locator('#report-preview-close').click();
+ await page.waitForFunction(()=>!document.querySelector('#report-preview-dialog')?.open);
+ await context.setOffline(false);
+ await page.locator('#annual-map-retry').click();
+ await page.waitForFunction(()=>{const retry=document.querySelector('#annual-map-retry');const button=document.querySelector('#annual-export');return retry&&retry.hidden&&button&&!button.disabled;},null,{timeout:20000});
+ assert.deepEqual(await offlineReview.locator('.annual-stat').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label'))),offlineStats,'map recovery keeps the same annual insight numbers');
+ await page.locator('.mobile-nav[data-mobile-view="annual"] [data-mobile-target="home"]').click();
+ await page.waitForFunction(()=>!document.querySelector('#annual-review')?.open);
+ await context.setOffline(true);
+
  await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
  await page.locator('#level').evaluate(el=>{el.value='shanghai';});
  if(await page.locator('#map-body').isHidden())await page.click('#collapse-map');
@@ -338,7 +475,9 @@ try{
  assert.equal(await page.locator('#place-detail-dialog details').count(),0);
  const record=page.locator('#place-detail-dialog [data-insight-event]').first();
  const title=await record.textContent();
- const visitDay=(await record.locator('xpath=preceding-sibling::time').textContent()).replaceAll('/','-');
+ const visitLabel=await record.locator('xpath=preceding-sibling::time').textContent();
+ assert.match(visitLabel,/^\x2726\/\d{2}\/\d{2}$/,'place visit date uses a right apostrophe and two-digit year');
+ const visitDay='20'+visitLabel.slice(1).replaceAll('/','-');
  await record.click();
  assert.equal(await page.locator('#event-detail-title').textContent(),title);
  const textActionStyles=await page.evaluate(()=>{

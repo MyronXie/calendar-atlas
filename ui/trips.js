@@ -28,6 +28,9 @@ export function createTrips(deps) {
   showMapHint,
   toast,
   openPlace,
+  openPartner,
+  onDialogOpen,
+  onDialogClose,
   isMapTouch,
   stopVisitEvent,
   createMapLayerMenu,
@@ -362,9 +365,21 @@ export function createTrips(deps) {
       E('同伴：' + event.partners.join('、')) +
       '">' +
       entityIcon('person') +
-      event.partners.map((name) => '<span>' + E(name) + '</span>').join(' ') +
+      event.partners
+       .map(
+        (name) =>
+         '<button type="button" class="trip-partner" data-trip-partner="' +
+         E(name) +
+         '">' +
+         E(name) +
+         '</button>',
+       )
+       .join(' ') +
       '</span>'
     : '');
+  summary
+   .querySelectorAll('[data-trip-partner]')
+   .forEach((button) => (button.onclick = () => openPartner?.(button.dataset.tripPartner, button)));
   nav.hidden = !overview;
   tabs.classList.toggle('is-dense', days.length > 3);
   tabs.innerHTML = overview
@@ -515,6 +530,7 @@ export function createTrips(deps) {
    dialog.showModal();
    // The mobile page has no close button. Start on the page, leaving Tab to enter the picker.
    if (dialog.ownerDocument?.activeElement === choice) dialog.focus();
+   onDialogOpen?.();
   }
   $('trips').setAttribute('aria-pressed', 'true');
   if (!deps.getChina?.() && tripEvents.length) {
@@ -564,6 +580,7 @@ export function createTrips(deps) {
   tripResize?.disconnect();
   if (tripMap) tripMap.remove();
   tripMap = tripMarkers = tripRoutes = tripLayerControl = tripShareData = tripTileLayer = null;
+  onDialogClose?.();
  };
 
  return { openTrips, renderTrip, clearTripExportMap };

@@ -5,7 +5,8 @@ import {formatVisitMonths,formatVisitDay,footprintEntryText,footprintIndexEntrie
 import {containsPoint,gcjToWgs} from '../lib/geo.js';
 import {palettes} from '../lib/appearance.js';
 import {createMapGeometry} from '../ui/map-geometry.js';
-import {annualCompactCalendarHeatmap,annualCompactHeatmap,annualDayHeatmap,annualExtraMemories,annualHeatLevel,annualHeatRange,annualHeatScaleStrength,annualHeatStrength,annualMonthDetails,annualMonthHeatmaps,annualMonthLabel,annualOverviewRows,annualPeriodHeatmaps,annualPerformanceEvents,annualWeekdayCounts,annualYearMetricValues} from '../ui/annual-insights.js';
+import {annualCompactCalendarHeatmap,annualCompactHeatmap,annualDayHeatmap,annualExtraMemories,annualHeatLevel,annualHeatRange,annualHeatScaleStrength,annualHeatStrength,annualMonthDetail,annualMonthDetails,annualMonthHeatmaps,annualMonthLabel,annualMonthYearHeatmap,annualOverviewRows,annualPeriodHeatmaps,annualPerformanceEvents,annualWeekdayCounts,annualYearMetricValues,annualYearMonthSummary,annualYearSummaries} from '../ui/annual-insights.js';
+import {resolveVisitScopeOptions} from '../ui/place-insights.js';
 
 {
  const a={title:'甲',partners:['林','叶']},b={title:'乙',partners:['林']};
@@ -31,6 +32,26 @@ import {annualCompactCalendarHeatmap,annualCompactHeatmap,annualDayHeatmap,annua
   ['companions','最常同行','2 天','林'],
  ]);
  assert.deepEqual(annualExtraMemories(rows.slice(-1)),[]);
+}
+
+// Monthly memory compares natural year-months, lists ties, and never invents a peak for uniform or empty periods.
+{
+ const mk=(title,day)=>({event:{title},day,places:[]});
+ const cross=[mk('2023甲',Date.UTC(2023,0,3)),mk('2024甲',Date.UTC(2024,0,5)),mk('2024乙',Date.UTC(2024,0,8))];
+ assert.deepEqual(
+  annualExtraMemories(cross,true).filter(item=>item.label==='最活跃月份').map(item=>[item.value,item.name]),
+  [['2 件','2024年 1 月']],
+  'cross-year memory compares natural year-months instead of summing January across years',
+ );
+ const tied=[mk('一月甲',Date.UTC(2024,0,2)),mk('一月乙',Date.UTC(2024,0,4)),mk('二月甲',Date.UTC(2024,1,6)),mk('二月乙',Date.UTC(2024,1,8))];
+ assert.deepEqual(
+  annualExtraMemories(tied).filter(item=>item.label==='最活跃月份').map(item=>[item.value,item.name]),
+  [['2 件','1 月、2 月']],
+  'tied natural months are both listed in chronological order',
+ );
+ const uniform=Array.from({length:12},(_,month)=>mk('每月'+month,Date.UTC(2024,month,5)));
+ assert.deepEqual(annualExtraMemories(uniform),[],'uniform single-event months yield no active-month claim');
+ assert.deepEqual(annualExtraMemories([]),[],'empty periods yield no memories');
 }
 
 // Monthly overview: standard years always list twelve rows, empty/future
@@ -87,6 +108,130 @@ import {annualCompactCalendarHeatmap,annualCompactHeatmap,annualDayHeatmap,annua
  const long=annualYearMetricValues(rows,{start:new Date(2023,11,1),end:new Date(2025,2,1,23,59,59),custom:true},false);
  assert.deepEqual(long.years,[2023,2024,2025],'custom ranges list each touched natural year in ascending order');
  assert.deepEqual(long.events,[0,1,1]);
+}
+
+// Custom monthly summary and year-by-year activity matrix: cross-year same
+// month stays separate, partial first/last months clip to the range, leap day
+// counts normally, empty periods distinguish zero months from outside months,
+// and standard years keep the existing monthly overview unchanged.
+{
+ const dec24={title:'24年12月',partners:['甲']};
+ const jan25={title:'25年1月',partners:['乙']};
+ const dec25={title:'25年12月',partners:['甲','乙']};
+ const rows=[
+  {event:dec24,day:Date.UTC(2024,11,31),places:['A']},
+  {event:jan25,day:Date.UTC(2025,0,2),places:['B']},
+  {event:dec25,day:Date.UTC(2025,11,5),places:['A']},
+  {event:dec25,day:Date.UTC(2025,11,6),places:['A','C']},
+  {event:{title:'范围外'},day:Date.UTC(2023,11,31),places:['X']},
+ ];
+ const crossPeriod={start:new Date(2024,11,1),end:new Date(2025,11,31,23,59,59),custom:true};
+ const summary=annualYearMonthSummary(rows,crossPeriod,false);
+ const y24=summary.years.find(item=>item.year===2024),y25=summary.years.find(item=>item.year===2025);
+ assert.equal(y24.months.length,12,'each touched year keeps twelve month rows');
+ assert.equal(y24.months[11].events,1);
+ assert.equal(y24.months[11].days,1);
+ assert.equal(y25.months[0].events,1,'January 2025 is counted in its own year');
+ assert.equal(y25.months[11].events,1,'December 2025 is not merged with December 2024');
+ assert.equal(y25.months[11].days,2);
+ assert.equal(y25.months[11].places,2);
+ assert.equal(y25.months[11].partners,2);
+ assert.equal(y24.months[0].outside,true,'months before the range start are outside');
+ assert.equal(y25.months[10].zero,true,'in-range months without records stay zero');
+ const matrix=annualMonthYearHeatmap(rows,crossPeriod);
+ assert.deepEqual(matrix.years.map(year=>year.year),[2024,2025]);
+ const cellOf=(year,month)=>matrix.years.find(item=>item.year===year).cells[month];
+ assert.equal(cellOf(2024,11).state,'active');
+ assert.equal(cellOf(2024,11).count,1);
+ assert.equal(cellOf(2025,11).count,2,'same month in different years keeps its own count');
+ assert.equal(cellOf(2024,0).state,'outside');
+ assert.equal(cellOf(2025,1).state,'zero','in-range months without records stay zero rather than outside');
+ const partialPeriod={start:new Date(2024,2,15),end:new Date(2024,4,10,23,59,59),custom:true};
+ const partialRows=[
+  {event:{title:'三月早'},day:Date.UTC(2024,2,10),places:['A']},
+  {event:{title:'三月内'},day:Date.UTC(2024,2,20),places:['A']},
+  {event:{title:'五月外'},day:Date.UTC(2024,4,11),places:['A']},
+ ];
+ const partial=annualYearMonthSummary(partialRows,partialPeriod,false).years[0].months;
+ assert.equal(partial[2].clipped,true,'the first partial month is clipped to the range');
+ assert.equal(partial[2].events,1,'days before the range start are excluded');
+ assert.equal(partial[2].days,1);
+ assert.equal(partial[3].zero,true,'a full middle month without records is an in-range zero');
+ assert.equal(partial[4].clipped,true);
+ assert.equal(partial[4].events,0,'days after the range end are excluded');
+ assert.equal(partial[1].outside,true);
+ const leapRows=[
+  {event:{title:'闰日'},day:Date.UTC(2024,1,29),places:['A']},
+  {event:{title:'闰日前'},day:Date.UTC(2024,1,28),places:['A']},
+ ];
+ const leap=annualYearMonthSummary(leapRows,{start:new Date(2024,1,1),end:new Date(2024,1,29,23,59,59),custom:true},false).years[0].months[1];
+ assert.equal(leap.days,2,'leap day February 29 is counted inside the selected year-month');
+ assert.equal(leap.clipped,false);
+ const leapDetail=annualMonthDetail([{event:{title:'闰日'},day:Date.UTC(2024,1,29),places:['A']}],1,false,2024);
+ assert.equal(leapDetail.events.length,1,'year-specific month detail keeps the leap day');
+ assert.equal(annualMonthDetail([{event:{title:'次年'},day:Date.UTC(2025,1,1),places:['A']}],1,false,2024).events.length,0);
+ const emptyPeriod={start:new Date(2024,0,1),end:new Date(2024,0,31,23,59,59),custom:true};
+ const emptyMatrix=annualMonthYearHeatmap([],emptyPeriod);
+ assert.equal(emptyMatrix.years.length,1);
+ assert.equal(emptyMatrix.years[0].cells[0].state,'zero');
+ assert.equal(emptyMatrix.years[0].cells[0].count,0);
+ assert.equal(emptyMatrix.years[0].cells[1].state,'outside');
+ const standard=annualMonthYearHeatmap(rows,{start:new Date(2025,0,1),end:new Date(2025,11,31,23,59,59),custom:false});
+ assert.ok(standard,'standard yearly helper remains callable');
+ const yearly=annualYearSummaries(rows,crossPeriod,false);
+ assert.deepEqual(yearly.years.map(item=>item.year),[2024,2025]);
+ const yearly24=yearly.years.find(item=>item.year===2024),yearly25=yearly.years.find(item=>item.year===2025);
+ assert.equal(yearly24.events,1);
+ assert.equal(yearly24.places,1);
+ assert.equal(yearly24.partners,1);
+ assert.deepEqual(yearly24.records.map(item=>item.title),['24年12月']);
+ assert.equal(yearly25.events,2,'events anchored in different natural years count separately');
+ assert.equal(yearly25.days,3);
+ assert.equal(yearly25.places,3,'natural-year places count distinct places across that year');
+ assert.equal(yearly25.partners,2);
+ assert.deepEqual(yearly25.records.map(item=>[item.title,new Date(item.day).toISOString().slice(0,10)]),[
+  ['25年1月','2025-01-02'],
+  ['25年12月','2025-12-05'],
+ ],'year records stay ordered inside the selected year');
+ const yearlyPartial=annualYearSummaries(partialRows,partialPeriod,false).years[0];
+ assert.equal(yearlyPartial.events,1,'partial years exclude records outside the selected dates');
+ assert.equal(yearlyPartial.days,1);
+ assert.deepEqual(yearlyPartial.records.map(item=>item.title),['三月内']);
+ const yearlyEmpty=annualYearSummaries([],emptyPeriod,false).years[0];
+ assert.equal(yearlyEmpty.year,2024);
+ assert.equal(yearlyEmpty.events,0);
+ assert.equal(yearlyEmpty.days,0);
+ assert.equal(yearlyEmpty.places,0);
+ assert.equal(yearlyEmpty.partners,0);
+ assert.deepEqual(yearlyEmpty.records,[],'empty periods keep a zero year with no records');
+}
+
+// Scope resolution shared by places and partners: the entry's actual range
+// wins, equivalent scopes collapse, full-library and current labels stay clear.
+{
+ const rowsA=[{day:1,event:{title:'A'}}],rowsB=[{day:2,event:{title:'B'}}];
+ const resolved=resolveVisitScopeOptions(
+  [
+   {key:'month',label:'2024 年 1 月',rows:rowsA},
+   {key:'period',label:'2024 年',rows:rowsA},
+   {key:'all',label:'全库',rows:rowsA},
+  ],
+  {defaultKey:'month',same:(a,b)=>a.rows===b.rows||JSON.stringify(a.rows)===JSON.stringify(b.rows)},
+ );
+ assert.equal(resolved.options.length,1,'equivalent month, period and full-library scopes collapse');
+ assert.equal(resolved.options[0].label,'2024 年 1 月');
+ assert.equal(resolved.activeKey,'month','the entry date stays the active scope');
+ const distinct=resolveVisitScopeOptions(
+  [
+   {key:'month',label:'2024 年 1 月',rows:rowsA},
+   {key:'period',label:'2024 年',rows:rowsA.concat(rowsB)},
+   {key:'all',label:'全库',rows:rowsA.concat(rowsB)},
+  ],
+  {defaultKey:'month',same:(a,b)=>JSON.stringify(a.rows)===JSON.stringify(b.rows)},
+ );
+ assert.deepEqual(distinct.options.map(option=>option.label),['2024 年 1 月','2024 年'],'period and all-library collapse but month stays distinct');
+ assert.equal(distinct.activeKey,'month');
+ assert.equal(distinct.options.some(option=>option.label==='全库'),false,'equivalent full-library scope is removed');
 }
 
 // Full-year annual heatmap: continuous months, distinct activity per day,
@@ -352,14 +497,14 @@ for(const [name,crossing] of [['南浦大桥','bridge'],['杨浦大桥','bridge'
 const palette = palettes.green;
 
 function recordingCanvas() {
- const canvas = {images:[],texts:[],strokeTexts:[],rects:[],strokes:[],widths:[],alphas:[],fills:[],gradients:[],order:[],pathCount:0,getContext:()=>ctx};
+ const canvas = {images:[],texts:[],strokeTexts:[],rects:[],strokes:[],widths:[],alphas:[],fills:[],gradients:[],order:[],pathCount:0,arcs:[],clips:[],pathRects:[],clipPaths:[],getContext:()=>ctx};
   const ctx = {
     globalAlpha:1,
     scale(){},
-    beginPath(){}, moveTo(){canvas.pathCount++;}, lineTo(){}, closePath(){}, fill(){canvas.fills.push(this.fillStyle);canvas.order.push({type:'fill',color:this.fillStyle});},
+    beginPath(){canvas.pathRects=[];}, moveTo(){canvas.pathCount++;}, lineTo(){}, closePath(){}, fill(){canvas.fills.push(this.fillStyle);canvas.order.push({type:'fill',color:this.fillStyle});},
     stroke(){canvas.strokes.push(this.strokeStyle);canvas.widths.push(this.lineWidth);canvas.alphas.push(this.globalAlpha??1);canvas.order.push({type:'stroke',color:this.strokeStyle,width:this.lineWidth});},
     strokeText(text,x,y){canvas.strokeTexts.push({text:String(text),x,y,font:this.font,color:this.strokeStyle,width:this.lineWidth});},
-    strokeRect(){}, arc(){}, rect(){}, setLineDash(){}, clip(){}, save(){}, restore(){},
+    strokeRect(){}, arc(x,y,r){canvas.arcs.push({x,y,r});}, rect(x,y,width,height){canvas.pathRects.push({x,y,width,height});}, setLineDash(){}, clip(rule){canvas.clips.push(rule);canvas.clipPaths.push({rule,rects:[...canvas.pathRects]});}, save(){}, restore(){},
   fillRect(x,y,width,height){canvas.rects.push({color:this.fillStyle,x,y,width,height});},
   createRadialGradient(){
    const gradient={stops:[],addColorStop(offset,color){this.stops.push([offset,color]);}};
@@ -686,6 +831,8 @@ const nanchang=drawNationalFootprintMap(recordingCanvas(),provinces,boundaries,{
 assert.equal(nanchang.labels[0].secondLine,'3月');
 assert.equal(footprintInfo.labels.find(d=>d.name==='杭州').secondLine,'3月 · 2 天');
 assert.equal(footprintInfo.labels.find(d=>d.name==='成都').secondLine,'11月 · 3 天');
+assert.equal(footprintInfo.placeDots.length,0,'cities without place points keep the plain fallback');
+assert.equal(footprintInfo.placeDotRadius,0);
 for(const {box} of footprintInfo.labels){
  assert.ok(box.left>=0&&box.right<=976&&box.top>=0&&box.bottom<=550);
 }
@@ -710,6 +857,33 @@ const singleCustomInfo=drawNationalFootprintMap(singleCustomCanvas,provinces,bou
 },palette,{width:976,height:550,focusVisitedCities:true});
 assert.equal(singleCustomInfo.labels.find(label=>label.name==='杭州').secondLine,'3月 · 2 天','single-year custom PNG keeps city dates and days');
 assert.ok(singleCustomCanvas.texts.some(t=>t.text==='3月 · 2 天'));
+{
+ // Dense Yangtze delta map: city names whose full label fits inside their real
+ // city polygon drop the leader; Ningbo and Shaoxing are the representative cases.
+ const deltaNames=['杭州市','宁波市','绍兴市','嘉兴市','湖州市','苏州市','无锡市'];
+ const deltaCities=deltaNames.map((name)=>{
+  const feature=boundaries.features.find(item=>item.properties.level==='city'&&item.properties.name===name);
+  const center=feature.properties.center||feature.properties.centroid;
+  const province=feature.properties.province;
+  return {
+   key:cityKey(province,name),province,city:name,name:name.replace(/市$/,''),
+   lon:center[0],lat:center[1],months:[{year:2026,month:3}],days:2,events:1,firstDay:Date.UTC(2026,2,1),
+  };
+ });
+ const deltaCanvas=recordingCanvas();
+ const deltaInfo=drawNationalFootprintMap(deltaCanvas,provinces,boundaries,{
+  visits:{provinces:new Set(deltaCities.map(city=>city.province)),cities:new Set(deltaCities.map(city=>city.key)),cityPoints:new Map()},
+  footprints:{cities:deltaCities,overseas:[],unlocatedCities:[]},
+  start:new Date(2026,0,1),end:new Date(2026,11,31),
+ },palette,{width:1032,height:957,focusVisitedCities:true,showOverseas:false});
+ assert.ok(deltaInfo.direct.includes('宁波')&&deltaInfo.direct.includes('绍兴'),'Ningbo and Shaoxing labels sit inside their real city regions without leaders');
+ for(const label of deltaInfo.labels.filter(label=>label.direct)){
+  assert.equal(label.leader,false,'direct city label has no leader flag');
+ }
+ for(const {box} of deltaInfo.labels){
+  assert.ok(box.left>=0&&box.right<=1032&&box.top>=0&&box.bottom<=957,'dense delta labels stay inside the map');
+ }
+}
 const emptyFootprint=recordingCanvas();
 const emptyFootprintInfo=drawNationalFootprintMap(emptyFootprint,provinces,boundaries,{
  visits:{provinces:new Set(),cities:new Set(),cityPoints:new Map()},
@@ -718,6 +892,56 @@ const emptyFootprintInfo=drawNationalFootprintMap(emptyFootprint,provinces,bound
 assert.equal(emptyFootprintInfo.direct.length,0);
 assert.equal(emptyFootprintInfo.index.length,0);
 assert.equal(emptyFootprint.texts.length,0);
+{
+ const sh=provinceCenter('上海市'), hz=cityCenter('杭州市');
+ const points=Array.from({length:24},(_,i)=>({
+  lon:sh[0]+((i%6)-2.5)*0.16,
+  lat:sh[1]+(Math.floor(i/6)-1.5)*0.11,
+ }));
+ const pointCities=[
+  {...footprintCities[0],points},
+  {...footprintCities[1],points:[{lon:hz[0],lat:hz[1]},{lon:hz[0]+0.04,lat:hz[1]+0.04},{lon:hz[0],lat:hz[1]}]},
+  {...footprintCities[2],points:[]},
+ ];
+ const dotReport={...footprintReport,footprints:{...footprintReport.footprints,cities:pointCities}};
+ const dotCanvas=recordingCanvas();
+ const dotInfo=drawNationalFootprintMap(dotCanvas,provinces,boundaries,dotReport,palette,{
+  width:976,height:550,focusVisitedCities:true,
+ });
+ assert.ok(dotInfo.placeDots.length>0,'export national map draws actual place dots');
+ assert.ok(dotCanvas.clips.includes('evenodd'),'national PNG leaders are masked out of city label boxes');
+ {
+  const clip=dotCanvas.clipPaths.find(entry=>entry.rule==='evenodd');
+  const covers=(box)=>clip.rects.some(rect=>Math.abs(rect.x-box.left)<0.01&&Math.abs(rect.y-box.top)<0.01&&Math.abs(rect.width-(box.right-box.left))<0.01&&Math.abs(rect.height-(box.bottom-box.top))<0.01);
+  assert.ok(dotInfo.labels.every(label=>covers(label.box)),'national PNG leader mask covers every city label');
+  assert.ok(covers({left:976-450,right:976,top:550-44,bottom:550}),'national PNG leader mask covers the attribution box');
+  if(dotInfo.overseas?.box) assert.ok(covers(dotInfo.overseas.box),'national PNG leader mask covers the overseas panel');
+ }
+ assert.ok(dotInfo.placeDotRadius>=2.2&&dotInfo.placeDotRadius<=3.6,'place dot radius stays in the compact 2.2–3.6px range');
+ assert.ok(dotCanvas.arcs.some(arc=>arc.r===dotInfo.placeDotRadius),'place dots use the controlled export radius');
+ const blocked=[...dotInfo.labels.map(label=>label.box),{left:976-450,right:976,top:550-44,bottom:550}];
+ if(dotInfo.overseas?.box) blocked.push(dotInfo.overseas.box);
+ for(const dot of dotInfo.placeDots){
+  assert.ok(blocked.every(box=>dot.x<box.left||dot.x>box.right||dot.y<box.top||dot.y>box.bottom),
+   'place dots stay clear of city names, attribution and overseas panel');
+ }
+ const densePoints=Array.from({length:320},(_,i)=>({
+  lon:sh[0]+((i%20)-9.5)*0.05,
+  lat:sh[1]+(Math.floor(i/20)-7.5)*0.035,
+ }));
+ const denseInfo=drawNationalFootprintMap(recordingCanvas(),provinces,boundaries,{
+  ...footprintReport,
+  footprints:{...footprintReport.footprints,cities:[{...footprintCities[0],points:densePoints}]},
+ },palette,{width:976,height:550,focusVisitedCities:true});
+ assert.ok(denseInfo.placeDotRadius<dotInfo.placeDotRadius,'dense place dots shrink their radius');
+ const pageDotCanvas=recordingCanvas();
+ const pageDotInfo=drawNationalFootprintMap(pageDotCanvas,provinces,boundaries,dotReport,palette,{
+  width:360,height:360,pixelRatio:2,interactive:true,showOverseas:false,
+ });
+ assert.equal(pageDotInfo.placeDots.length,0,'interactive page national map keeps its existing rendering');
+ assert.equal(pageDotInfo.placeDotRadius,0);
+ assert.ok(!pageDotCanvas.clips.includes('evenodd'),'interactive leader paths retain their original rendering');
+}
 // Overseas footprints: a local world-data inset replaces the plain text key,
 // draws only visited foreign countries (never China) and falls back cleanly.
 {
@@ -948,6 +1172,7 @@ assert.equal(emptyFootprint.texts.length,0);
  const [x,y,w,h]=inset.box;
  const sgCredit=insetCanvas.texts.filter(t=>t.text==='SG: URA · ODbL');
  assert.equal(sgCredit.length,1);
+ assert.match(sgCredit[0].font,/^600 16px/,'overseas mini-map attribution is enlarged');
  assert.ok(sgCredit[0].align==='right'&&sgCredit[0].x>x+w-10&&sgCredit[0].x<x+w&&sgCredit[0].y>y+h-10&&sgCredit[0].y<y+h,
   'Singapore credit stays in the lower right of its own inset');
  assert.ok(inset.markers.every(p=>p.y<sgCredit[0].y-14),'credit has a dedicated strip below visit markers');
@@ -1292,6 +1517,11 @@ function annualHarness(events,{
  assert.equal(report.stats.find(([label])=>label==='事件')[1],4,'current-year events are not truncated');
  assert.equal(report.deltaBasis,'same-period');
  assert.equal(report.delta,2,'4 this year vs 2 before the same cutoff last year');
+ assert.deepEqual(report.comparison,{
+  basis:'same-period',
+  previous:{events:2,days:2,places:1,partners:0},
+  current:{events:4,days:4,places:1,partners:0},
+ },'all four metrics use the same same-period baseline');
 }
 
 // A finished year still compares with the whole previous year.
@@ -1310,6 +1540,31 @@ function annualHarness(events,{
  assert.equal(report.stats.find(([label])=>label==='事件')[1],3);
  assert.equal(report.deltaBasis,'year');
  assert.equal(report.delta,1,'3 whole-year events vs 2 the year before');
+ assert.deepEqual(report.comparison,{
+  basis:'year',
+  previous:{events:2,days:2,places:1,partners:0},
+  current:{events:3,days:3,places:1,partners:0},
+ },'finished year compares all four metrics against the whole previous year');
+}
+
+// Comparison totals include places and partners with the same occurrence-row口径.
+{
+ const now=day(2025,6,15);
+ const events=[
+  mkEvent(2022,5,1,['甲'],['A']),
+  mkEvent(2023,5,1,['甲'],['A']),
+  mkEvent(2024,1,1,['甲'],['A']),
+  mkEvent(2024,5,1,['乙'],['A','B']),
+  mkEvent(2025,1,1,['甲'],['A']),
+ ];
+ const data=annualHarness(events,{yearMin:2023,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2024-01-01','2024-12-31',false),false);
+ assert.equal(report.deltaBasis,'year');
+ assert.deepEqual(report.comparison,{
+  basis:'year',
+  previous:{events:1,days:1,places:1,partners:1},
+  current:{events:2,days:2,places:2,partners:2},
+ },'comparison counts places and distinct partners from the same review rows');
 }
 
 // A current year with a scheduled future event is not compared at all, so it can
@@ -1326,6 +1581,7 @@ function annualHarness(events,{
  const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
  assert.equal(report.delta,null);
  assert.equal(report.deltaBasis,null);
+ assert.equal(report.comparison,null,'future events hide the comparison');
  assert.equal(report.newPlaces.length,1,'new places are still reported');
 }
 
@@ -1337,6 +1593,7 @@ function annualHarness(events,{
  const report=data.annualStats(data.reviewPeriod('2024-06-01','2024-08-01',true),false);
  assert.equal(report.delta,null);
  assert.equal(report.deltaBasis,null);
+ assert.equal(report.comparison,null,'custom periods hide the comparison');
  assert.deepEqual(report.newPlaces,[]);
 }
 
@@ -1352,6 +1609,7 @@ function annualHarness(events,{
  const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
  assert.equal(report.delta,null);
  assert.equal(report.deltaBasis,null);
+ assert.equal(report.comparison,null,'insufficient history hides the comparison');
 }
 
 // Split-by-day: a cross-year trip is counted once from its valid in-range rows,
@@ -1602,6 +1860,8 @@ assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-0
  assert.equal(shanghai.lastDay,Date.UTC(2026,8,9));
  assert.equal(hangzhou.firstDay,Date.UTC(2026,2,5));
  assert.ok(Number.isFinite(shanghai.lon)&&Number.isFinite(shanghai.lat));
+ assert.ok(shanghai.points.length>=4,'domestic city footprints keep actual place coordinates');
+ assert.ok(hangzhou.points.some(point=>point.lon===120.1551&&point.lat===30.2741),'domestic place points follow the current period rows');
  assert.equal(annual.footprints.overseas.length,1);
  assert.equal(annual.footprints.overseas[0].label,'日本·东京都','overseas place is kept out of domestic map points');
  assert.deepEqual(annual.footprints.overseas[0].points,[{lon:139.6503,lat:35.6762}]);
@@ -1779,4 +2039,49 @@ assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-0
  });
  const report=data.annualStats(data.reviewPeriod('2026-05-01','2026-05-31',true),false);
  assert.deepEqual(report.mostPlacesDay,{day:Date.UTC(2026,4,1),count:2});
+}
+
+// A single open shares occurrence rows, stats and map-late work; input changes invalidate it.
+{
+ const events=[mkEvent(2026,1,1,['甲','乙']),mkEvent(2026,1,2,['甲']),mkEvent(2026,1,3,['丙'])];
+ const flags={'split-trip-days':false,'merge-same-day':false};
+ const rules={};
+ const source=[];
+ const baseCoords=new Map();
+ let currentEvents=events;
+ const data=createAnnualData({
+  $:id=>({checked:Boolean(flags[id]),value:''}),
+  ensureTimelineYears(){},ensureTimeline(){},
+  expand(){throw new Error('unexpected expand');},
+  applyRules(list){return {events:list};},
+  getSource(){return source;},
+  getTimelineEvents(){return currentEvents;},
+  getYearBounds(){return {yearMin:2026,yearMax:2026};},
+  getRules(){return rules;},
+  getChina(){return null;},getCityBoundaries(){return null;},getBaseCoords(){return baseCoords;},
+  pos(){return null;},
+  getAvailableYears(){return [];},
+  activityStats(evs,rows,places){return [['事件',evs.length],['天数',new Set(rows.map(r=>r.day)).size],['地点',places.size],['同伴',0]];},
+  getNow:()=>day(2026,12,25),
+ });
+ const period=data.reviewPeriod('2026-01-01','2026-12-31',false);
+ const first=data.annualReport(period,false);
+ const repeated=data.annualReport(period,false);
+ assert.equal(repeated.rows,first.rows,'same review inputs reuse occurrence rows');
+ assert.equal(repeated.report,first.report,'same review inputs reuse stats');
+ const withMaps=data.annualReport(period,true);
+ assert.equal(withMaps.rows,first.rows,'map arrival reuses occurrence rows');
+ assert.ok(Object.hasOwn(withMaps.report,'visits'),'map arrival extends the same summary');
+ flags['merge-same-day']=true;
+ const merged=data.annualReport(period,false);
+ assert.notEqual(merged.report,first.report,'option change invalidates the review cache');
+ currentEvents=[mkEvent(2026,2,1,['甲'])];
+ const replaced=data.annualReport(period,false);
+ assert.equal(replaced.report.stats.find(([label])=>label==='事件')[1],1,'event replacement invalidates the review cache');
+ const all=annualMonthDetails(first.rows,false);
+ const single=annualMonthDetail(first.rows,0,false);
+ assert.deepEqual(single.events.map(item=>item.day),all.events[0].map(item=>item.day));
+ assert.deepEqual(single.places,all.places[0]);
+ assert.deepEqual(single.partners,all.partners[0]);
+ assert.deepEqual(single.days,all.days[0]);
 }

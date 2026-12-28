@@ -7,6 +7,7 @@ import { occurrenceCounts, occurrenceDays } from '../lib/travel.js';
 import { reviewMapOptions } from './state.js';
 import { canonCountry } from '../lib/country-names.js';
 import { classifyActivity } from '../lib/activity.js';
+import { annualCategoryLabel, annualYearSummaries } from './annual-insights.js';
 
 const provinceCities = new Set(['北京市', '上海市', '天津市', '重庆市', '香港特别行政区', '澳门特别行政区']);
 const reviewDateFormat = (date) =>
@@ -341,18 +342,22 @@ export function createAnnualData({
        firstDay: Infinity,
        lastDay: -Infinity,
        point: null,
+       points: new Map(),
        feature,
       };
       cityMap.set(key, entry);
      }
      if (!entry.feature && feature) entry.feature = feature;
      if (
-      !entry.point &&
       position?.precision === 'exact' &&
       Number.isFinite(position.lat) &&
-      Number.isFinite(position.lon)
-     )
-      entry.point = { lon: position.lon, lat: position.lat };
+      Math.abs(position.lat) < 90 &&
+      Number.isFinite(position.lon) &&
+      Math.abs(position.lon) <= 180
+     ) {
+      if (!entry.point) entry.point = { lon: position.lon, lat: position.lat };
+      entry.points.set(position.lon + ',' + position.lat, { lon: position.lon, lat: position.lat });
+     }
      entry.months.set(monthId, { year, month });
      entry.days.add(row.day);
      entry.events.add(row.event);
@@ -441,6 +446,7 @@ export function createAnnualData({
     lastDay: Number.isFinite(entry.lastDay) ? entry.lastDay : null,
     lon,
     lat,
+    points: [...entry.points.values()],
    };
    if (Number.isFinite(lon) && Number.isFinite(lat)) cities.push(item);
    else unlocatedCities.push(item);
@@ -474,9 +480,139 @@ export function createAnnualData({
    .sort(byFirstVisit);
   return { cities, unlocatedCities, overseas, unknownPlaces: unknown.size };
  }
- function annualStats(period, withMaps = true) {
-  const { start, end, custom } = period;
+ let annualEntries = [];
+ let annualGlobalInputs = null;
+ function annualInputs(period) {
   const splitTrips = $('split-trip-days').checked;
+  const mergeSameDay = $('merge-same-day').checked;
+  const recurring = $('recurring').checked;
+  const exclude = $('exclude').checked;
+  const source = getSource();
+  ensureTimelineYears();
+  const { yearMin, yearMax } = getYearBounds();
+  const inTimeline = period.start >= new Date(yearMin, 0, 1) && period.end < new Date(yearMax + 1, 0, 1);
+  if (inTimeline) ensureTimeline();
+  return {
+   start: +period.start,
+   end: +period.end,
+   custom: Boolean(period.custom),
+   splitTrips,
+   mergeSameDay,
+   recurring,
+   exclude,
+   source,
+   events: inTimeline ? getTimelineEvents() : source,
+   rules: getRules(),
+   baseCoords: getBaseCoords(),
+  };
+ }
+ function sameAnnualInputs(a, b) {
+  return Boolean(
+   a &&
+   b &&
+   a.start === b.start &&
+   a.end === b.end &&
+   a.custom === b.custom &&
+   a.splitTrips === b.splitTrips &&
+   a.mergeSameDay === b.mergeSameDay &&
+   a.recurring === b.recurring &&
+   a.exclude === b.exclude &&
+   a.source === b.source &&
+   a.events === b.events &&
+   a.rules === b.rules &&
+   a.baseCoords === b.baseCoords,
+  );
+ }
+ function sameGlobalInputs(a, b) {
+  return Boolean(
+   a &&
+   b &&
+   a.splitTrips === b.splitTrips &&
+   a.mergeSameDay === b.mergeSameDay &&
+   a.recurring === b.recurring &&
+   a.exclude === b.exclude &&
+   a.source === b.source &&
+   a.events === b.events &&
+   a.rules === b.rules &&
+   a.baseCoords === b.baseCoords,
+  );
+ }
+ function mapInputsSnapshot() {
+  return {
+   china: getChina(),
+   cityBoundaries: getCityBoundaries(),
+   baseCoords: getBaseCoords(),
+   includeChongming: Boolean(reviewMapOptions.includeChongming),
+  };
+ }
+ function sameMapInputs(a, b) {
+  return Boolean(
+   a &&
+   b &&
+   a.china === b.china &&
+   a.cityBoundaries === b.cityBoundaries &&
+   a.baseCoords === b.baseCoords &&
+   a.includeChongming === b.includeChongming,
+  );
+ }
+ function attachAnnualMaps(entry, period) {
+  const mapInputs = mapInputsSnapshot();
+  if (entry.report && sameMapInputs(entry.mapInputs, mapInputs)) return entry.report;
+  const { summary, rows, places } = entry;
+  const { start } = period;
+  const splitTrips = entry.inputs.splitTrips;
+  const visits = annualVisits(places.keys());
+  const historyProvinces = new Set(
+   [...historicalProvincesBefore(start, splitTrips)].filter((province) => !visits.provinces.has(province)),
+  );
+  const cityBoundaries = getCityBoundaries();
+  const shanghaiPoints = shanghaiMapPlaces(
+   cityBoundaries,
+   visits.shanghaiPoints,
+   reviewMapOptions.includeChongming,
+  ).map((point) => ({ ...point, count: Math.max(1, Number(places.get(point.name)) || 1) }));
+  const footprints = annualFootprints(rows);
+  const shanghaiStats = shanghaiDistrictStats(
+   shanghaiPoints,
+   cityBoundaries,
+   getBaseCoords(),
+   visits.shanghaiUnlocated,
+  );
+  const report = {
+   ...summary,
+   farthestPlace: farthestFromTop(summary.top[0]?.[0], places),
+   visits: { ...visits, historyProvinces },
+   footprints,
+   shanghaiPoints,
+   shanghaiStats,
+   shanghaiCoverage: shanghaiPoints.length + ' 个地点',
+   shanghaiNote: visits.shanghaiUnlocated ? visits.shanghaiUnlocated + ' 个地点缺少精确坐标' : '',
+   coverage:
+    (visits.countries.size > 1 ? visits.countries.size + ' 个国家/地区 · ' : '') +
+    visits.provinces.size +
+    ' 个省份 · ' +
+    visits.cities.size +
+    ' 个城市',
+   domesticCoverage: visits.provinces.size + ' 个省份 · ' + visits.cities.size + ' 个城市',
+  };
+  entry.report = report;
+  entry.mapInputs = mapInputs;
+  return report;
+ }
+ function annualResult(period, withMaps = true) {
+  const inputs = annualInputs(period);
+  if (!sameGlobalInputs(annualGlobalInputs, inputs)) {
+   annualEntries = [];
+   annualGlobalInputs = inputs;
+  }
+  const cached = annualEntries.find((entry) => sameAnnualInputs(entry.inputs, inputs));
+  if (cached)
+   return {
+    report: withMaps ? attachAnnualMaps(cached, period) : cached.summary,
+    rows: cached.rows,
+   };
+  const { start, end, custom } = period;
+  const splitTrips = inputs.splitTrips;
   const candidates = reviewEvents(start, end, splitTrips);
   const rows = [...occurrenceDays(candidates, start, end, splitTrips)];
   // Unique events are inferred from the occurrence rows that fall inside the
@@ -489,7 +625,7 @@ export function createAnnualData({
    if (anchor === undefined || row.day < anchor) eventAnchors.set(row.event, row.day);
   }
   const evs = [...eventAnchors.keys()];
-  const mergeSameDay = $('merge-same-day').checked;
+  const mergeSameDay = inputs.mergeSameDay;
   const places = occurrenceCounts(rows, (row) => row.places, mergeSameDay);
   const months = Array(12).fill(0);
   for (const anchor of eventAnchors.values()) months[new Date(anchor).getUTCMonth()]++;
@@ -500,12 +636,57 @@ export function createAnnualData({
    return {
     days: new Set(monthRows.map((row) => row.day)).size,
     places: monthPlaces.size,
+    partners: new Set(monthRows.flatMap((row) => row.event?.partners || [])).size,
    };
   });
+  const monthYears = custom
+   ? (() => {
+      const years = [];
+      for (let year = start.getFullYear(); year <= end.getFullYear(); year++) years.push(year);
+      const buckets = new Map(
+       years.map((year) => [
+        year,
+        {
+         rows: Array.from({ length: 12 }, () => []),
+         days: Array.from({ length: 12 }, () => new Set()),
+         months: Array(12).fill(0),
+        },
+       ]),
+      );
+      for (const row of rows) {
+       const date = new Date(row.day);
+       const bucket = buckets.get(date.getUTCFullYear());
+       if (!bucket) continue;
+       bucket.rows[date.getUTCMonth()].push(row);
+       bucket.days[date.getUTCMonth()].add(row.day);
+      }
+      for (const anchor of eventAnchors.values()) {
+       const date = new Date(anchor);
+       const bucket = buckets.get(date.getUTCFullYear());
+       if (!bucket) continue;
+       bucket.months[date.getUTCMonth()]++;
+      }
+      return years.map((year) => {
+       const bucket = buckets.get(year);
+       return {
+        year,
+        months: bucket.months,
+        monthDetails: bucket.rows.map((monthRows, month) => ({
+         days: bucket.days[month].size,
+         places: occurrenceCounts(monthRows, (row) => row.places, mergeSameDay).size,
+         partners: new Set(monthRows.flatMap((row) => row.event?.partners || [])).size,
+        })),
+       };
+      });
+     })()
+   : null;
+  const yearSummaries = custom
+   ? annualYearSummaries(rows, period, mergeSameDay).years.map(({ records, ...year }) => year)
+   : null;
   const stats = activityStats(evs, rows, places);
   // The four primary numbers are also backed by one structured breakdown each, so
   // the live inline summary and a future PNG can share the same aggregation.
-  const categories = reviewCategories(evs);
+  let categoriesCache = null;
   const partners = reviewPartners(rows, mergeSameDay);
   // One occurrence can supply several rows for a day. Count its object once per date.
   const dailyEvents = new Map();
@@ -548,6 +729,7 @@ export function createAnnualData({
   const dayMonths = monthDetails.map((detail) => detail.days);
   let delta = null,
    deltaBasis = null,
+   yearComparison = null,
    newPlaces = [],
    newRevisits = null,
    newPlaceFirst = new Map(),
@@ -578,83 +760,84 @@ export function createAnnualData({
    // The comparison period uses the same口径 as the current one: unique events
    // that keep at least one valid occurrence row inside its window, so a trip
    // crossing into it is still counted once.
-   const earlierEventCount = (from, to) =>
-    new Set(
-     [...occurrenceDays(reviewEvents(from, to, splitTrips), from, to, splitTrips)].map((row) => row.event),
-    ).size;
+   const earlierSummary = (from, to) => {
+    const earlierRows = [...occurrenceDays(reviewEvents(from, to, splitTrips), from, to, splitTrips)];
+    return {
+     rows: earlierRows,
+     events: new Set(earlierRows.map((row) => row.event)).size,
+     places: occurrenceCounts(earlierRows, (row) => row.places, mergeSameDay),
+    };
+   };
    const previousStart = previousReviewYear(start);
+   let comparisonRange = null;
    if (getTimelineEvents().some((event) => event.start <= previousStart)) {
     const now = getNow();
     const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
     if (end <= now) {
      // A finished year compares with the whole previous year.
-     delta = evs.length - earlierEventCount(previousStart, previousReviewYear(end));
-     deltaBasis = 'year';
+     comparisonRange = { from: previousStart, to: previousReviewYear(end), basis: 'year' };
     } else if (!evs.some((event) => event.start > todayEnd)) {
      // An unfinished current year without future events only compares with the
      // previous year up to the same day, never with a full year or future events.
-     delta = evs.length - earlierEventCount(previousStart, previousReviewYear(todayEnd));
-     deltaBasis = 'same-period';
+     comparisonRange = { from: previousStart, to: previousReviewYear(todayEnd), basis: 'same-period' };
     }
+   }
+   if (comparisonRange) {
+    const previous = earlierSummary(comparisonRange.from, comparisonRange.to);
+    delta = evs.length - previous.events;
+    deltaBasis = comparisonRange.basis;
+    const previousRows = previous.rows;
+    yearComparison = {
+     basis: deltaBasis,
+     previous: {
+      events: previous.events,
+      days: new Set(previousRows.map((row) => row.day)).size,
+      places: previous.places.size,
+      partners: new Set(previousRows.flatMap((row) => row.event.partners || [])).size,
+     },
+     current: {
+      events: evs.length,
+      days: new Set(rows.map((row) => row.day)).size,
+      places: places.size,
+      partners: new Set(rows.flatMap((row) => row.event.partners || [])).size,
+     },
+    };
    }
   }
   const summary = {
    ...period,
    delta,
    deltaBasis,
+   comparison: yearComparison,
    newPlaces,
    newPlaceFirst,
    months,
    monthDetails,
+   monthYears,
+   yearSummaries,
    mostPlacesDay,
    stats,
    insights: { revisits, newRevisits, weekendDays, sharedMonths },
    details: {
-    categories,
+    get categories() {
+     return (categoriesCache ??= reviewCategories(evs));
+    },
     days: { months: dayMonths, total: activeDays },
     places: { top: reviewTopPlaces(places), newCount: newPlaces.length, newSamples: newPlaceSamples },
     partners,
    },
-   monthTitle: start.getFullYear() !== end.getFullYear() ? '月度分布（同月合计）' : '月度分布',
+   monthTitle: custom ? '年度汇总' : '月度分布',
    top: reviewTopPlaces(places),
   };
-  if (!withMaps) return summary;
-  const visits = annualVisits(places.keys());
-  const historyProvinces = new Set(
-   [...historicalProvincesBefore(start, splitTrips)].filter((province) => !visits.provinces.has(province)),
-  );
-  const cityBoundaries = getCityBoundaries();
-  // Attach the place frequency using the same occurrence-row counting as the
-  // place ranking (respecting merge-same-day and split-trip-days).
-  const shanghaiPoints = shanghaiMapPlaces(
-   cityBoundaries,
-   visits.shanghaiPoints,
-   reviewMapOptions.includeChongming,
-  ).map((point) => ({ ...point, count: Math.max(1, Number(places.get(point.name)) || 1) }));
-  const footprints = annualFootprints(rows);
-  const shanghaiStats = shanghaiDistrictStats(
-   shanghaiPoints,
-   cityBoundaries,
-   getBaseCoords(),
-   visits.shanghaiUnlocated,
-  );
-  return {
-   ...summary,
-   farthestPlace: farthestFromTop(summary.top[0]?.[0], places),
-   visits: { ...visits, historyProvinces },
-   footprints,
-   shanghaiPoints,
-   shanghaiStats,
-   shanghaiCoverage: shanghaiPoints.length + ' 个地点',
-   shanghaiNote: visits.shanghaiUnlocated ? visits.shanghaiUnlocated + ' 个地点缺少精确坐标' : '',
-   coverage:
-    (visits.countries.size > 1 ? visits.countries.size + ' 个国家/地区 · ' : '') +
-    visits.provinces.size +
-    ' 个省份 · ' +
-    visits.cities.size +
-    ' 个城市',
-   domesticCoverage: visits.provinces.size + ' 个省份 · ' + visits.cities.size + ' 个城市',
-  };
+  const entry = { inputs, summary, rows, places, report: null, mapInputs: null };
+  annualEntries = [entry, ...annualEntries].slice(0, 2);
+  return { report: withMaps ? attachAnnualMaps(entry, period) : summary, rows };
+ }
+ function annualStats(period, withMaps = true) {
+  return annualResult(period, withMaps).report;
+ }
+ function annualReport(period, withMaps = true) {
+  return annualResult(period, withMaps);
  }
  // Reuse the activity classifier and the place resolver so category ranking keeps
  // the same note/title/place precedence as the rest of the app.
@@ -665,7 +848,7 @@ export function createAnnualData({
    if (!activity) continue;
    // Annual highlights fold mahjong into board games without changing the
    // shared activity classifier used by the rest of the app.
-   const label = activity.label === '打麻将' ? '桌游' : activity.label;
+   const label = annualCategoryLabel(activity);
    counts.set(label, (counts.get(label) || 0) + 1);
   }
   return [...counts].sort((a, b) => b[1] - a[1]);
@@ -755,6 +938,7 @@ export function createAnnualData({
   previousReviewYear,
   annualVisits,
   annualStats,
+  annualReport,
   reviewTopPlaces,
  };
 }

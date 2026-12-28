@@ -9,6 +9,38 @@ const nextRegionLevel = ({ key, id, name }) =>
       : 'city'
     : 'place';
 
+export function detailScopeSummaryHtml(scopeHtml, rangeHtml) {
+ return (
+  '<div class="places-detail-summary">' +
+  scopeHtml +
+  '<p class="places-detail-counts places-detail-range">' +
+  rangeHtml +
+  '</p></div>'
+ );
+}
+
+export function resolveVisitScopeOptions(items, { defaultKey = '', same = null } = {}) {
+ const equal = same || ((a, b) => JSON.stringify(a) === JSON.stringify(b));
+ const resolved = [];
+ for (const item of items || []) {
+  if (!item || !item.key) continue;
+  const candidate = { ...item, aliases: [item.key] };
+  const match = resolved.find((existing) => equal(existing, candidate));
+  if (!match) {
+   resolved.push(candidate);
+   continue;
+  }
+  match.aliases.push(item.key);
+  // The entry's actual date range wins over an equivalent aggregate/full scope.
+  if (item.key === defaultKey && match.key !== defaultKey) {
+   const aliases = match.aliases;
+   Object.assign(match, item, { aliases, key: item.key });
+  }
+ }
+ const active = resolved.find((option) => option.aliases.includes(defaultKey)) || resolved[0] || null;
+ return { options: resolved, activeKey: active?.key || '' };
+}
+
 export function createPlaceInsights({
  syncSearchClear,
  $,
@@ -20,6 +52,7 @@ export function createPlaceInsights({
  getTotalPlaces,
  hasActiveFilters,
  getHistory,
+ historyFromRows,
  isLoading,
  hasExcludedMatch,
  animateResults,
@@ -42,9 +75,10 @@ export function createPlaceInsights({
  filterBusinessArea,
  canEdit,
  onFiltersChanged,
+ clearFilters,
+ openSourceSettings,
 }) {
  const PAGE = 25;
- const EVENTS_PER_PAGE = 10;
  let level = 'place';
  let view = 'overview';
  let searchOpen = false;
@@ -58,15 +92,14 @@ export function createPlaceInsights({
  let query = '';
  let queryText = '';
  let sortOrder = 'count-desc';
- let modalDetailName = null;
  let detailPeriod;
- let historySelected = false;
+ let detailSource = null;
+ let detailScopeKey = '';
  let detailTrigger;
  let detailReturnFocus;
  let placeLimit = PAGE;
  let searchLimit = PAGE;
  let searchScroll = null;
- let eventLimit = EVENTS_PER_PAGE;
  const cachedRows = new Map();
  let needsRender = true;
 
@@ -100,6 +133,17 @@ export function createPlaceInsights({
   if (!date) return '';
   return (
    date.getFullYear() +
+   '/' +
+   String(date.getMonth() + 1).padStart(2, '0') +
+   '/' +
+   String(date.getDate()).padStart(2, '0')
+  );
+ }
+ function formatDialogShortDate(date) {
+  if (!date) return '';
+  return (
+   "'" +
+   String(date.getFullYear()).slice(-2) +
    '/' +
    String(date.getMonth() + 1).padStart(2, '0') +
    '/' +
@@ -209,25 +253,6 @@ export function createPlaceInsights({
 
  // Two ranges are only the "same" when every occurrence matches. Identical counts and
  // first/last dates can hide different middle events, so compare the record multiset too.
- function recordKey({ event, day }) {
-  const id = event?.uid || event?.title || '';
-  const start = event?.start ? +new Date(event.start) : '';
-  return id + '|' + start + '|' + day;
- }
-
- function sameHistory(a, b) {
-  const countA = a?.count || 0,
-   countB = b?.count || 0;
-  if (countA !== countB) return false;
-  const recordsA = a?.records || [],
-   recordsB = b?.records || [];
-  if (recordsA.length !== recordsB.length) return false;
-  if (a?.first !== b?.first || a?.last !== b?.last) return false;
-  if (!recordsA.length) return true;
-  const signature = (records) => records.map(recordKey).sort().join('\u0001');
-  return signature(recordsA) === signature(recordsB);
- }
-
  function invalidate() {
   cachedRows.clear();
   needsRender = true;
@@ -394,7 +419,7 @@ export function createPlaceInsights({
    .forEach((button) => (button.onclick = () => locatePlace(button.dataset.insightLocate)));
   root
    .querySelectorAll('[data-insight-filter]')
-   .forEach((button) => (button.onclick = () => filterPlace(button.dataset.insightFilter)));
+   .forEach((button) => (button.onclick = (event) => filterPlace(button.dataset.insightFilter, event)));
   root
    .querySelectorAll('[data-insight-edit]')
    .forEach((button) => (button.onclick = () => editPlace(button.dataset.insightEdit)));
@@ -445,63 +470,6 @@ export function createPlaceInsights({
     }
    };
   });
-  root.querySelectorAll('[data-insight-more-events]').forEach(
-   (button) =>
-    (button.onclick = () => {
-     const target = $('place-detail-body');
-     const list = target.querySelector('.places-events');
-     const rows = target.querySelectorAll('.places-events .places-event');
-     const anchorIndex = rows.length - 1;
-     const anchorTop = rows[anchorIndex] ? rows[anchorIndex].getBoundingClientRect().top : null;
-     const scrollTop = list ? list.scrollTop : 0;
-     eventLimit += EVENTS_PER_PAGE;
-     if (!$('place-detail-dialog')?.open || !modalDetailName) return;
-     const muted = new Map();
-     const mute = (el) => {
-      if (!el?.style || muted.has(el)) return;
-      muted.set(el, el.style.overflowAnchor);
-      el.style.overflowAnchor = 'none';
-     };
-     const unmute = () => {
-      for (const [el, value] of muted) el.style.overflowAnchor = value;
-      muted.clear();
-     };
-     mute(scrollableAncestor(rows[anchorIndex] || list));
-     renderDetail(modalDetailName);
-     const settleScroll = () => {
-      const next = $('place-detail-body').querySelector('.places-events');
-      if (!next) return;
-      mute(next);
-      const anchor = $('place-detail-body').querySelectorAll('.places-events .places-event')[anchorIndex];
-      const delta = anchor && anchorTop != null ? anchor.getBoundingClientRect().top - anchorTop : 0;
-      if (Math.abs(delta) >= 0.5) next.scrollTop += delta;
-      else if (anchorTop == null) next.scrollTop = scrollTop;
-     };
-     // Focus is only recovered when it was actually lost; delayed frames never re-focus.
-     const wasLost = focusWasLost();
-     settleScroll();
-     if (wasLost) {
-      const more = $('place-detail-body').querySelector('[data-insight-more-events]');
-      const current = $('place-detail-body').querySelectorAll('.places-events .places-event');
-      if (more && !more.hidden) more.focus?.({ preventScroll: true });
-      else {
-       const fresh = current[anchorIndex + 1];
-       (fresh?.querySelector('[data-insight-event]') || fresh)?.focus?.({ preventScroll: true });
-      }
-     }
-     if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => {
-       settleScroll();
-       requestAnimationFrame(() => {
-        settleScroll();
-        unmute();
-       });
-      });
-     } else {
-      unmute();
-     }
-    }),
-  );
   const moreSelector = search ? '[data-insight-more-search]' : '[data-insight-more-places]';
   root.querySelectorAll(moreSelector).forEach(
    (button) =>
@@ -592,45 +560,45 @@ export function createPlaceInsights({
   const geo = pos(name);
   const lat = row.lat === '' || row.lat == null ? geo?.lat : row.lat;
   const lon = row.lon === '' || row.lon == null ? geo?.lon : row.lon;
-  const local = detailPeriod ? getHistory(name, detailPeriod) : getPlaces().get(name);
   const all = getHistory(name);
-  const same = sameHistory(local, all);
-  const useAll = historySelected && !same;
-  const history = useAll ? all : local;
-  const scopeLabel = detailPeriod
-   ? detailPeriod.custom
-     ? '回顾范围'
-     : detailPeriod.start.getFullYear() + ' 年'
-   : '当前';
-  const switcher = same
-   ? ''
-   : '<div class="visit-scope" role="group" aria-label="到访范围">' +
-     [
-      [scopeLabel, local],
-      ['全部', all],
-     ]
-      .map(
-       ([label, item], i) =>
-        '<button type="button" data-visit-scope="' +
-        i +
-        '" aria-pressed="' +
-        (Boolean(i) === useAll) +
-        '">' +
-        label +
-        ' ' +
-        (item?.count || 0) +
-        ' 次</button>',
-      )
-      .join('') +
-     '</div>';
+  const currentHistory = detailSource
+   ? historyFromRows
+     ? historyFromRows(name, detailSource.rows || [])
+     : null
+   : detailPeriod
+     ? getHistory(name, detailPeriod)
+     : getPlaces().get(name);
+  const options = [
+   { key: 'current', label: '当前', history: currentHistory },
+   { key: 'all', label: '全库', history: all },
+  ];
+  const active = options.find((option) => option.key === detailScopeKey) || options[0];
+  detailScopeKey = active.key;
+  const history = active.history;
+  const switcher =
+   '<div class="visit-scope" role="group" aria-label="到访范围">' +
+   options
+    .map(
+     (option, i) =>
+      '<button type="button" data-visit-scope="' +
+      i +
+      '" data-visit-scope-key="' +
+      E(option.key) +
+      '" aria-pressed="' +
+      (option.key === detailScopeKey) +
+      '">' +
+      E(option.label) +
+      '</button>',
+    )
+    .join('') +
+   '</div>';
   const events = [...(history?.records || [])].sort((a, b) => b.day - a.day || b.event.start - a.event.start);
-  const shown = events.slice(0, eventLimit);
-  const eventsHtml = shown.length
-   ? shown
+  const eventsHtml = events.length
+   ? events
       .map(
        ({ event, day }, index) =>
         '<div class="places-event"><time>' +
-        E(formatFullDate(occurrenceDate(day))) +
+        E(formatDialogShortDate(occurrenceDate(day))) +
         '</time><button type="button" aria-haspopup="dialog" class="detail-text-action" data-insight-event="' +
         index +
         '">' +
@@ -651,17 +619,10 @@ export function createPlaceInsights({
    ['状态', isClosed(row.valid) ? '已停业' : ''],
    ['商圈', String(row.business_area || '').trim()],
   ];
-  const first = history ? formatFullDate(occurrenceDate(history.first)) : '';
-  const last = history ? formatFullDate(occurrenceDate(history.last)) : '';
-  const rangeText = first && last ? (first === last ? first : first + '~' + last) : first || last;
-  const counts = E('到访 ' + (history?.count || 0) + ' 次' + (rangeText ? ' · ' + rangeText : ''));
-  const summary =
-   '<div class="places-detail-summary">' +
-   '<div class="places-detail-counts">' +
-   (same ? counts : E(rangeText.replace('~', ' 至 '))) +
-   '</div>' +
-   switcher +
-   '</div>';
+  const first = history?.first != null ? formatFullDate(occurrenceDate(history.first)) : '';
+  const last = history?.last != null ? formatFullDate(occurrenceDate(history.last)) : '';
+  const rangeText = first && last ? first + ' 至 ' + last : '';
+  const summary = detailScopeSummaryHtml(switcher, E(rangeText || '—'));
   $('place-detail-title').textContent = name;
   $('place-detail-actions').innerHTML =
    iconButton('filter', name, 'filter', '筛选') + (canEdit() ? iconButton('edit', name, 'edit', '编辑') : '');
@@ -687,27 +648,24 @@ export function createPlaceInsights({
    '</dl>' +
    '<section class="places-detail-events">' +
    summary +
+   '<div class="partner-detail-section-head"><h4 class="places-related-heading"><strong>相关事件：</strong>' +
+   events.length +
+   ' 件</h4></div>' +
    '<div class="places-events">' +
    eventsHtml +
-   (events.length > eventLimit
-    ? '<button type="button" class="places-more" data-insight-more-events>加载更多事件（剩余 ' +
-      (events.length - eventLimit) +
-      '）</button>'
-    : '') +
    '</div></section></div>';
   bindActions(target);
   for (const button of target.querySelectorAll('[data-visit-scope]')) {
    button.onclick = () => {
-    const next = button.dataset.visitScope === '1';
-    if (next === useAll) return;
-    historySelected = next;
-    eventLimit = EVENTS_PER_PAGE;
+    const key = button.dataset.visitScopeKey;
+    if (key === detailScopeKey) return;
+    detailScopeKey = key;
     renderDetail(name);
     target.querySelector('[aria-pressed="true"][data-visit-scope]')?.focus({ preventScroll: true });
    };
   }
   for (const button of target.querySelectorAll('[data-insight-event]')) {
-   button.onclick = () => openEvent(events[Number(button.dataset.insightEvent)], button);
+   button.onclick = () => openEvent(events[Number(button.dataset.insightEvent)], button, detailSource);
   }
  }
 
@@ -782,6 +740,16 @@ export function createPlaceInsights({
  function updateScopeButton() {
   const button = $('places-scope');
   if (!button) return;
+  if (searchOpen) {
+   setButtonLabel(button, '全库');
+   setButtonIcon(button, 'search');
+   button.disabled = true;
+   button.setAttribute('aria-label', '地点范围：全库（搜索中）');
+   button.title = '搜索范围：全库';
+   button.onclick = null;
+   return;
+  }
+  button.disabled = false;
   const isAllScope = scope === 'all';
   const desc = '地点范围：' + (isAllScope ? '全部范围' : '当前范围');
   setButtonLabel(button, isAllScope ? '全部' : '当前');
@@ -854,6 +822,7 @@ export function createPlaceInsights({
    queryText = '';
   }
   updateSearchButton();
+  updateScopeButton();
   const body = $('places-body');
   if (!body?.querySelector('.places-search-slot')) render();
   else if (!searchOpen && hadQuery) render({ resultsOnly: true });
@@ -950,6 +919,7 @@ export function createPlaceInsights({
    return emptyState({
     icon: 'place',
     text: hidden ? '匹配的地点已被排除规则隐藏' : '没有符合搜索词的地点',
+    action: '<button type="button" data-clear-place-search>清空搜索</button>',
     role: 'status',
    });
   }
@@ -1003,18 +973,20 @@ export function createPlaceInsights({
    }
   });
   const clear = $('insight-search-clear');
-  if (clear)
-   clear.onclick = () => {
-    const hadQuery = Boolean(query);
-    input.value = '';
-    syncSearchClear(input, clear);
-    queryText = '';
-    query = '';
-    searchLimit = PAGE;
-    render({ resultsOnly: true });
-    if (hadQuery) restoreSearchScroll();
-    input.focus({ preventScroll: true });
-   };
+  if (clear) clear.onclick = () => clearPlaceSearch(true);
+ }
+ function clearPlaceSearch(focusInput = true) {
+  const input = $('insight-search');
+  if (!input) return;
+  const hadQuery = Boolean(query);
+  input.value = '';
+  syncSearchClear(input, $('insight-search-clear'));
+  queryText = '';
+  query = '';
+  searchLimit = PAGE;
+  render({ resultsOnly: true });
+  if (hadQuery) restoreSearchScroll();
+  if (focusInput) input.focus?.({ preventScroll: true });
  }
 
  // 仅管理原列表上方的搜索栏，不触碰 .places-scroll。
@@ -1172,11 +1144,25 @@ export function createPlaceInsights({
       '</div></div>'
     : '';
   const empty = () =>
-   emptyState({
-    icon: 'place',
-    text: isLoading?.() ? '正在读取地点资料…' : '没有匹配地点',
-    role: 'status',
-   });
+   isLoading?.()
+    ? emptyState({ icon: 'place', text: '正在读取地点资料…', role: 'status' })
+    : (() => {
+       const library = collect(getLibraryPlaces?.() ?? new Map());
+       if (allScope && !library.length)
+        return emptyState({
+         icon: 'place',
+         text: '暂无地点记录',
+         action: '<button type="button" data-open-source-settings>导入地点表</button>',
+         role: 'status',
+        });
+       return emptyState({
+        icon: 'place',
+        text: '没有匹配地点',
+        action:
+         '<button type="button" data-clear-place-filters>清除地点筛选</button><button type="button" data-open-source-settings>数据设置</button>',
+        role: 'status',
+       });
+      })();
   const list = body.querySelector('.places-list');
   const searchActive = Boolean(searchOpen && query);
   if (resultsOnly && list) {
@@ -1266,6 +1252,18 @@ export function createPlaceInsights({
  }
 
  function bindResults(root, groups, { search = false } = {}) {
+  root.querySelectorAll?.('[data-clear-place-search]').forEach((button) => {
+   button.onclick = () => clearPlaceSearch(true);
+  });
+  root.querySelectorAll?.('[data-clear-place-filters]').forEach((button) => {
+   button.onclick = () => {
+    clearFilters?.();
+    updateScopeButton();
+   };
+  });
+  root.querySelectorAll?.('[data-open-source-settings]').forEach((button) => {
+   button.onclick = () => openSourceSettings?.();
+  });
   root
    .querySelectorAll('[data-insight-open]')
    .forEach(
@@ -1313,25 +1311,28 @@ export function createPlaceInsights({
 
  function clearDetail() {
   if ($('place-detail-dialog').open) return;
-  modalDetailName = null;
   detailPeriod = undefined;
+  detailSource = null;
+  detailScopeKey = '';
   (detailTrigger?.isConnected ? detailTrigger : detailReturnFocus?.())?.focus({ preventScroll: true });
   detailTrigger = detailReturnFocus = undefined;
  }
 
- function showPlace(name, { trigger, period, returnFocus, history = false } = {}) {
-  historySelected = history;
-  eventLimit = EVENTS_PER_PAGE;
+ function showPlace(name, { trigger, period, returnFocus, source = null } = {}) {
+  detailSource = source || null;
+  detailScopeKey = 'current';
   detailPeriod = period;
   detailTrigger = trigger;
   detailReturnFocus = returnFocus;
-  modalDetailName = name;
   renderDetail(name);
   const dialog = $('place-detail-dialog');
   if (dialog.open) dialog.close();
   dialog.showModal();
  }
 
+ updateScopeButton();
+ updateViewButton();
+ updateSearchButton();
  return {
   render,
   needsRender: () => needsRender,

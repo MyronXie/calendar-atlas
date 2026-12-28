@@ -21,6 +21,10 @@ export function annualWeekdayCounts(rows) {
  };
 }
 
+export function annualCategoryLabel(activity) {
+ return activity?.label === '打麻将' ? '桌游' : activity?.label;
+}
+
 export function annualDayText(day, includeYear = false) {
  const date = new Date(day);
  if (!Number.isFinite(date.getTime())) return '';
@@ -89,6 +93,36 @@ export function annualMonthDetails(rows, mergeSameDay = false) {
   days: days.map((set) => [...set].sort((a, b) => a - b)),
   places,
   partners,
+ };
+}
+// Lazy single-month variant: the overview does not build or sort month details
+// until a month is actually opened.
+export function annualMonthDetail(rows, month, mergeSameDay = false, year = null) {
+ const monthEvents = [],
+  days = new Set(),
+  monthRows = [],
+  anchors = new Map();
+ for (const row of rows || []) {
+  if (!Number.isFinite(row.day)) continue;
+  const date = new Date(row.day);
+  if (date.getUTCMonth() !== month) continue;
+  if (year != null && date.getUTCFullYear() !== year) continue;
+  monthRows.push(row);
+  days.add(row.day);
+  const previous = anchors.get(row.event);
+  if (previous === undefined || row.day < previous) anchors.set(row.event, row.day);
+ }
+ for (const [event, day] of anchors) {
+  monthEvents.push({ day, title: event?.title || '事件', event });
+ }
+ const order = (map) =>
+  [...map].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN')).map(([name]) => name);
+ monthEvents.sort((a, b) => a.day - b.day || a.title.localeCompare(b.title, 'zh-CN'));
+ return {
+  events: monthEvents,
+  days: [...days].sort((a, b) => a - b),
+  places: order(occurrenceCounts(monthRows, (row) => row.places || [], mergeSameDay)),
+  partners: order(occurrenceCounts(monthRows, (row) => row.event?.partners || [], mergeSameDay)),
  };
 }
 
@@ -175,6 +209,160 @@ export function annualYearMetricValues(rows, period, mergeSameDay = false) {
   values.partners.push(bucket.partners.size);
  }
  return values;
+}
+
+// Natural-year summary for custom review periods: one item per touched year
+// with totals and the in-range event records anchored to their earliest valid
+// day. This is the single yearly aggregation used by the review homepage and
+// metric details; monthly detail stays only in the active days heatmap.
+export function annualYearSummaries(rows, period, mergeSameDay = false) {
+ const summary = annualYearMonthSummary(rows, period, mergeSameDay);
+ const startDay = Date.UTC(period.start.getFullYear(), period.start.getMonth(), period.start.getDate());
+ const endDay = Date.UTC(period.end.getFullYear(), period.end.getMonth(), period.end.getDate());
+ const anchors = new Map();
+ const placesByEventDay = new Map();
+ for (const row of rows || []) {
+  if (!Number.isFinite(row?.day) || row.day < startDay || row.day > endDay) continue;
+  const previous = anchors.get(row.event);
+  if (previous === undefined || row.day < previous) anchors.set(row.event, row.day);
+  const placeNames = new Set(row.places || []);
+  const key = row.event;
+  let byDay = placesByEventDay.get(key);
+  if (!byDay) placesByEventDay.set(key, (byDay = new Map()));
+  for (const place of placeNames) {
+   let set = byDay.get(row.day);
+   if (!set) byDay.set(row.day, (set = new Set()));
+   set.add(place);
+  }
+ }
+ const recordsByYear = new Map(summary.years.map((year) => [year.year, []]));
+ for (const [event, day] of anchors) {
+  const year = new Date(day).getUTCFullYear();
+  const records = recordsByYear.get(year);
+  if (!records) continue;
+  const places = [...(placesByEventDay.get(event)?.get(day) || [])];
+  records.push({ day, event, places, title: event?.title || '事件' });
+ }
+ return {
+  years: summary.years.map((year) => {
+   const records = (recordsByYear.get(year.year) || []).sort(
+    (a, b) => a.day - b.day || a.title.localeCompare(b.title, 'zh-CN'),
+   );
+   return {
+    year: year.year,
+    events: records.length,
+    days: year.totals.days,
+    places: year.totals.places,
+    partners: year.totals.partners,
+    records,
+   };
+  }),
+ };
+}
+
+// Year-by-year monthly summary for custom review periods. Every natural year
+// touched by the range keeps twelve calendar months; months outside the
+// selected dates are marked separately from in-range zero months, and the
+// first/last partial months only count days clipped to the selected period.
+export function annualYearMonthSummary(rows, period, mergeSameDay = false) {
+ const startDay = Date.UTC(period.start.getFullYear(), period.start.getMonth(), period.start.getDate());
+ const endDay = Date.UTC(period.end.getFullYear(), period.end.getMonth(), period.end.getDate());
+ const years = [];
+ for (let year = period.start.getFullYear(); year <= period.end.getFullYear(); year++) years.push(year);
+ const buckets = new Map(
+  years.map((year) => [
+   year,
+   {
+    rows: Array.from({ length: 12 }, () => []),
+    days: Array.from({ length: 12 }, () => new Set()),
+   },
+  ]),
+ );
+ const anchors = new Map();
+ for (const row of rows || []) {
+  if (!Number.isFinite(row?.day) || row.day < startDay || row.day > endDay) continue;
+  const date = new Date(row.day);
+  const bucket = buckets.get(date.getUTCFullYear());
+  if (!bucket) continue;
+  bucket.rows[date.getUTCMonth()].push(row);
+  bucket.days[date.getUTCMonth()].add(row.day);
+  const previous = anchors.get(row.event);
+  if (previous === undefined || row.day < previous) anchors.set(row.event, row.day);
+ }
+ const eventCounts = new Map();
+ for (const anchor of anchors.values()) {
+  const date = new Date(anchor);
+  const key = date.getUTCFullYear() + '-' + date.getUTCMonth();
+  eventCounts.set(key, (eventCounts.get(key) || 0) + 1);
+ }
+ const summaryYears = years.map((year) => {
+  const bucket = buckets.get(year);
+  const months = Array.from({ length: 12 }, (_, month) => {
+   const monthStart = Date.UTC(year, month, 1);
+   const monthEnd = Date.UTC(year, month + 1, 0);
+   const inRange = monthEnd >= startDay && monthStart <= endDay;
+   const monthRows = inRange ? bucket.rows[month] : [];
+   const events = inRange ? eventCounts.get(year + '-' + month) || 0 : 0;
+   const days = inRange ? bucket.days[month].size : 0;
+   const places = inRange ? occurrenceCounts(monthRows, (row) => row.places || [], mergeSameDay).size : 0;
+   const partners = inRange
+    ? occurrenceCounts(monthRows, (row) => row.event?.partners || [], mergeSameDay).size
+    : 0;
+   const clipped = inRange && (monthStart < startDay || monthEnd > endDay);
+   return {
+    year,
+    month,
+    key: year + '-' + String(month + 1).padStart(2, '0'),
+    inRange,
+    outside: !inRange,
+    zero: inRange && !events && !days && !places && !partners,
+    clipped,
+    events,
+    days,
+    places,
+    partners,
+   };
+  });
+  return {
+   year,
+   months,
+   totals: {
+    events: months.reduce((sum, month) => sum + month.events, 0),
+    days: months.reduce((sum, month) => sum + month.days, 0),
+    places: new Set(bucket.rows.flatMap((monthRows) => monthRows.flatMap((row) => row.places || []))).size,
+    partners: new Set(
+     bucket.rows.flatMap((monthRows) => monthRows.flatMap((row) => row.event?.partners || [])),
+    ).size,
+   },
+  };
+ });
+ return { years: summaryYears };
+}
+
+// Month-by-year activity matrix for custom review periods: twelve month
+// columns, one row per touched year, every cell is that year-month. Outside
+// months remain visually distinct from in-range zero months, and the first and
+// last partial months are clipped to the selected date range.
+export function annualMonthYearHeatmap(rows, period) {
+ const summary = annualYearMonthSummary(rows, period, false);
+ const cells = summary.years.flatMap((year) => year.months);
+ const active = cells.filter((cell) => cell.inRange && cell.days > 0).map((cell) => cell.days);
+ const minCount = active.length ? Math.min(...active) : 0;
+ const maxCount = active.length ? Math.max(...active) : 0;
+ return {
+  years: summary.years.map((year) => ({
+   year: year.year,
+   cells: year.months.map((cell) => ({
+    ...cell,
+    count: cell.days,
+    state: cell.outside ? 'outside' : cell.days > 0 ? 'active' : 'zero',
+   })),
+  })),
+  minCount,
+  maxCount,
+  hasOutside: cells.some((cell) => cell.outside),
+  hasZero: cells.some((cell) => cell.inRange && cell.days === 0),
+ };
 }
 
 export function annualHeatLevel(count, maxCount = count) {
@@ -290,12 +478,12 @@ export function annualDayHeatmap(rows, year, month, startDay, endDay) {
  };
 }
 
-export function annualMonthHeatmaps(rows, month, period) {
+export function annualMonthHeatmaps(rows, month, period, year = null) {
  const { start, end, custom } = period;
  const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
  const endDay = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
- const years = custom ? [] : [start.getFullYear()];
- if (custom) for (let year = start.getFullYear(); year <= end.getFullYear(); year++) years.push(year);
+ const years = year != null ? [year] : custom ? [] : [start.getFullYear()];
+ if (year == null && custom) for (let y = start.getFullYear(); y <= end.getFullYear(); y++) years.push(y);
  const charts = years
   .filter((year) => Date.UTC(year, month + 1, 0) >= startDay && Date.UTC(year, month, 1) <= endDay)
   .map((year) => annualDayHeatmap(rows, year, month, startDay, endDay));
@@ -492,6 +680,8 @@ export function annualExtraMemories(rows, includeYear = false) {
    label: '最长连续活跃',
    value: streak.length + ' 天',
    name: annualDayRangeText(streak.start, streak.end, includeYear),
+   start: streak.start,
+   end: streak.end,
   });
  const monthEvents = new Map();
  for (const [event, day] of anchors(rows)) {
@@ -500,23 +690,30 @@ export function annualExtraMemories(rows, includeYear = false) {
   if (!monthEvents.has(key)) monthEvents.set(key, new Set());
   monthEvents.get(key).add(event);
  }
- let activeMonth = null;
+ let activeMonths = [],
+  activeMonthCount = 0;
  for (const [key, events] of monthEvents) {
   const count = events.size;
-  if (
-   count >= 2 &&
-   (!activeMonth || count > activeMonth.count || (count === activeMonth.count && key < activeMonth.key))
-  )
-   activeMonth = { key, count };
+  if (count < 2) continue;
+  if (count > activeMonthCount) {
+   activeMonthCount = count;
+   activeMonths = [key];
+  } else if (count === activeMonthCount) activeMonths.push(key);
  }
- if (activeMonth) {
-  const year = Math.floor(activeMonth.key / 12),
-   month = activeMonth.key % 12;
+ if (activeMonthCount) {
+  const labels = activeMonths
+   .sort((a, b) => a - b)
+   .map((key) => {
+    const year = Math.floor(key / 12),
+     month = key % 12;
+    return (includeYear ? year + '年 ' : '') + (month + 1) + ' 月';
+   });
   items.push({
    theme: 'time',
    label: '最活跃月份',
-   value: activeMonth.count + ' 件',
-   name: (includeYear ? year + '年 ' : '') + (month + 1) + ' 月',
+   value: activeMonthCount + ' 件',
+   name: labels.join('、'),
+   months: activeMonths.slice().sort((a, b) => a - b),
   });
  }
  let busyDay = null;
@@ -531,6 +728,7 @@ export function annualExtraMemories(rows, includeYear = false) {
    label: '单日事件之最',
    value: busyDay.count + ' 件',
    name: annualDayText(busyDay.day, includeYear),
+   day: busyDay.day,
   });
  if (companions && companions.count >= 2)
   items.push({

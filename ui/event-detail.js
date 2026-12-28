@@ -17,10 +17,12 @@ export function createEventDetail({
  filterValue,
 }) {
  let trigger;
- function show(event, triggerEl, { day: occurrenceDay, fromPlace } = {}) {
+ let eventSource = null;
+ function show(event, triggerEl, { day: occurrenceDay, fromPlace, source = null } = {}) {
   const dialog = $('event-detail-dialog');
   if (dialog.open) dialog.close();
   trigger = triggerEl;
+  eventSource = source;
   const activity = eventActivity(event);
   const note = displayEventNote(event.note);
   const day = dateInputValue(event.start);
@@ -102,8 +104,8 @@ export function createEventDetail({
   for (const button of detail.querySelectorAll('[data-detail-action]')) {
    button.onclick = () => {
     const { field, name } = actions[Number(button.dataset.detailAction)];
-    if (field === 'places') openPlace(name, button);
-    else if (field === 'partners') openPartner(name, button);
+    if (field === 'places') openPlace(name, button, eventSource);
+    else if (field === 'partners') openPartner(name, button, eventSource);
     else {
      trigger = null;
      dialog.close();
@@ -135,6 +137,7 @@ export function createEventDetail({
   if ($('event-detail-dialog').open) return;
   if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   trigger = null;
+  eventSource = null;
  };
  function close({ restoreFocus = true } = {}) {
   const dialog = $('event-detail-dialog');

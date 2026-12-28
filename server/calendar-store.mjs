@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {backupText,atomicWrite} from './atomic-file.mjs';
-import {parseCalendar} from '../lib/core.js';
+import {parseCalendarData} from '../lib/core.js';
 
 export const calendarVersion=text=>'"'+createHash('sha256').update(text).digest('hex')+'"';
 
@@ -11,7 +11,13 @@ export function readCalendarText(file){
 
 export async function replaceCalendar(file,{version,text},{complete=false}={}){
  if(typeof text!=='string')throw Error('日历内容无效');
- const events=parseCalendar(text);
+ let events;
+ try{
+  events=parseCalendarData(text).events;
+ }catch(error){
+  if(complete&&!/没有有效事件/.test(error.message))throw Error('Outlook 导出的日历不完整或存在无效事件');
+  throw error;
+ }
  const hasStart=event=>Number.isFinite(event.startDate?.toJSDate().getTime());
  if(!events.some(hasStart))throw Error('日历没有有效事件');
  if(complete){
