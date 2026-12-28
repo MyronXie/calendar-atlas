@@ -615,8 +615,7 @@ export function createAnnualData({
     places: { top: reviewTopPlaces(places), newCount: newPlaces.length, newSamples: newPlaceSamples },
     partners,
    },
-   monthTitle:
-    start.getFullYear() !== end.getFullYear() ? '月度分布（不同年份的同一月份合并统计）' : '月度分布',
+   monthTitle: start.getFullYear() !== end.getFullYear() ? '月度分布（同月合计）' : '月度分布',
    top: reviewTopPlaces(places),
   };
   if (!withMaps) return summary;

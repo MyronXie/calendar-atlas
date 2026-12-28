@@ -10,7 +10,7 @@
     "test:e2e": "node tests/e2e-map.mjs",
     "test:e2e:pwa": "node tests/e2e-pwa.mjs",
     "check": "npm run format:check && npm run lint && npm run lint:css && npm test && npm run test:dom",
-    "verify:all": "npm run check && npm run test:e2e && npm run test:e2e:pwa",
+    "verify:all": "npm run check && npm run test:e2e && node tests/e2e-map.mjs --shared-controls && npm run test:e2e:pwa",
     "lint": "eslint app.js ui lib",
     "lint:css": "stylelint \"style.css\"",
     "format": "prettier --write \"app.js\" \"style.css\" \"ui/**/*.js\"",

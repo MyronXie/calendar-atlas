@@ -332,6 +332,9 @@ export function createTrips(deps) {
    summary = $('trip-summary'),
    tabs = $('trip-day-tabs');
   const nav = $('trip-day-nav');
+  const index = $('trip-choice').selectedIndex;
+  $('trip-prev').disabled = !event || index >= tripEvents.length - 1;
+  $('trip-next').disabled = !event || index <= 0;
   $('trip-share').hidden = !event;
   title.textContent = event?.title || '旅游行程';
   $('trip-choice-title').textContent = event?.title || '行程';
@@ -499,6 +502,7 @@ export function createTrips(deps) {
   }
   index = Math.max(0, index);
   const choice = $('trip-choice');
+  $('trip-prev').disabled = $('trip-next').disabled = true;
   choice.hidden = !tripEvents.length;
   choice.innerHTML = tripEvents
    .map((event, i) => '<option value="' + i + '">' + E(tripSelectLabel(event)) + '</option>')
@@ -507,7 +511,11 @@ export function createTrips(deps) {
   $('trip-choice-title').textContent = tripEvents[index]?.title || '行程';
   const dialog = $('trip-dialog');
   rememberFootprintPosition();
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) {
+   dialog.showModal();
+   // The mobile page has no close button. Start on the page, leaving Tab to enter the picker.
+   if (dialog.ownerDocument?.activeElement === choice) dialog.focus();
+  }
   $('trips').setAttribute('aria-pressed', 'true');
   if (!deps.getChina?.() && tripEvents.length) {
    choice.disabled = true;
@@ -533,6 +541,16 @@ export function createTrips(deps) {
  for (const id of ['trip-share-places', 'trip-share-map', 'trip-share-lines', 'trip-share-people'])
   $(id).onchange = updateTripShareControls;
  $('trip-choice').onchange = () => renderTrip(tripEvents[Number($('trip-choice').value)]);
+ for (const [id, step] of [
+  ['trip-prev', 1],
+  ['trip-next', -1],
+ ]) {
+  $(id).onclick = () => {
+   const choice = $('trip-choice');
+   choice.selectedIndex += step;
+   choice.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+ }
  $('trip-close').onclick = () => $('trip-dialog').close();
  $('trip-dialog').onclose = () => {
   if ($('trip-dialog').open) return;

@@ -1,8 +1,12 @@
 import {runtimeCalendar} from './fixtures/runtime-calendar.mjs';
+import {execFileSync} from 'node:child_process';
+import {createSources} from '../ui/sources.js';
 import {fileURLToPath} from 'node:url';
 const fixtures=new URL('./fixtures/',import.meta.url);
 import fs from 'node:fs/promises';import assert from 'node:assert/strict';import {parseCSV} from '../server/csv-store.mjs';
-class Element{constructor(){this.value='';this.checked=true;this.style={setProperty(name,value){this[name]=value;}};this.classList={toggle(){},add(){},remove(){}};this.children=[];this.dataset={};this.elements={};this.min=0;this.max=0;}set innerHTML(s){this.html=s;this.queryCache={};}get innerHTML(){return this.html||'';}querySelectorAll(selector){if(!['[data-annual-partner]','[data-annual-month-partner]','[data-partner-place]','[data-partner-event]','[data-partner-more]','[data-period]','[data-frequency-bucket]','[data-remove-date]','[data-event-day]','[data-clear-event-day]','[data-filter-place]','[data-filter-person]','[data-rank-name]','[data-edit-rank]','[data-rank-toggle]','[data-edit]','[data-event-detail]','[data-remove-filter]','[data-rule-toggle]','[data-rule-delete]','[data-rule-edit]','[data-theme-choice]','[data-shanghai-map-view]'].includes(selector))return [];this.queryCache||={};if(this.queryCache[selector])return this.queryCache[selector];const attr=selector.slice(1,-1),key=attr.slice(5).replace(/-([a-z])/g,(_,x)=>x.toUpperCase());const decode=x=>x.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');return this.queryCache[selector]=[...this.innerHTML.matchAll(new RegExp(attr+'="([^"]*)"','g'))].map(m=>{const el=new Element();el.dataset[key]=decode(m[1]);return el;});}querySelector(){return null;}showModal(){this.open=true;}close(){this.open=false;}removeAttribute(k){if(this.attributes)delete this.attributes[k];}setAttribute(k,v){this.attributes||={};this.attributes[k]=v;}getAttribute(k){return this.attributes&&Object.hasOwn(this.attributes,k)?this.attributes[k]:(this[k]??null);}addEventListener(type,handler){this.listeners||={};this.listeners[type]=handler;}setPointerCapture(){}getBoundingClientRect(){return {width:900,height:490,left:0,top:0};}}
+class Element{
+ contains(node){return node===this||this.children.some(child=>child===node||child.contains?.(node));}
+ constructor(){this.value='';this.checked=true;this.style={setProperty(name,value){this[name]=value;}};this.classList={toggle(){},add(){},remove(){}};this.children=[];this.dataset={};this.elements={};this.min=0;this.max=0;}set innerHTML(s){this.html=s;this.queryCache={};}get innerHTML(){return this.html||'';}querySelectorAll(selector){if(!['[data-annual-partner]','[data-annual-month-partner]','[data-partner-place]','[data-partner-event]','[data-partner-more]','[data-period]','[data-frequency-bucket]','[data-remove-date]','[data-event-day]','[data-clear-event-day]','[data-filter-place]','[data-filter-person]','[data-rank-name]','[data-edit-rank]','[data-rank-toggle]','[data-edit]','[data-event-detail]','[data-remove-filter]','[data-rule-toggle]','[data-rule-delete]','[data-rule-edit]','[data-theme-choice]','[data-shanghai-map-view]'].includes(selector))return [];this.queryCache||={};if(this.queryCache[selector])return this.queryCache[selector];const attr=selector.slice(1,-1),key=attr.slice(5).replace(/-([a-z])/g,(_,x)=>x.toUpperCase());const decode=x=>x.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');return this.queryCache[selector]=[...this.innerHTML.matchAll(new RegExp(attr+'="([^"]*)"','g'))].map(m=>{const el=new Element();el.dataset[key]=decode(m[1]);return el;});}querySelector(){return null;}showModal(){this.open=true;}close(){this.open=false;}removeAttribute(k){if(this.attributes)delete this.attributes[k];}setAttribute(k,v){this.attributes||={};this.attributes[k]=v;}getAttribute(k){return this.attributes&&Object.hasOwn(this.attributes,k)?this.attributes[k]:(this[k]??null);}addEventListener(type,handler){this.listeners||={};this.listeners[type]=handler;}setPointerCapture(){}getBoundingClientRect(){return {width:900,height:490,left:0,top:0};}}
 const shanghaiInputs=['metro','roads','boundaries','landmarks','aggregate'].map(name=>Object.assign(new Element(),{name}));
 const shanghaiControl=new Element();
 const placeInputs=['heatmap','aggregate'].map(name=>Object.assign(new Element(),{name}));
@@ -21,13 +25,50 @@ shanghaiControl.querySelectorAll=()=>shanghaiInputs;
 const leafletControl=()=>({addTo(){this.onAdd();}});
 leafletControl.scale=()=>dummy();
 const reloadCalendarButton=Object.assign(new Element(),{dataset:{meta:'calendar'}});
-let calendarContent=runtimeCalendar();
+const emptyCalendar='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n';
+const emptyStartup=process.argv.includes('--empty-startup');
+let calendarContent=emptyStartup?emptyCalendar:runtimeCalendar();
 const reloadPlacesButton=Object.assign(new Element(),{dataset:{meta:'places'}});
 const rankTabs=['places','partners','groups'].map(tab=>{const e=new Element();e.dataset.tab=tab;return e;});const savedStorage=new Map();const mapClicks=[];const icons=[];const els=new Map();const dummy=()=>new Proxy({},{get:(t,p)=>p==='getBounds'?()=>({isValid:()=>true}):()=>dummy()});const mapViews=[],mapFits=[];const testMap=new Proxy(dummy(),{get(target,key){if(key==='setView')return (...args)=>{mapViews.push(args);return testMap;};if(key==='fitBounds')return (...args)=>{mapFits.push(args);return testMap;};if(key==='getSize')return ()=>({x:900,y:550});if(key==='getZoom')return ()=>9;if(key==='options')return mapOptions;return target[key];}});globalThis.L={map:(id,options)=>{assert.equal(options.zoomAnimation,false);return testMap;},tileLayer:()=>dummy(),control:leafletControl,DomUtil:{create(tag,className){return className.includes('shanghai-layer-control')?shanghaiControl:className.includes('domestic-layer-control')?domesticControl:placeControl;}},DomEvent:{disableClickPropagation(){},disableScrollPropagation(){}},markerClusterGroup:()=>dummy(),layerGroup:()=>dummy(),marker:()=>{const m=dummy();return new Proxy(m,{get:(t,p)=>p==='on'?(event,cb)=>{if(event==='click')mapClicks.push(cb);return m;}:m[p]});},divIcon:o=>{icons.push(o.html);return dummy()},heatLayer:()=>dummy(),geoJSON:()=>dummy(),circleMarker:()=>dummy(),featureGroup:()=>dummy()};globalThis.document={getElementById(id){if(!els.has(id))els.set(id,new Element());if(id==='editform'&&!els.get(id).elements.address)for(const key of ['location','address','lat','lon','datum','country','province','city','type','labels','business_area','valid'])els.get(id).elements[key]=new Element();return els.get(id);},querySelectorAll(selector){return selector==='[data-panel]'?rankTabs:selector==='[data-meta]'?[reloadPlacesButton,reloadCalendarButton]:[];},querySelector(){return null;},elementFromPoint(){return null;},body:new Element()};globalThis.localStorage={getItem:key=>savedStorage.get(key)||null,setItem(key,value){savedStorage.set(key,value);},removeItem(key){savedStorage.delete(key);}};const windowListeners={};globalThis.window={scrollY:0,scrollX:0,pageYOffset:0,pageXOffset:0,innerWidth:1200,innerHeight:800,devicePixelRatio:1,visualViewport:{offsetLeft:0,offsetTop:0,width:1200,height:800,addEventListener(){},removeEventListener(){}},addEventListener(type,handler){(windowListeners[type]||=[]).push(handler);},removeEventListener(type,handler){const list=windowListeners[type];if(!list)return;const i=list.indexOf(handler);if(i>=0)list.splice(i,1);},scrollTo(options){const top=typeof options==='number'?options:options?.top,left=typeof options==='number'?0:options?.left;if(Number.isFinite(top))this.scrollY=this.pageYOffset=top;if(Number.isFinite(left))this.scrollX=this.pageXOffset=left;},scrollBy(options){const top=typeof options==='number'?options:options?.top,left=typeof options==='number'?0:options?.left;if(Number.isFinite(top))this.scrollY=this.pageYOffset=Math.max(0,this.scrollY+top);if(Number.isFinite(left))this.scrollX=this.pageXOffset=this.scrollX+left;}};for(const [id,value] of [['datum','wgs84'],['level','place'],['placestate','all']]){els.set(id,new Element());els.get(id).value=value;}
 let mockConfig=null,mockSaveCount=0,chinaRequests=0;globalThis.fetch=async(input,options)=>{if(input==='data/china.topo.json')chinaRequests++;if(input==='api/config'){const {readConfig}=await import('../server/config-store.mjs');mockConfig||=await readConfig(fileURLToPath(fixtures));if(options?.method==='POST'){const body=JSON.parse(options.body);mockConfig={...mockConfig,blacklist:body.blacklist,eventRules:body.blacklist.filter(r=>r.type==='event'),placeRules:body.blacklist.filter(r=>r.type==='place'),version:'mock-'+(++mockSaveCount)};}return {ok:true,json:async()=>structuredClone(mockConfig)};}if(input==='api/places'){const text=await fs.readFile(new URL('place.csv',fixtures),'utf8');return {ok:true,json:async()=>({...parseCSV(text),version:'test-version',file:'place.csv'})};}if(input==='api/calendar')return {ok:true,text:async()=>calendarContent};const file=new URL('../'+input,import.meta.url);const text=await fs.readFile(file,'utf8');return {ok:true,text:async()=>text,json:async()=>JSON.parse(text)};};
 const appApi = await import('../app.js');
 const el=id=>document.getElementById(id);
+if(emptyStartup){
+ assert.equal(el('source-calendar-state').textContent,'读取失败');
+ for(const id of ['from','to','annual-range-from','annual-range-to']){
+  assert.equal(el(id).min,'');
+  assert.equal(el(id).max,'');
+ }
+ calendarContent=runtimeCalendar();
+ await reloadCalendarButton.onclick();
+ assert.equal(el('source-calendar-state').textContent,'已读取');
+ assert.equal(el('calendar-source-count').textContent,'8 条原始日历记录');
+ process.exit(0);
+}
+execFileSync(process.execPath,[fileURLToPath(import.meta.url),'--empty-startup'],{stdio:'inherit'});
 const readFixture=globalThis.fetch;
+{
+ const reference={places:[]};
+ const applied=[];
+ const sources=createSources({
+  reference,requireSourceResponse:async()=>{},setCsvVersion:()=>{},
+  setupReference:()=>applied.push(reference.places[0].location),
+ });
+ let release;
+ const delayed=new Promise(resolve=>{release=resolve;});
+ const response=location=>({json:async()=>({places:[{location}]})});
+ try{
+  globalThis.fetch=()=>delayed;
+  const startup=sources.readCSV();
+  globalThis.fetch=async()=>response('新地点');
+  await sources.readCSV();
+  release(response('旧地点'));
+  await startup;
+  assert.deepEqual(applied,['新地点'],'a delayed startup table cannot roll back a newer place resolver');
+ }finally{
+  globalThis.fetch=readFixture;
+ }
+}
 try{
  globalThis.fetch=(input,options)=>input==='api/places'
   ?Promise.resolve(new Response(JSON.stringify({error:'测试地点表缺失'}),{status:404}))
@@ -350,6 +391,22 @@ assert.ok(!annualBody.includes('指定事件范围总结'));
 assert.equal(document.getElementById('annual-export').disabled,false);
 const annualExpense=document.getElementById('annual-metro-expense');
 assert.equal(annualExpense.value,'');
+const feeKey='atlas-metro-expense:2026-年度回顾';
+function failFeeWrite(raw,previous){
+ const method=raw?'setItem':'removeItem';
+ const original=localStorage[method];
+ try{
+  localStorage[method]=()=>{throw Error('storage unavailable');};
+  annualExpense.value=raw;
+  annualExpense.onblur();
+  assert.equal(annualExpense.value,previous);
+  assert.equal(localStorage.getItem(feeKey),previous||null);
+  assert.match(el('annual-status').textContent,/未保存/);
+ }finally{localStorage[method]=original;}
+}
+failFeeWrite('12.34','');
+const {store:feeStore}=await import('../ui/state.js');
+assert.equal(feeStore.get(feeKey),null,'failed fee writes must not become temporary saved values');
 annualExpense.value='-5';annualExpense.onblur();
 assert.equal(annualExpense.value,'','负金额不会被保留');
 assert.match(document.getElementById('annual-status').textContent,/非负数/);
@@ -358,6 +415,13 @@ assert.equal(annualExpense.value,'','超过两位小数不会被保留');
 annualExpense.value='38.50';annualExpense.onblur();
 assert.equal(annualExpense.value,'38.50');
 assert.equal(localStorage.getItem('atlas-metro-expense:2026-年度回顾'),'38.50');
+failFeeWrite('45.25','38.50');
+failFeeWrite('','38.50');
+annualExpense.value='';annualExpense.onblur();
+assert.equal(localStorage.getItem(feeKey),null);
+assert.equal(el('annual-status').textContent,'');
+annualExpense.value='38.50';annualExpense.onblur();
+assert.equal(localStorage.getItem(feeKey),'38.50');
 const annualYear=document.getElementById('annual-year-select');
 const annualDialog=document.getElementById('annual-review');
 const startRange=document.getElementById('annual-range-from'),endRange=document.getElementById('annual-range-to');
@@ -436,7 +500,7 @@ assert.ok(scopedBody.includes('annual-stats-range'));
 assert.ok(!scopedBody.includes('地铁费用')&&!scopedBody.includes('新地点'));
 assert.equal((scopedBody.match(/<tr><th scope="row">/g)||[]).length,2,'跨年范围总览按年月分行');
 assert.ok(scopedBody.includes('2025年')&&scopedBody.includes('2026年'),'跨年范围不混同不同年份');
-assert.ok(scopedBody.includes('月度分布（不同年份的同一月份合并统计）'));
+assert.ok(scopedBody.includes('月度分布（同月合计）'));
 assert.ok(scopedBody.includes('id="annual-year-distribution"')&&scopedBody.includes('<h3 id="annual-year-title">年度分布</h3>'),'自定义时段显示年度分布');
 assert.match(el('annual-years').innerHTML,/aria-label="2025年，\d+ 个事件".*aria-label="2026年，\d+ 个事件"/,'年度分布按自然年递增并沿用事件单位');
 assert.match(el('annual-years').innerHTML,/annual-year-label" aria-hidden="true">'25</,'年度柱使用两位缩写年份');
@@ -921,14 +985,14 @@ const indexHtml = await fs.readFile(new URL('../index.html', import.meta.url), '
  el('search').oninput();
  el('searchform').onsubmit({preventDefault(){},isComposing:false});
  const stacked=el('activefilters').innerHTML;
- assert.ok(stacked.length>0,'stacked criterion is applied before testing clear');
+ assert.notEqual(stacked,beforeSearch,'submitted search adds a chip');
  el('search').value='draft-only';
  el('search').oninput();
  assert.equal(el('event-search-clear').hidden,false,'non-empty draft shows the clear button');
  assert.ok(el('activefilters').innerHTML.includes('data-remove-draft'),'typing shows the draft preview');
  el('event-search-clear').onclick();
  assert.equal(el('search').value,'','clear empties the event search input');
- assert.equal(el('activefilters').innerHTML,beforeSearch,'clear restores the independent filters');
+ assert.equal(el('activefilters').innerHTML,stacked,'clear preserves submitted search and independent filters');
  assert.equal(el('timeline-date-conditions').innerHTML,independentDate,'clear preserves the date filter');
  assert.equal(el('event-search-clear').hidden,true,'clear hides the clear button');
  console.log(JSON.stringify({eventSearchClear:'passed',testDataOnly:true}));
@@ -1057,18 +1121,60 @@ const indexHtml = await fs.readFile(new URL('../index.html', import.meta.url), '
  assert.equal(el('annual-range-from').min,'2023-03-05','annual min refreshes with the calendar');
  assert.equal(el('annual-range-from').max,'2023-03-05','annual max refreshes with the calendar');
  assert.equal(rangeText(),'2023/03/05~2023/03/05','restored range is clamped to the refreshed bounds');
- calendarContent = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n';
- await reloadCalendarButton.onclick();
- for (const id of ['from','to','annual-range-from','annual-range-to']) {
-  assert.equal(el(id).min,'',id+' clears stale min when the calendar has no valid events');
-  assert.equal(el(id).attributes?.min,undefined,id+' removes the stale min attribute');
-  assert.equal(el(id).max,'',id+' clears stale max when the calendar has no valid events');
-  assert.equal(el(id).attributes?.max,undefined,id+' removes the stale max attribute');
+ for(const invalid of [emptyCalendar,'not an ICS',minCalendar([
+  ['valid','DTSTART:20240101T080000','部分有效'],
+  ['invalid','DTSTART:broken','损坏日期'],
+ ])]){
+  calendarContent=invalid;
+  await reloadCalendarButton.onclick();
+  assert.equal(el('source-calendar-state').textContent,'读取失败，仍显示上次数据');
+  for(const id of ['from','to','annual-range-from','annual-range-to']){
+   assert.equal(el(id).min,'2023-03-05');
+   assert.equal(el(id).max,'2023-03-05');
+  }
+  assert.equal(rangeText(),'2023/03/05~2023/03/05');
  }
+ try{
+  globalThis.fetch=(input,options)=>input==='api/calendar'
+   ?Promise.resolve(new Response('{}',{status:503})):readFixture(input,options);
+  await reloadCalendarButton.onclick();
+  assert.match(el('meta-status').textContent,/稍后重试/);
+  assert.doesNotMatch(el('meta-status').textContent,/重新导出/);
+ }finally{globalThis.fetch=readFixture;}
+ el('search').value='新日历事件';el('search').oninput();
+ assert.match(el('events').innerHTML,/新日历事件/);
+ el('unselect').onclick();
+ await el('annual').onclick();
+ assert.match(annualYear.innerHTML,/value="2023"/);
+ annualDialog.close();
  calendarContent = minCalendar(validMin);
  await reloadCalendarButton.onclick();
+ assert.equal(el('source-calendar-state').textContent,'已读取');
  assert.equal(el('from').min,'2022-06-10','reloading valid data restores min');
  assert.equal(el('from').max,'2022-06-14','reloading valid data restores max');
+ for(const original of ['20250101','20300101']){
+  calendarContent=minCalendar([
+   ['series','DTSTART:20240101T100000','系列',['RRULE:FREQ=YEARLY;COUNT=10']],
+   ['series','DTSTART:20230228T100000','改期',['RECURRENCE-ID:'+original+'T100000']],
+   ['series','DTSTART:20210201T100000','取消',['RECURRENCE-ID:20260101T100000','STATUS:CANCELLED']],
+  ]);
+  await reloadCalendarButton.onclick();
+  assert.equal(el('from').min,'2023-02-28');
+  assert.equal(startRange.min,'2023-02-28');
+  await el('annual').onclick();
+  assert.match(annualYear.innerHTML,/value="2023"/);
+  assert.doesNotMatch(annualYear.innerHTML,/value="2021"/);
+  annualYear.value='2023';annualYear.onchange({target:annualYear});
+  assert.match(el('annual-body').innerHTML,/aria-label="事件 1，/);
+  annualDialog.close();
+ }
+ calendarContent=minCalendar([
+  ['future','DTSTART:20990101T100000','未来系列',['RRULE:FREQ=YEARLY;COUNT=2']],
+  ['future','DTSTART:20231231T220000','提前',['RECURRENCE-ID:20990101T100000','DTEND:20240101T020000']],
+ ]);
+ await reloadCalendarButton.onclick();
+ assert.equal(el('from').min,'2023-12-31');
+ assert.equal(el('from').max,'2024-01-01');
  calendarContent = minCalendar([['future-only','DTSTART:20990101T100000','只有未来事件']]);
  await reloadCalendarButton.onclick();
  for (const id of ['from','to','annual-range-from','annual-range-to']) {

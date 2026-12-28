@@ -9,10 +9,16 @@ export function createSources({
  updateDataTimes,
  toast,
 }) {
+ let readSequence = 0;
+ let appliedSequence = 0;
  async function readCSV() {
+  const sequence = ++readSequence;
   const response = await fetch('api/places', { cache: 'no-store' });
   await requireSourceResponse(response);
   const data = await response.json();
+  // A delayed startup read must not replace a newer reload or a completed edit.
+  if (sequence < appliedSequence) return;
+  appliedSequence = sequence;
   setCsvVersion(data.version);
   reference.places = data.places;
   setupReference();
@@ -27,6 +33,7 @@ export function createSources({
   });
   const data = await response.json();
   if (!response.ok) throw Error(data.error || 'CSV 保存失败');
+  appliedSequence = ++readSequence;
   setCsvVersion(data.version);
   reference.places = data.places;
   setupReference();

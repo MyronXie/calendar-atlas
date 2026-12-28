@@ -425,5 +425,21 @@ export function createReportPreview({ $, clearTripExportMap }) {
    }, 120);
   });
  }
- return { openReportPreview, prepareReportPreview };
+ function refreshAnnualPreview() {
+  if (!annualPreview || !reportPreviewDialog.open || !previewRender) return;
+  // Reuse the selected slide and invalidate pending encodes before painting new data.
+  const focused = document.activeElement;
+  const slide = focused?.dataset?.slide;
+  const scroll = reportPreviewImage.scrollTop;
+  const pending = previewRender();
+  const request = reportPreviewRequest;
+  void pending.then(() => {
+   if (!reportPreviewDialog.open || request !== reportPreviewRequest) return;
+   reportPreviewImage.scrollTop = scroll;
+   if (document.activeElement !== document.body) return;
+   const target = slide != null ? reportPreviewImage.querySelector('[data-slide="' + slide + '"]') : focused;
+   target?.focus({ preventScroll: true });
+  });
+ }
+ return { openReportPreview, prepareReportPreview, refreshAnnualPreview };
 }

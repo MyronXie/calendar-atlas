@@ -1013,6 +1013,15 @@ assert.equal(hiFootprint.width,1952);
 assert.equal(hiFootprint.height,1100);
 
 // ---- Responsive page national map: square, larger labels, months/days, no overlap ----
+for(const count of [1,3]){
+ const night=recordingCanvas();
+ const report={...footprintReport,footprints:{...footprintReport.footprints,cities:footprintCities.slice(0,count)}};
+ drawNationalFootprintMap(night,provinces,boundaries,report,{...palette,surface:'#161b18',dark:'#edf2ee'},{
+  width:320,height:320,interactive:true,showOverseas:false,
+ });
+ assert.ok(night.strokeTexts.length>0);
+ assert.ok(night.strokeTexts.every(t=>t.color==='#161b18'),'interactive city outlines follow the night surface');
+}
 const pageFootprintCanvas=recordingCanvas();
 const pageFootprint=drawNationalFootprintMap(pageFootprintCanvas,provinces,boundaries,footprintReport,palette,{
  width:360,

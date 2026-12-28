@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setupDom} from './setup.mjs';
 
-const ids=['trip-share','trip-share-people','trip-share-lines','trip-share-places','trip-share-map','trip-share-options',
+const ids=['trip-prev','trip-next','trip-share','trip-share-people','trip-share-lines','trip-share-places','trip-share-map','trip-share-options',
  'report-preview-dialog','trips','trip-choice','trip-choice-title','trip-close','trip-dialog','trip-title','trip-summary','trip-day-tabs',
  'trip-day-nav','trip-locations','trip-status','trip-map','trip-point-hint','trip-export-map'];
 const html=ids.map(id=>'<div id="'+id+'"></div>').join('');
@@ -37,6 +37,7 @@ test('trips dialog opens and renders the no-trip state',async()=>{
  assert.equal(document.getElementById('trip-locations').innerHTML,'','empty list');
  assert.equal(document.getElementById('trip-share').hidden,true,'share hidden without event');
 
+ for(const id of ['trip-prev','trip-next']) assert.equal(document.getElementById(id).disabled,true);
  trips.renderTrip(undefined);
  assert.equal(document.getElementById('trip-title').textContent,'旅游行程');
  assert.equal(trips.clearTripExportMap(),undefined);

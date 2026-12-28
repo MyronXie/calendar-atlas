@@ -46,6 +46,7 @@ export function createEventsView(deps) {
   getEventColumns,
   getLimit,
   getDraftCriterion,
+  clearSearchDraft,
   getExpandedEventPlaces,
  } = deps;
 
@@ -325,9 +326,7 @@ export function createEventsView(deps) {
    };
   }
   container.querySelector('[data-remove-draft]')?.addEventListener('click', () => {
-   $('search').value = '';
-   refresh();
-   $('showsearch').focus?.({ preventScroll: true });
+   clearSearchDraft($('showsearch'));
   });
   return added;
  }

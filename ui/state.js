@@ -48,15 +48,21 @@ export const store = {
     return true;
    }
   } catch {}
-  if (key !== STORAGE_KEYS.savedViews) memory.set(key, text);
+  if (key !== STORAGE_KEYS.savedViews && !key.startsWith(STORAGE_KEYS.metroExpensePrefix))
+   memory.set(key, text);
   return false;
  },
  remove(key) {
   try {
    const ls = area();
-   if (ls) ls.removeItem(key);
+   if (ls) {
+    ls.removeItem(key);
+    memory.delete(key);
+    return true;
+   }
   } catch {}
-  memory.delete(key);
+  if (!key.startsWith(STORAGE_KEYS.metroExpensePrefix)) memory.delete(key);
+  return false;
  },
  getJSON(key, fallback = null) {
   const raw = store.get(key, null);

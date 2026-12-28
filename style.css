@@ -1625,7 +1625,7 @@ body.settings-open #settings-drawer {
  -webkit-appearance: none;
  appearance: none;
 }
-#event-search-clear {
+:is(#event-search-clear, #insight-search-clear) {
  position: absolute;
  inset-inline-end: 2px;
  top: 50%;
@@ -1642,19 +1642,19 @@ body.settings-open #settings-drawer {
  transform: translateY(-50%);
  cursor: pointer;
 }
-#event-search-clear:hover {
+:is(#event-search-clear, #insight-search-clear):hover {
  background: var(--soft);
  color: var(--deep);
 }
-#event-search-clear:focus-visible {
+:is(#event-search-clear, #insight-search-clear):focus-visible {
  outline: 2px solid var(--accent);
  outline-offset: 1px;
 }
-#event-search-clear .entity-icon {
+:is(#event-search-clear, #insight-search-clear) .entity-icon {
  width: 16px;
  height: 16px;
 }
-#event-search-clear[hidden] {
+:is(#event-search-clear, #insight-search-clear)[hidden] {
  display: none;
 }
 .event-search-bar button {
@@ -3652,6 +3652,7 @@ button.annual-row:active {
  align-items: center;
  gap: var(--space-2);
 }
+.detail-dialog-actions,
 .report-actions {
  gap: var(--space-1);
  flex: none;
@@ -4491,10 +4492,7 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
 .place-detail-body {
  padding: var(--space-2) 0 var(--space-2) var(--space-4);
 }
-.detail-dialog-actions {
- flex: none;
- gap: var(--space-1);
-}
+
 .detail-dialog-actions .round-control svg {
  width: 16px;
  height: 16px;
@@ -4872,6 +4870,13 @@ body:has(.trip-dialog[open], .annual-card[open]) {
 .trip-dialog {
  width: 860px;
  --trip-map-height: clamp(330px, 55vh, 560px);
+}
+.trip-picker {
+ display: contents;
+}
+.trip-picker button.annual-nav,
+.trip-heading-icon {
+ display: none;
 }
 .trip-dialog-head {
  justify-content: flex-end;
@@ -5615,7 +5620,109 @@ dialog.atlas-dialog.report-preview-dialog[open] {
  #annual-year-select {
   max-width: 100%;
  }
+ #trip-dialog[open] {
+  padding-inline: 14px;
+  padding-bottom: calc(var(--mobile-nav-height) + 14px);
+  background: var(--canvas);
+ }
+ .trip-dialog::backdrop {
+  background: transparent;
+ }
+ .trip-dialog .trip-dialog-head {
+  max-height: max(25dvh, 80px);
+  overflow-y: auto;
+  align-items: safe center;
+  display: grid;
+  grid-template-columns: var(--control-height) minmax(0, 1fr) var(--control-height);
+  min-height: calc(env(safe-area-inset-top, 0px) + var(--control-height) + var(--space-2));
+  margin: 0 -14px 14px;
+  padding-inline: 14px;
+  gap: var(--space-1);
+ }
+ #trip-close,
+ .trip-dialog:has(#trip-choice[hidden]) :is(.trip-picker button, .trip-content, #trip-summary) {
+  display: none;
+ }
+ .trip-dialog-head .trip-heading-icon {
+  display: block;
+  justify-self: center;
+  color: var(--accent);
+ }
+ .trip-picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+ }
+ .trip-picker button.annual-nav {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-compact);
+ }
+ #trip-summary,
+ #trip-locations,
+ #trip-status:not(:empty) {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  padding: 0 12px;
+ }
+ #trip-summary,
+ #trip-status:not(:empty) {
+  margin: 0;
+  padding-block: var(--space-2);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+ }
+ #trip-summary {
+  max-height: 16dvh;
+  overflow: auto;
+  margin-bottom: var(--space-2);
+ }
+ .trip-content {
+  gap: 14px;
+ }
+ #trip-map {
+  border-radius: var(--panel-radius);
+  border: 1px solid var(--line);
+ }
+ .trip-group {
+  border: 0;
+  margin: 0;
+ }
+ .trip-group > summary {
+  padding-block: var(--space-2);
+  color: var(--accent);
+  font-size: var(--app-font-size);
+ }
+ .trip-content ol {
+  margin: 0;
+  padding: 0;
+ }
+ #trip-locations li {
+  min-height: 44px;
+ }
+ #trip-locations li + li {
+  border-top: 1px solid var(--line);
+ }
+ .trip-stop .detail-text-action {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  text-align: start;
+  white-space: normal;
+ }
+ .trip-stop .round-control {
+  flex: none;
+ }
+ .trip-group summary:active,
+ .trip-stop:active {
+  background: var(--soft);
+ }
  .trip-title-choice {
+  flex: 0 1 auto;
+  text-align: center;
+  line-height: 1.3;
   position: relative;
   display: flex;
   align-items: center;
@@ -5625,23 +5732,10 @@ dialog.atlas-dialog.report-preview-dialog[open] {
   display: block;
   flex: 1 1 auto;
   min-width: 0;
-  padding: 0 28px 0 0;
   color: var(--deep);
   font-size: var(--heading-font);
   font-weight: 650;
   overflow-wrap: anywhere;
- }
- .trip-title-choice::after {
-  content: '';
-  position: absolute;
-  inset-inline-end: 9px;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  border: solid var(--muted);
-  border-width: 0 1px 1px 0;
-  transform: translateY(-70%) rotate(45deg);
-  pointer-events: none;
  }
  #trip-choice {
   position: absolute;
@@ -6112,38 +6206,6 @@ html[data-mobile-source='import'] .source-actions [data-meta] {
 #insight-search::-webkit-search-decoration {
  -webkit-appearance: none;
  appearance: none;
-}
-#insight-search-clear {
- position: absolute;
- inset-inline-end: 2px;
- top: 50%;
- display: inline-grid;
- place-items: center;
- width: var(--control-compact);
- height: var(--control-compact);
- padding: 0;
- border: 0;
- border-radius: var(--radius-pill);
- background: transparent;
- color: var(--muted);
- line-height: 0;
- transform: translateY(-50%);
- cursor: pointer;
-}
-#insight-search-clear:hover {
- background: var(--soft);
- color: var(--deep);
-}
-#insight-search-clear:focus-visible {
- outline: 2px solid var(--accent);
- outline-offset: 1px;
-}
-#insight-search-clear .entity-icon {
- width: 16px;
- height: 16px;
-}
-#insight-search-clear[hidden] {
- display: none;
 }
 /* 窄屏时地点标题始终单行 44px，并保留「地点」二字：筛选按钮移到右侧后标题仍需可读，
    数量沿用原字号，范围/视图/搜索保持图标按钮，排序沿用图标选择器。 */
@@ -7457,6 +7519,15 @@ button.annual-stat[aria-pressed='true']::after {
 }
 .annual-top-list .annual-row {
  padding: 5px 2px;
+}
+.annual-top-list .annual-name:has(.annual-name-prefix) {
+ display: flex;
+ white-space: pre;
+}
+.annual-name-prefix {
+ min-width: 0;
+ overflow: hidden;
+ text-overflow: ellipsis;
 }
 :is(.annual-map-switch, .annual-mini-switch-group) {
  display: inline-flex;
@@ -8951,4 +9022,9 @@ button.annual-stat b {
  font-size: min(1em, calc(100cqi / 2.1));
  text-overflow: ellipsis;
  white-space: nowrap;
+}
+
+dialog button.round-control.dialog-action:has(use[href='#icon-dialog-close']) svg {
+ width: 18px;
+ height: 18px;
 }

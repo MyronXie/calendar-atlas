@@ -172,6 +172,8 @@ const custom = drawAnnualCard(
   custom: true,
   heading: '时段回顾',
   dates: '2025年12月1日 – 2026年2月1日',
+  start: new Date(2025, 11, 1),
+  end: new Date(2026, 1, 1),
   delta: null,
   mostPlacesDay: { day: Date.UTC(2025, 11, 31), count: 5 },
   stats: base.stats,
@@ -182,6 +184,8 @@ const custom = drawAnnualCard(
  'card',
 );
 const customLabels = labelsOf(custom);
+assert.ok(customLabels.includes('时段据点') && !customLabels.includes('年度据点'));
+assert.ok(customLabels.includes('同月合计') && !customLabels.includes('月度统计'));
 assert.ok(customLabels.includes('Atlas · 2025年12月1日 – 2026年2月1日 时段回顾'), 'custom period header');
 assert.ok(customLabels.includes('2025年12月31日 · 5个地点'), 'custom memory day keeps its year and place count');
 
@@ -465,6 +469,9 @@ assert.ok(shJoined.includes('乙地'), 'second top place gets a label');
 assert.ok(!shLabels.some((text) => text.endsWith('…')), 'V3 map labels never use ellipsis');
 
 // Empty Shanghai state.
+const noVisits = drawAnnualCard({ ...base, shanghaiPoints: [] }, null, palette, 'shanghai', null);
+assert.ok(labelsOf(noVisits).includes('暂无上海足迹'));
+assert.ok(!joined(noVisits).includes('暂无上海地图'));
 const emptyShanghai = drawAnnualCard({ ...base, shanghaiStats: null }, null, palette, 'shanghai', null);
 for (const expected of ['上海足迹', '暂无上海地图', mapAttribution]) {
  assert.ok(labelsOf(emptyShanghai).includes(expected), 'Shanghai empty label: ' + expected);

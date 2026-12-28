@@ -10,6 +10,7 @@ const nextRegionLevel = ({ key, id, name }) =>
     : 'place';
 
 export function createPlaceInsights({
+ syncSearchClear,
  $,
  E,
  entityIcon,
@@ -387,7 +388,7 @@ export function createPlaceInsights({
   return dir === 'asc' ? list : list.reverse();
  }
 
- function bindActions(root, groups = new Map()) {
+ function bindActions(root, groups = new Map(), search = false) {
   root
    .querySelectorAll('[data-insight-locate]')
    .forEach((button) => (button.onclick = () => locatePlace(button.dataset.insightLocate)));
@@ -501,7 +502,8 @@ export function createPlaceInsights({
      }
     }),
   );
-  root.querySelectorAll('[data-insight-more-places]').forEach(
+  const moreSelector = search ? '[data-insight-more-search]' : '[data-insight-more-places]';
+  root.querySelectorAll(moreSelector).forEach(
    (button) =>
     (button.onclick = () => {
      const body = $('places-body');
@@ -520,8 +522,9 @@ export function createPlaceInsights({
       muted.clear();
      };
      mute(scroller || document.documentElement);
-     placeLimit += PAGE;
-     render();
+     if (search) searchLimit += PAGE;
+     else placeLimit += PAGE;
+     render({ resultsOnly: search, preserveScroll: true });
      const settleScroll = () => {
       const anchor = $('places-body').querySelectorAll('.places-list .places-item')[anchorIndex];
       const host = scroller && scroller.isConnected ? scroller : anchor ? scrollableAncestor(anchor) : null;
@@ -533,7 +536,7 @@ export function createPlaceInsights({
      const wasLost = focusWasLost();
      settleScroll();
      if (wasLost) {
-      const more = $('places-body').querySelector('[data-insight-more-places]');
+      const more = $('places-body').querySelector(moreSelector);
       const current = $('places-body').querySelectorAll('.places-list .places-item');
       if (more && !more.hidden) more.focus?.({ preventScroll: true });
       else {
@@ -552,13 +555,6 @@ export function createPlaceInsights({
      } else {
       unmute();
      }
-    }),
-  );
-  root.querySelectorAll('[data-insight-more-search]').forEach(
-   (button) =>
-    (button.onclick = () => {
-     searchLimit += PAGE;
-     render({ resultsOnly: true, preserveScroll: true });
     }),
   );
  }
@@ -987,6 +983,7 @@ export function createPlaceInsights({
   if (!input) return;
   const update = () => {
    const hadQuery = Boolean(query);
+   syncSearchClear(input, clear);
    queryText = input.value;
    query = queryText.normalize('NFKC').trim().toLowerCase();
    searchLimit = PAGE;
@@ -1010,6 +1007,7 @@ export function createPlaceInsights({
    clear.onclick = () => {
     const hadQuery = Boolean(query);
     input.value = '';
+    syncSearchClear(input, clear);
     queryText = '';
     query = '';
     searchLimit = PAGE;
@@ -1039,6 +1037,7 @@ export function createPlaceInsights({
    if (existing && document.activeElement !== existing && existing.value !== queryText)
     existing.value = queryText;
   }
+  syncSearchClear($('insight-search'), $('insight-search-clear'));
  }
 
  // 分组列表只允许按名称/次数排序，实际使用分组聚合后的次数；具体地点沿用完整排序。
@@ -1181,9 +1180,23 @@ export function createPlaceInsights({
   const list = body.querySelector('.places-list');
   const searchActive = Boolean(searchOpen && query);
   if (resultsOnly && list) {
+   // Dictionary and boundary updates can replace a focused search row after pagination.
+   const active = document.activeElement;
+   const action =
+    searchActive && preserveScroll && list.contains(active)
+     ? ['data-insight-open', 'data-insight-filter', 'data-insight-more-search'].find((attr) =>
+        active.hasAttribute(attr),
+       )
+     : null;
    list.innerHTML = searchActive ? searchListHtml() : content || empty();
    list.parentElement.scrollTop = top;
    bindResults(list, searchActive ? new Map() : renderedGroups, { search: searchActive });
+   if (action && focusWasLost()) {
+    const target = [...list.querySelectorAll('[' + action + ']')].find(
+     (button) => button.getAttribute(action) === active.getAttribute(action),
+    );
+    target?.focus({ preventScroll: true });
+   }
    syncSearchUI();
    onFiltersChanged?.();
    return;
@@ -1260,7 +1273,7 @@ export function createPlaceInsights({
      (element.onclick = () =>
       showPlace(element.dataset.insightOpen, { trigger: element, history: scope === 'all' || search })),
    );
-  bindActions(root, groups);
+  bindActions(root, groups, search);
  }
 
  function sortControl(groupsOnly = false) {

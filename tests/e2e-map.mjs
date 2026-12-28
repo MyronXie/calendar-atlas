@@ -122,9 +122,14 @@ async function freePort(){
 const port=await freePort();
 const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-e2e-'));
 await fs.copyFile(fileURLToPath(new URL('./fixtures/config.json',import.meta.url)),path.join(tmp,'config.json'));
+const controlSizes=[25,26,50,51,60];
+const controlNames=process.argv.includes('--shared-controls')
+ ? controlSizes.flatMap(n=>Array.from({length:n},(_,i)=>'Probe'+n+'x'+i)) : [];
 const places=path.join(tmp,'place.csv');
+const branchName=i=>'合成特长名字上海艺术广场东南西北分馆'+i;
 await fs.writeFile(places,[
  'location,adcode,lat,lon,datum,type,valid,aliases,business_area'+(process.argv.includes('--footprint-preview')?',country,city':''),
+ ...controlNames.map(name=>name+',320508,31.3,120.6,wgs84,art,'),
  'Museum,320508,31.3,120.6,wgs84,art,no',
  'Park,330402,30.75,120.75,wgs84,food,,Synthetic alias;合成绿园,测试商圈',
  'Test city,,35.68,139.69,wgs84,other,',
@@ -133,14 +138,14 @@ await fs.writeFile(places,[
   'City1,330102,30.25,120.17,wgs84,other','City2,330203,29.87,121.55,wgs84,other',
   'City3,330502,30.87,120.1,wgs84,other','City4,330602,30,120.58,wgs84,other',
   'City5,320508,31.3,120.6,wgs84,other','City6,320211,31.55,120.3,wgs84,other',
-  'City7,320402,31.77,119.95,wgs84,other','City8,320102,32.05,118.8,wgs84,other',
+  branchName(7)+',320402,31.77,119.95,wgs84,other',branchName(8)+',320102,32.05,118.8,wgs84,other',
   'City9,320612,32.06,120.86,wgs84,other',
  ]:[]),
  'District stop,310115,31.22,121.54,wgs84,other,',
 ].join('\n'));
 const calendar=path.join(tmp,'calendar.ics');
 const fixture=await fs.readFile(new URL('./fixtures/fixture.ics',import.meta.url),'utf8');
-await fs.writeFile(calendar,fixture.replace('Place: Museum;Park','Place: Museum;Park;Test city;District stop'));
+await fs.writeFile(calendar,fixture.replace('Place: Museum;Park',['Place: Museum;Park;Test city;District stop',...controlNames].join(';')));
 
 const child=spawn(process.execPath,[fileURLToPath(new URL('../server/server.mjs',import.meta.url))],{
  env:{...process.env,PORT:String(port),ATLAS_DATA_DIR:tmp,
@@ -170,15 +175,33 @@ try{
   const page=await browser.newPage({viewport:{width:320,height:800},deviceScaleFactor:3,hasTouch:true,reducedMotion:'reduce'});
   page.setDefaultTimeout(9000);
   await page.clock.setFixedTime(new Date(2024,11,31,12));
-  const stops=['West','East','Park',...Array.from({length:8},(_,i)=>'City'+(i+1)),'District stop'];
+  const stops=['West','East','Park',...Array.from({length:6},(_,i)=>'City'+(i+1)),branchName(7),branchName(8),'District stop'];
   const ics=syntheticReviewIcs().replaceAll('LOCATION:Park',()=> 'LOCATION:'+stops.shift());
   await page.route('**/api/calendar',route=>route.fulfill({contentType:'text/calendar',body:ics}));
   await page.goto(origin);
   await page.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false);
   await page.evaluate(()=>document.querySelector('#annual').click());
+  await page.waitForSelector('#annual-export:enabled');
+  const expense=page.locator('#annual-metro-expense');
+  await expense.fill('12.30');
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.waitForFunction(()=>document.body.dataset.colorMode==='night');
+  assert.equal(await expense.inputValue(),'12.30');
+  assert.ok(await expense.evaluate(node=>node===document.activeElement));
+  await page.emulateMedia({colorScheme:'light'});
+  await page.waitForFunction(()=>document.body.dataset.colorMode==='day');
   await page.locator('[data-annual-stat="places"]').click();
   await page.waitForFunction(()=>document.querySelector('#annual-map')?._annualInfo?.labels.length);
   await page.locator('#annual-global-map').waitFor();
+  const branches=page.locator('#annual-top-places .annual-name').filter({hasText:'东南西北分馆'});
+  await branches.first().evaluate(node=>node.scrollIntoView({block:'center'}));
+  assert.deepEqual(await branches.allTextContents(),[branchName(8),branchName(7)]);
+  assert.ok(await branches.evaluateAll(nodes=>nodes.every(node=>{
+   const range=document.createRange();
+   range.selectNodeContents(node.lastChild);
+   return range.getBoundingClientRect().right<=node.getBoundingClientRect().right+1;
+  })),'branch suffixes fit within each row');
+  await capture(page,'branch-names');
   assert.equal(await page.locator('.annual-overseas-places').count(),0,'global footprint removes the duplicate place list');
   const globalAria=await page.locator('#annual-global-map').getAttribute('aria-label');
   assert.match(globalAria,/新加坡/,'global canvas aria-label keeps the visited country');
@@ -229,9 +252,38 @@ try{
    markers:(node._annualMarkers||[]).map(marker=>marker.name),
   }));
   assert.deepEqual(await shanghaiLabels(),{labels:['District stop'],markers:['District stop']},'city view labels its visible top place');
-  if(shotsEnabled)await capture(page,'single-year-footprint');
+  if(shotsEnabled){
+   await page.locator('#annual-map').evaluate(node=>node.scrollIntoView({block:'center'}));
+   await capture(page,'single-year-footprint');
+  }
   await page.locator('[data-shanghai-map-view="center"]').click();
   assert.deepEqual(await shanghaiLabels(),{labels:['District stop'],markers:['District stop']},'core view labels its visible top place without stale labels');
+  const mapState=()=>page.evaluate(()=>({
+   maps:['annual-map','annual-global-map','annual-shanghai-map'].map(id=>document.getElementById(id).toDataURL()),
+   legend:[...document.querySelectorAll('.annual-map-key i')].map(node=>node.style.background),
+   scroll:document.querySelector('#annual-review').scrollTop,
+   focus:document.activeElement.dataset.shanghaiMapView,
+   view:document.querySelector('#annual-shanghai-map').dataset.view,
+  }));
+  await page.locator('[data-shanghai-map-view="center"]').focus();
+  const dayMaps=await mapState();
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.waitForFunction(()=>document.body.dataset.colorMode==='night');
+  const nightMaps=await mapState();
+  assert.ok(nightMaps.maps.every((url,i)=>url!==dayMaps.maps[i]),'all three maps repaint on a theme change');
+  assert.notDeepEqual(nightMaps.legend,dayMaps.legend);
+  assert.equal(nightMaps.scroll,dayMaps.scroll);
+  assert.equal(nightMaps.focus,'center');
+  assert.equal(nightMaps.view,'center');
+  if(shotsEnabled)await capture(page,'night-dense');
+  await page.emulateMedia({colorScheme:'light'});
+  await page.waitForFunction(()=>document.body.dataset.colorMode==='day');
+  const restored=await mapState();
+  assert.ok(restored.maps.every((url,i)=>url===dayMaps.maps[i]),'returning to day restores all map pixels');
+  assert.deepEqual(restored.legend,dayMaps.legend);
+  await page.evaluate(()=>document.querySelector('[data-color-choice="night"]').click());
+  assert.ok((await mapState()).maps.every((url,i)=>url===nightMaps.maps[i]),'app night mode matches system night mode');
+  await page.evaluate(()=>document.querySelector('[data-color-choice="auto"]').click());
   await page.locator('[data-shanghai-map-view="city"]').click();
   assert.deepEqual(await shanghaiLabels(),{labels:['District stop'],markers:['District stop']});
   const hits=await page.locator('#annual-map').evaluate(node=>{
@@ -283,6 +335,46 @@ try{
   const download=await pending;
   const png=await fs.readFile(await download.path());
   assert.equal(png.toString('base64'),await canvas.evaluate(node=>node.toDataURL().split(',')[1]));
+  const saveSlide=async(name)=>{
+   const pending=page.waitForEvent('download');
+   await page.click('#report-preview-save');
+   const file=await pending;
+   assert.ok((await fs.readFile(await file.path())).toString('base64')===await canvas.evaluate(node=>node.toDataURL().split(',')[1]));
+   if(shotsEnabled){
+    await file.saveAs(path.join(shotsDir,name+'.png'));
+    await capture(page,name+'-preview');
+   }
+  };
+  await page.click('#report-preview-next');
+  await previewReady(page,1080,1080,'上海足迹');
+  await saveSlide('shanghai-visited');
+  const previewImage=await canvas.evaluate(node=>node.toDataURL());
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.waitForFunction(()=>document.body.dataset.colorMode==='night');
+  assert.ok(await canvas.evaluate(node=>node.toDataURL())===previewImage,'theme changes keep the exported palette');
+  await page.click('#report-preview-close');
+  await page.setViewportSize({width:390,height:844});
+  await page.selectOption('#annual-year-select','2022');
+  await page.locator('#annual-map').evaluate(node=>node.scrollIntoView({block:'center'}));
+  await capture(page,'night-single');
+  await page.click('#annual-export');
+  await previewReady(page,1080,1080,'数据洞察');
+  await page.click('#report-preview-prev');
+  await previewReady(page,1080,1080,'上海足迹');
+  await saveSlide('shanghai-empty');
+  await page.click('#report-preview-close');
+  await page.selectOption('#annual-year-select','range');
+  await page.fill('#annual-range-from','2022-06-15');
+  await page.fill('#annual-range-to','2024-12-10');
+  await page.locator('#annual-range-to').dispatchEvent('change');
+  await page.waitForFunction(()=>document.querySelector('#annual-month-title')?.textContent.includes('同月合计'));
+  assert.match(await page.textContent('.annual-memory-panel'),/时段据点/);
+  await page.click('#annual-export');
+  await previewReady(page,1080,1080,'数据洞察');
+  await saveSlide('cross-year-insight');
+  await page.setViewportSize({width:1600,height:980});
+  await page.waitForSelector('#report-preview-dialog.annual-grid .annual-slide-card');
+  await capture(page,'cross-year-desktop');
   await page.close();
  }else if(process.argv.includes('--partner-scroll')){
   let index=0;
@@ -490,6 +582,136 @@ try{
    assert.ok(await entry.evaluate(node=>node===document.activeElement));
    await page.close();
   }
+ }else if(process.argv.includes('--shared-controls')){
+  for(const width of [1366,390])for(const colorScheme of ['light','dark']){
+   const p=await browser.newPage({viewport:{width,height:844},colorScheme,hasTouch:width<500});
+   try{
+    p.setDefaultTimeout(15000);
+    p.setDefaultNavigationTimeout(30000);
+    await p.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort());
+    await p.goto(origin,{waitUntil:'domcontentloaded'});
+    await p.locator('#showsearch').waitFor();
+    for(const reducedMotion of ['no-preference','reduce']){
+     await p.emulateMedia({reducedMotion});
+     const counts=await p.evaluate(()=>{
+      const toggle=document.querySelector('#toggle-drawer');
+      toggle.click();toggle.click();toggle.click();
+      const tabs=document.querySelectorAll('[data-panel]');
+      tabs[1].click();tabs[0].click();tabs[2].click();
+      const animations=sel=>document.querySelector(sel).getAnimations().filter(a=>a.constructor.name==='Animation').length;
+      const result=[animations('[data-content="rank"]'),animations('#drawer-scrim')];
+      toggle.click();
+      return result;
+     });
+     assert.deepEqual(counts,reducedMotion==='reduce'?[0,0]:[1,width<500?1:0]);
+    }
+    const sizes=await p.evaluate(()=>{
+     const result=[];
+     for(const id of ['event-detail','partner-detail','place-detail','trip','report-preview']){
+      const b=document.getElementById(id+'-close'),d=b.closest('dialog');
+      d.showModal();
+      result.push([id,b.offsetWidth,b.offsetHeight,b.querySelector('svg').getBoundingClientRect().width]);
+      d.close();
+     }
+     return result;
+    });
+    for(const [id,...size] of sizes){
+     const mobileTrip=id==='trip'&&width<=650;
+     assert.deepEqual(size,mobileTrip?[0,0,0]:[36,36,18],id+' close at '+width);
+    }
+    const hit=sel=>p.locator(sel).evaluate(b=>{
+     const r=b.getBoundingClientRect();
+     return [r.width,r.height,b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))];
+    });
+    await p.click('#showsearch');
+    assert.ok(await p.isHidden('#event-search-clear'));
+    await p.fill('#search','Test');await p.press('#search','Enter');
+    await p.fill('#search','draft');
+    const box=await hit('#event-search-clear');
+    assert.deepEqual(box,[32,36,true]);
+    await p.click('#event-search-clear');
+    assert.match(await p.locator('#filter-dock-items').textContent(),/Test/);
+    // Hold each independent refresh until a real result is focused.
+    const pending=new Map();
+    if(width===390){
+     for(const file of ['pinyin-pro.mjs','city-index.json','world.topo.json']){
+      let receive;
+      pending.set(file,new Promise(resolve=>{receive=resolve;}));
+      await p.route('**/'+file,route=>receive(route),{times:1});
+     }
+    }
+    await p.reload({waitUntil:'domcontentloaded'});
+    await p.locator('#showsearch').waitFor();
+    if(width<500)await p.click('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]');
+    await p.locator('#insight-sort').waitFor({state:'attached'});
+    await setPlaceSearch(p,true);
+    assert.ok(await p.isHidden('#insight-search-clear'));
+    const more=p.locator('[data-insight-more-search]');
+    const rows=p.locator('#places-body .places-item .places-main');
+    if(width===390){
+     const scroll=()=>p.evaluate(()=>window.scrollY);
+     const refresh=async(file,target)=>{
+      const old=await rows.first().elementHandle();
+      const before=await scroll(),count=await rows.count();
+      const route=await Promise.race([
+       pending.get(file),
+       new Promise((_,reject)=>setTimeout(()=>reject(Error('Missing '+file)),15000).unref()),
+      ]);
+      await route.continue();
+      await p.waitForFunction(row=>!row.isConnected,old);
+      assert.equal(await rows.count(),count,file+' keeps loaded pages');
+      assert.equal(await scroll(),before,file+' keeps scroll');
+      assert.ok(await target.evaluate(el=>el===document.activeElement),file+' preserves focus');
+     };
+     await p.fill('#insight-search','Probe26x');
+     await more.focus();
+     await more.scrollIntoViewIfNeeded();
+     assert.ok(await scroll()>0);
+     if(colorScheme==='light')await refresh('pinyin-pro.mjs',more);
+     await more.press('Enter');
+     const last=rows.nth(25);
+     await last.waitFor();
+     const key=await last.getAttribute('data-insight-open');
+     if(colorScheme==='dark')await refresh('pinyin-pro.mjs',last);
+     await refresh('city-index.json',last);
+     assert.equal(await last.getAttribute('data-insight-open'),key);
+     const outside=p.locator('#places-search');
+     await outside.focus();
+     await refresh('world.topo.json',outside);
+    }
+    for(const total of controlSizes){
+     await p.fill('#insight-search','Probe'+total+'x');
+     await p.locator('#insight-search-clear').click({trial:true});
+     assert.deepEqual(await hit('#insight-search-clear'),box,width+' '+colorScheme+' '+total);
+     assert.equal(await rows.count(),25);
+     for(let n=25;n<total;n+=25){
+      await more.focus();
+      const top=()=>p.locator('#places-body .places-scroll').evaluate(el=>el.scrollTop);
+      const before=await top();
+      await more.press('Enter');
+      await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+      assert.equal(await rows.count(),Math.min(total,n+25),[width,colorScheme,total,n].join(' '));
+      const target=n+25<total?more:rows.nth(n);
+      assert.ok(await target.evaluate(el=>el===document.activeElement),[width,total,n,await p.evaluate(()=>document.activeElement.outerHTML.slice(0,90))].join(' '));
+      assert.equal(await top(),before);
+     }
+     assert.equal(await more.count(),0);
+    }
+    await p.click('#insight-search-clear');
+    assert.ok(await p.isHidden('#insight-search-clear'));
+    assert.equal(await p.evaluate(()=>document.activeElement.id),'insight-search');
+    await setPlaceSearch(p,false);
+    const ordinary=p.locator('[data-insight-more-places]');
+    await ordinary.focus();
+    await p.keyboard.press('Enter');
+    assert.ok(await ordinary.evaluate(el=>el===document.activeElement));
+    await p.locator('#places-search').focus();
+    await ordinary.evaluate(el=>el.click());
+    await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    assert.equal(await p.evaluate(()=>document.activeElement.id),'places-search');
+   }finally{await p.close()}
+  }
+  console.log('shared controls ok: 4 viewport/theme combinations, 25/26/50/51/60 places');
  }else if(process.argv.includes('--count-motion')){
   const ics=syntheticReviewIcs().replace(/^SUMMARY:.*$/gm,'SUMMARY:生日');
   for(const [mode,width] of [['desktop',1280],['desktop',320],['desktop',390],['static',390]]){
@@ -881,6 +1103,7 @@ try{
    await wide.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false);
    await wide.locator('#trips').click();
    await wide.waitForSelector('#trip-dialog[open]');
+   assert.ok(await wide.locator('#trip-prev').isHidden()&&await wide.locator('#trip-next').isHidden());
    await wide.locator('[data-trip-day="1"]').waitFor({timeout:10000});
    await wide.locator('[data-trip-day="1"]').click();
    const stop=wide.locator('#trip-locations [data-trip-open]').first();
@@ -1156,6 +1379,54 @@ try{
   }finally{await annualPage.close();}
   console.log('dialogs ok');
  }else if(process.argv.includes('--mobile-shell')){
+  for(const width of [390,1280]){
+   const touch=width===390;
+   const page=await browser.newPage({viewport:{width,height:844},hasTouch:touch,isMobile:touch});
+   try{
+    await page.goto(origin);
+    await page.waitForFunction(()=>!document.querySelector('#timeline-range').disabled);
+    if(touch)await page.tap('.mobile-nav[data-mobile-view=home] [data-mobile-target=places]');
+    for(const toggle of ['toggle-settings','toggle-drawer']){
+     await page.click('#'+toggle);
+     await page.keyboard.press('/');
+     assert.equal(await page.evaluate(()=>document.activeElement.id),'search');
+     assert.equal(await page.locator('#'+toggle).getAttribute('aria-expanded'),'false');
+    }
+    const search=page.locator('#search');
+    const clear=page.locator('#event-search-clear');
+    const chips=page.locator('#activefilters');
+    const checkClear=async()=>{
+     const before=await chips.textContent();
+     const count=await page.textContent('#event-count');
+     await search.fill('ZZ');
+     if(touch)await clear.tap();else await clear.click();
+     assert.equal(await chips.textContent(),before);
+     assert.equal(await page.textContent('#event-count'),count);
+     assert.ok(await clear.isHidden());
+     assert.equal(await page.evaluate(()=>document.activeElement.id),'search');
+    };
+    await search.fill('Test');
+    await search.press('Enter');
+    await search.press('Enter');
+    assert.match(await page.textContent('#event-count'),new RegExp('^1 / 2'));
+    await checkClear();
+    await page.click('#saved-views');
+    await page.fill('#view-name','Test');
+    await page.press('#view-name','/');
+    assert.equal(await page.inputValue('#view-name'),'Test/');
+    await page.click('#save-view button[type=submit]');
+    await page.evaluate(()=>document.querySelector('#unselect').click());
+    await page.click('#saved-views');
+    await page.click('[data-view-open="0"]');
+    assert.match(await page.textContent('#event-count'),new RegExp('^1 / 2'));
+    await checkClear();
+    await search.fill('Changed');
+    await search.press('Enter');
+    assert.match(await chips.textContent(),/Changed/);
+    assert.match(await chips.textContent(),/Test/);
+    await checkClear();
+   }finally{await page.close();}
+  }
   for(const [width,height] of [[390,844],[320,568]]){
    const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
    try{
@@ -2405,6 +2676,31 @@ try{
  await tripHeading.waitFor();
  assert.equal(await tripHeading.textContent(),'测试甲之旅');
  await reports.locator('[data-trip-day="1"]').waitFor();
+ const earlier=reports.locator('#trip-prev'),later=reports.locator('#trip-next');
+ assert.ok(await later.isDisabled()&&await earlier.isEnabled());
+ assert.ok(await reports.locator('#trip-close').isHidden());
+ await reportTab('trips','home').tap();
+ await reports.locator('#trip-dialog').waitFor({state:'hidden'});
+ await reports.locator('#events').waitFor();
+ await reportTab('home','trips').tap();
+ await reports.locator('[data-trip-day="1"]').waitFor();
+ await earlier.tap();
+ assert.equal(await tripHeading.textContent(),'测试乙之旅');
+ await earlier.tap();
+ assert.ok(await earlier.isDisabled()&&await later.isEnabled());
+ assert.equal(await tripHeading.textContent(),longTripTitle);
+ await later.tap();
+ await later.tap();
+ assert.ok(await later.isDisabled());
+ assert.equal(await reports.locator('[data-trip-day="-1"]').getAttribute('aria-pressed'),'true');
+ await reports.setViewportSize({width:320,height:700});
+ const tripBounds=await reports.evaluate(()=>{
+  const box=selector=>document.querySelector(selector).getBoundingClientRect();
+  return {bottom:box('#trip-locations').bottom,nav:box('#trip-dialog .mobile-nav').top,
+   overflow:document.querySelector('#trip-dialog').scrollWidth>innerWidth};
+ });
+ assert.ok(!tripBounds.overflow&&tripBounds.bottom<tripBounds.nav);
+ await reports.setViewportSize({width:390,height:844});
  const tripRow=await reports.locator('.trip-title-choice').evaluate(el=>{
   const select=el.querySelector('#trip-choice'),title=el.querySelector('#trip-choice-title');
   const row=el.getBoundingClientRect(),selectBox=select.getBoundingClientRect(),titleBox=title.getBoundingClientRect();
@@ -3280,6 +3576,111 @@ try{
 
   console.log('country labels='+countryLabels.slice(0,8).join(','));
  }
+  // A late place table must update the open report and its actual downloadable files.
+  const aliasIcs=['BEGIN:VCALENDAR','VERSION:2.0',...['测试公园甲','测试公园旧称'].flatMap((name,i)=>[
+   'BEGIN:VEVENT','UID:alias-'+i,'DTSTART;VALUE=DATE:20240610','DTEND;VALUE=DATE:20240611',
+   'SUMMARY:散步'+i,'LOCATION:'+name,'END:VEVENT',
+  ]),'END:VCALENDAR'].join('\r\n');
+  for(const timing of ['late','preview','range','early','failed']){
+   const page=await browser.newPage({viewport:{width:940,height:960},reducedMotion:'reduce'});
+   let release;
+   const gate=new Promise(resolve=>{release=resolve;});
+   try{
+    await page.clock.setFixedTime(new Date(2024,11,31,12));
+    await page.route('**/api/calendar',route=>route.fulfill({contentType:'text/calendar',body:aliasIcs}));
+    await page.route('**/api/places',async route=>{
+     await gate;
+     if(timing==='failed')return route.fulfill({status:404,json:{error:'测试地点表缺失'}});
+     await route.fulfill({json:{version:'alias-test',places:[{
+      location:'测试公园',aliases:'测试公园甲;测试公园旧称',adcode:'330102',lat:'30.25',lon:'120.17',datum:'wgs84',type:'other',
+     }]}});
+    });
+    if(timing==='early')release();
+    await page.goto(origin,{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>document.querySelector('#event-count').textContent==='2 件');
+    const loaded=()=>page.waitForFunction(()=>document.querySelector('#source-places-state').textContent==='已读取');
+    if(timing==='early')await loaded();
+    const open=async()=>{
+     await page.click('#annual');
+     if(timing==='range')await page.selectOption('#annual-year-select','range');
+     await page.click('[data-annual-stat="places"]');
+     await page.waitForSelector('#annual-map');
+     await page.waitForSelector('#annual-export:enabled');
+    };
+    await open();
+    if(timing!=='early'){
+     assert.equal(await page.locator('#annual-top-places .annual-name').count(),2);
+     if(timing==='range'){
+      await page.check('#annual-focus-visited');
+      await page.locator('#annual-map').evaluate(node=>node.scrollIntoView({block:'center'}));
+     }
+     await page.focus('#annual-focus-visited');
+     const readView=()=>page.evaluate(()=>({
+      range:['annual-year-select','annual-range-from','annual-range-to'].map(id=>document.getElementById(id).value),
+      metric:document.querySelector('.annual-stat[aria-pressed="true"]').dataset.annualStat,
+      focus:document.activeElement.id,
+      visited:document.querySelector('#annual-focus-visited').checked,
+      mapTop:document.querySelector('#annual-map').getBoundingClientRect().top,
+     }));
+     const before=await readView();
+     if(timing==='preview'){
+      await page.click('#annual-export');
+      await previewReady(page,1080,1080,'数据洞察');
+      await page.click('#report-preview-next');
+      await previewReady(page,1080,1080,'全国足迹');
+     }
+     release();
+     if(timing==='failed'){
+      await page.waitForFunction(()=>document.querySelector('#source-places-state').textContent.includes('缺失'));
+      await page.click('#annual-export');
+      await previewReady(page,1080,1080,'数据洞察');
+      continue;
+     }
+     await loaded();
+     if(timing==='range'){
+      const after=await readView();
+      assert.deepEqual(after.range,before.range);
+      assert.equal(after.metric,'places');
+      assert.equal(after.visited,true);
+      assert.ok(Math.abs(before.mapTop-after.mapTop)<=1,'restore the map anchor after aliases collapse');
+     }
+     if(timing!=='preview')assert.equal(await page.evaluate(()=>document.activeElement.id),'annual-focus-visited');
+    }
+    await page.waitForFunction(()=>document.querySelector('[data-annual-stat="places"] b').textContent==='1');
+    assert.deepEqual(await page.locator('.annual-stat b').allTextContents(),['2','1','1','0']);
+    if(timing!=='range')assert.equal(await page.textContent('#annual-new'),'首次记录 1 个');
+    assert.match(await page.getAttribute('[data-annual-month="5"]','aria-label'),/^6月，1/);
+    assert.equal(await page.textContent('#annual-top-places .annual-name'),'测试公园');
+    assert.match(await page.textContent('[data-annual-map-panel="china"] h3'),/1 个省份 · 1 个城市/);
+    assert.deepEqual(await page.locator('#annual-map').evaluate(node=>node._annualInfo.markers.map(m=>[m.name,m.days])),[['杭州',1]]);
+    if(timing==='early'||timing==='range')continue;
+    const download=async(reopened)=>{
+     const nationalFirst=timing==='preview'&&!reopened;
+     if(!nationalFirst)await page.click('#annual-export');
+     const files=[];
+     for(const i of nationalFirst?[1,0]:[0,1]){
+      await previewReady(page,1080,1080,i?'全国足迹':'数据洞察');
+      const pending=page.waitForEvent('download');
+      await page.click('#report-preview-save');
+      const file=await pending;
+      files[i]=await fs.readFile(await file.path());
+      if(shotsDir)await file.saveAs(path.join(shotsDir,timing+'-'+(reopened?'reopen':'live')+'-'+file.suggestedFilename()));
+      if(files.filter(Boolean).length===1)await page.click(nationalFirst?'#report-preview-prev':'#report-preview-next');
+     }
+     await page.click('#report-preview-close');
+     return files;
+    };
+    const live=await download(false);
+    await capture(page,'aliases-'+timing);
+    await page.click('#annual-close');
+    await open();
+    const reopened=await download(true);
+    for(const i of [0,1])assert.ok(live[i].equals(reopened[i]),timing+' PNG differs from reopened slide '+i);
+   }finally{
+    release();
+    await page.close();
+   }
+  }
   // --- Review detail bars: five narrow / eight wide, twelve months, no overflow ---
   {
    const review=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
@@ -3930,7 +4331,9 @@ try{
     await review.touchscreen.tap(box.x+box.width*0.8,box.y+box.height/2);
     await previewReady(review,1080,1080,'上海足迹');
     await touchSession.detach();
-    await review.locator('#report-preview-close').click();
+    await review.evaluate(()=>history.back());
+    await review.waitForSelector('#report-preview-dialog[open]',{state:'detached'});
+    assert.equal(await review.evaluate(()=>document.activeElement.id),'annual-export');
     assert.equal(await review.locator('.annual-stat').first().evaluate(el=>getComputedStyle(el).transitionDuration),'0s');
     await review.setViewportSize({width:1280,height:900});
     await review.waitForFunction(()=>{
@@ -4215,7 +4618,15 @@ try{
     await review.locator('[data-annual-stat="events"]').click();
     await review.locator('#annual-months button').first().click();
     const backEvent=review.locator('#annual-month-detail [data-annual-month-event]').first();
+    await review.setViewportSize({width:390,height:844});
     await backEvent.click();
+    const placeTrigger=review.locator('#event-detail-dialog [data-event-place]').first();
+    await placeTrigger.tap();
+    await review.waitForSelector('#place-detail-dialog[open]');
+    await review.evaluate(()=>history.back());
+    await review.waitForSelector('#place-detail-dialog[open]',{state:'detached'});
+    assert.ok(await placeTrigger.evaluate(node=>node===document.activeElement));
+    assert.equal(await review.locator('#event-detail-dialog[open]').count(),1);
     await review.waitForSelector('#event-detail-dialog[open]');
     await review.evaluate(()=>history.back());
     await review.waitForFunction(()=>!document.querySelector('#event-detail-dialog')?.open,null,{timeout:5000});
@@ -4237,6 +4648,17 @@ try{
     await review.waitForFunction(()=>!document.querySelector('#annual-review')?.open,null,{timeout:5000});
     await review.waitForFunction(()=>history.state?.atlasAnnual!==true,null,{timeout:5000});
     assert.equal(await review.locator('dialog[open]').count(),0,'navigation leave closes the review');
+    await review.setViewportSize({width:1280,height:844});
+    await review.click('#annual');
+    await review.waitForSelector('#annual-review[open]');
+    for(const width of [390,1280,390,1280]){
+     await review.setViewportSize({width,height:844});
+     await review.waitForFunction(()=>history.state?.atlasAnnual===true);
+    }
+    await review.evaluate(()=>history.back());
+    await review.waitForFunction(()=>!document.querySelector('#annual-review').open);
+    assert.notEqual(await review.evaluate(()=>history.state?.atlasAnnual),true);
+    await review.setViewportSize({width:390,height:844});
     assert.notEqual(await review.evaluate(()=>getComputedStyle(document.body).overflow),'hidden','navigation leave restores page scroll');
    } finally {
     await review.close();

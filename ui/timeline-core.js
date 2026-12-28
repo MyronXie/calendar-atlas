@@ -1,5 +1,6 @@
 import { runtime } from './runtime.js';
 import { visibleDayKey } from '../lib/visibility.js';
+import { calendarCancelled, exceptionsByInstant } from '../lib/core.js';
 
 export function createTimelineCore({
  $,
@@ -21,8 +22,16 @@ export function createTimelineCore({
   const max = new Date().getFullYear();
   let min = max;
   for (const event of getSource()) {
+   if (calendarCancelled(event)) continue;
    const year = event.startDate?.toJSDate().getFullYear();
    if (Number.isFinite(year)) min = Math.min(min, year);
+   if (!event.isRecurring()) continue;
+   // An instance may move before the first year of its series.
+   for (const item of exceptionsByInstant(event).values()) {
+    if (calendarCancelled(item)) continue;
+    const movedYear = item.startDate?.toJSDate().getFullYear();
+    if (Number.isFinite(movedYear)) min = Math.min(min, movedYear);
+   }
   }
   setYearMin(min);
   setYearMax(max);
