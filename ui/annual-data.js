@@ -581,7 +581,6 @@ export function createAnnualData({
   );
   const report = {
    ...summary,
-   farthestPlace: farthestFromTop(summary.top[0]?.[0], places),
    visits: { ...visits, historyProvinces },
    footprints,
    shanghaiPoints,
@@ -870,6 +869,7 @@ export function createAnnualData({
    // administrative metadata may be an overseas point (for example Tokyo).
    return true;
   };
+  const top = reviewTopPlaces(places);
   const summary = {
    ...period,
    needsWorld: [...places.keys()].some(placeNeedsWorld),
@@ -885,17 +885,18 @@ export function createAnnualData({
    yearSummaries,
    mostPlacesDay,
    stats,
+   farthestPlace: farthestFromTop(top[0]?.[0], places),
    insights: { revisits, newRevisits, weekendDays, sharedMonths },
    details: {
     get categories() {
      return (categoriesCache ??= reviewCategories(evs));
     },
     days: { months: dayMonths, total: activeDays },
-    places: { top: reviewTopPlaces(places), newCount: newPlaces.length, newSamples: newPlaceSamples },
+    places: { top, newCount: newPlaces.length, newSamples: newPlaceSamples },
     partners,
    },
    monthTitle: custom ? '年度汇总' : '月度分布',
-   top: reviewTopPlaces(places),
+   top,
   };
   const entry = { inputs, summary, rows, places, yoyPreviousRows, report: null, mapInputs: null };
   annualEntries = [entry, ...annualEntries].slice(0, 2);

@@ -2011,6 +2011,11 @@ assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-0
  const far=run().farthestPlace;
  assert.equal(far.name,'乙');
  assert.ok(Math.abs(far.km-111.195)<0.001);
+ assert.equal(
+  data.annualStats(data.reviewPeriod('2026-01-01','2026-12-31',false),false).farthestPlace.name,
+  '乙',
+  'summary without maps still exposes the farthest place for the memory card',
+ );
  positions.delete('甲');
  assert.equal(run().farthestPlace,null);
 }
