@@ -95,6 +95,7 @@ import { createTimelineView } from './ui/timeline-view.js';
 import { createMapPanelInteractions } from './ui/map-panel.js';
 import { createTripHost } from './ui/trip-host.js';
 import { createDataSources, openDataPackageDialog } from './ui/data-sources.js';
+import { createAnnualMapController } from './ui/annual-map.js';
 import { setupDialogDocking } from './ui/app-boot.js';
 import { createThemeOptions } from './ui/theme-options.js';
 import { setupShortcuts, shiftRangeMonth } from './ui/shortcuts.js';
@@ -5368,8 +5369,25 @@ function closeAnnualDrilldown({ restoreFocus = true, restoreScroll = true } = {}
 function annualDrilldownBack() {
  closeAnnualDrilldown();
 }
-let annualMapResize;
 let annualRenderer;
+const annualMaps = createAnnualMapController({
+ $,
+ isOverlayOpen: () => $('annual-review').open,
+ getOpenRequest: () => annualOpenRequest,
+ getAnnualView: () => annualView,
+ getWorld: () => runtime.world,
+ setRenderer: (renderer) => {
+  annualRenderer = renderer;
+ },
+ refreshAnnualData,
+ loadChina,
+ loadCityBoundaries,
+ loadShanghaiLandmarks,
+ loadWorld,
+ loadRenderer: () => import('./lib/annual-review.js'),
+ setStatus: (text, announceOnly = false) => setAnnualStatus(text, announceOnly),
+ setPending: (pending) => setAnnualMapPending(pending),
+});
 function setAnnualStatus(text, announceOnly = false) {
  const status = $('annual-status');
  status.textContent = text;
@@ -5468,7 +5486,7 @@ function renderAnnual(
  selectedMonth = null,
  mapRefresh = false,
 ) {
- annualMapResize?.disconnect();
+ annualMaps.disconnect();
  const previous = mapRefresh ? annualView : null;
  const previousShanghaiView = annualView?.shanghaiView === 'center' ? 'center' : 'city';
  const overlay = $('annual-review');
@@ -5808,16 +5826,8 @@ function renderAnnual(
      (report.shanghaiNote ? '<p class="annual-note">' + E(report.shanghaiNote) + '</p>' : '') +
      '</div>'
    : '');
- if (mountMapsOnly) {
-  const marker = '<div id="annual-footprint"';
-  const at = annualBodyHtml.indexOf(marker);
-  const mapHtml = at >= 0 ? annualBodyHtml.slice(at) : '';
-  if (mapHtml) {
-   const existing = $('annual-footprint');
-   if (existing) existing.outerHTML = mapHtml;
-   else $('annual-body').insertAdjacentHTML('beforeend', mapHtml);
-  }
- } else {
+ if (mountMapsOnly) annualMaps.mountFootprint(annualBodyHtml);
+ else {
   $('annual-body').innerHTML = annualBodyHtml;
  }
  if (yoyWasOpen && $('annual-yoy')) $('annual-yoy').open = true;
@@ -5908,13 +5918,10 @@ function renderAnnual(
   globalMap.setAttribute?.('aria-label', overseasAriaLabel);
   globalMap.setAttribute?.('title', overseasAriaLabel);
  };
- if (overseasEntries.length && !runtime.world) {
-  void loadWorld(false)
-   .then(() => {
-    if (overlay.open && annualView?.mapsReady) annualView.refreshMaps?.();
-   })
-   .catch(() => {});
- }
+ if (overseasEntries.length)
+  annualMaps.ensureWorld(() => {
+   if (overlay.open && annualView?.mapsReady) annualView.refreshMaps?.();
+  });
  const renderNational = () => {
   $('annual-include-south-china-sea').disabled = reviewMapOptions.focusVisitedCities;
   const { focusVisitedCities, includeSouthChinaSea } = reviewMapOptions;
@@ -6047,8 +6054,7 @@ function renderAnnual(
   markers = renderShanghai();
  };
  const observeAnnualMaps = () => {
-  if (typeof ResizeObserver !== 'function') return;
-  annualMapResize = new ResizeObserver(() => {
+  annualMaps.observe(mapsEl || nationalMap, () => {
    if (!overlay.open) return;
    const nextSize = nationalSize();
    if (
@@ -6062,7 +6068,6 @@ function renderAnnual(
    const nextRatio = shanghaiPixelRatio(shanghaiMap);
    if (!shanghaiRendered || nextRatio !== shanghaiRendered.ratio) markers = renderShanghai();
   });
-  annualMapResize.observe(mapsEl || nationalMap);
  };
  observeAnnualMaps();
  annualView.observeMaps = observeAnnualMaps;
@@ -6316,50 +6321,7 @@ function refreshAnnualData() {
  if (inInlinePanel && annualDrilldownState) active.focus({ preventScroll: true });
  if (annualView.renderPreview) reportPreview.refreshAnnualPreview();
 }
-async function loadAnnualMaps(request) {
- const overlay = $('annual-review');
- const retry = $('annual-map-retry');
- const current = () => overlay.open && request === annualOpenRequest;
- retry.hidden = true;
- setAnnualMapPending(true);
- setAnnualStatus('正在加载地图边界…', true);
- const coreLoads = await Promise.allSettled([
-  loadChina(),
-  loadCityBoundaries(false),
-  loadShanghaiLandmarks(),
-  import('./lib/annual-review.js').then((renderer) => {
-   annualRenderer = renderer;
-  }),
- ]);
- if (!current()) return;
- const failed = () => {
-  setAnnualStatus('地图加载失败，仍可导出数据洞察；全国足迹与上海足迹暂不可用。联网后重试。');
-  retry.hidden = false;
-  setAnnualMapPending(false);
-  if (!annualView?.mapsReady) refreshAnnualData();
-  return;
- };
- if (coreLoads.some(({ status }) => status === 'rejected')) {
-  failed();
-  return;
- }
- if (annualView?.needsWorld && !runtime.world) {
-  setAnnualStatus('正在加载地图边界…', true);
-  try {
-   await loadWorld(false);
-  } catch {
-   if (!current()) return;
-   failed();
-   return;
-  }
-  if (!current()) return;
- }
- setAnnualStatus('');
- if (!annualView?.mapsReady) refreshAnnualData();
- else annualView.refreshMaps?.();
- setAnnualMapPending(false);
-}
-$('annual-map-retry').onclick = () => void loadAnnualMaps(annualOpenRequest);
+annualMaps.bindRetry();
 function annualStateInputs() {
  return {
   source,
@@ -6453,7 +6415,7 @@ async function openAnnualReview() {
  tripHost.pushAnnualHistory();
  overlay.scrollTop = 0;
  $('annual').setAttribute('aria-pressed', 'true');
- const mapLoad = loadAnnualMaps(request);
+ const mapLoad = annualMaps.loadMaps(request);
  try {
   if (overlay.open && request === annualOpenRequest) {
    const from = new Date(min, 0, 1),
@@ -6494,7 +6456,7 @@ $('annual-review').onclose = () => {
  annualCollapsedModules.clear();
  restoreFootprintPosition();
  $('annual').setAttribute('aria-pressed', 'false');
- annualMapResize?.disconnect();
+ annualMaps.disconnect();
  setAnnualMapPending(false);
  tripHost.syncAnnualHistoryOnClose();
 };
