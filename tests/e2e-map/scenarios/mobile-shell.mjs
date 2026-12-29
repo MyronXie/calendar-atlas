@@ -214,7 +214,10 @@ export async function runMobileShell(ctx) {
      await page.waitForFunction(()=>{const select=document.querySelector('#annual-year-select');return select&&!select.disabled;},null,{timeout:15000});
      await page.locator('#annual-year-select').selectOption('2024');
      await page.waitForFunction(()=>document.querySelector('#annual-body .annual-stat b')?.textContent==='41',null,{timeout:15000});
-     await page.waitForFunction(()=>{const b=document.querySelector('#annual-export');const retry=document.querySelector('#annual-map-retry');return (b&&!b.disabled)||(retry&&!retry.hidden);},null,{timeout:20000});
+     // Wait for the annual maps to finish mounting (or fail with the retry action)
+     // before measuring layout: export is intentionally usable while maps load,
+     // and a late footprint can resize the centered dialog between measurements.
+     await page.waitForFunction(()=>{const retry=document.querySelector('#annual-map-retry');return Boolean(document.querySelector('#annual-footprint'))||Boolean(retry&&!retry.hidden);},null,{timeout:20000});
      await page.locator('[data-annual-stat="places"]').click();
      await page.locator('#annual-detail[data-metric="places"]').waitFor({state:'visible'});
      const readLayout=()=>page.evaluate(()=>{
@@ -226,7 +229,7 @@ export async function runMobileShell(ctx) {
       return {
        summary,top,first,
        scrollTop:document.querySelector('#annual-review')?.scrollTop||0,
-       firstList:{clientHeight:list.clientHeight,scrollHeight:list.scrollHeight,overflow:getComputedStyle(list).overflowY,count:list.children.length},
+        firstList:{clientHeight:list.clientHeight,scrollHeight:list.scrollHeight,overflow:getComputedStyle(list).overflowY,count:list.children.length},
       };
      });
      const before=await readLayout();
