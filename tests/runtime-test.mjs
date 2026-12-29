@@ -27,7 +27,10 @@ leafletControl.scale=()=>dummy();
 const reloadCalendarButton=Object.assign(new Element(),{dataset:{meta:'calendar'}});
 const emptyCalendar='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n';
 const emptyStartup=process.argv.includes('--empty-startup');
-let calendarContent=emptyStartup?emptyCalendar:runtimeCalendar();
+const fixtureNow=new Date();
+const fixtureDay=daysAgo=>{const date=new Date(fixtureNow);date.setUTCDate(date.getUTCDate()-daysAgo);return date.toISOString().slice(0,10).replaceAll('-','/');};
+const reviewRange=fixtureDay(5)+' 至 '+fixtureDay(3);
+let calendarContent=emptyStartup?emptyCalendar:runtimeCalendar(fixtureNow);
 const reloadPlacesButton=Object.assign(new Element(),{dataset:{meta:'places'}});
 const rankTabs=['places','partners','groups'].map(tab=>{const e=new Element();e.dataset.tab=tab;return e;});const savedStorage=new Map();const mapClicks=[];const icons=[];const els=new Map();const dummy=()=>new Proxy({},{get:(t,p)=>p==='getBounds'?()=>({isValid:()=>true}):()=>dummy()});const mapViews=[],mapFits=[];const testMap=new Proxy(dummy(),{get(target,key){if(key==='setView')return (...args)=>{mapViews.push(args);return testMap;};if(key==='fitBounds')return (...args)=>{mapFits.push(args);return testMap;};if(key==='getSize')return ()=>({x:900,y:550});if(key==='getZoom')return ()=>9;if(key==='options')return mapOptions;return target[key];}});globalThis.L={map:(id,options)=>{assert.equal(options.zoomAnimation,false);return testMap;},tileLayer:()=>dummy(),control:leafletControl,DomUtil:{create(tag,className){return className.includes('shanghai-layer-control')?shanghaiControl:className.includes('domestic-layer-control')?domesticControl:placeControl;}},DomEvent:{disableClickPropagation(){},disableScrollPropagation(){}},markerClusterGroup:()=>dummy(),layerGroup:()=>dummy(),marker:()=>{const m=dummy();return new Proxy(m,{get:(t,p)=>p==='on'?(event,cb)=>{if(event==='click')mapClicks.push(cb);return m;}:m[p]});},divIcon:o=>{icons.push(o.html);return dummy()},heatLayer:()=>dummy(),geoJSON:()=>dummy(),circleMarker:()=>dummy(),featureGroup:()=>dummy()};globalThis.document={getElementById(id){if(!els.has(id))els.set(id,new Element());if(id==='editform'&&!els.get(id).elements.address)for(const key of ['location','address','lat','lon','datum','country','province','city','type','labels','business_area','valid'])els.get(id).elements[key]=new Element();return els.get(id);},querySelectorAll(selector){return selector==='[data-panel]'?rankTabs:selector==='[data-meta]'?[reloadPlacesButton,reloadCalendarButton]:[];},querySelector(){return null;},elementFromPoint(){return null;},body:new Element()};globalThis.localStorage={getItem:key=>savedStorage.get(key)||null,setItem(key,value){savedStorage.set(key,value);},removeItem(key){savedStorage.delete(key);}};const windowListeners={};globalThis.window={scrollY:0,scrollX:0,pageYOffset:0,pageXOffset:0,innerWidth:1200,innerHeight:800,devicePixelRatio:1,visualViewport:{offsetLeft:0,offsetTop:0,width:1200,height:800,addEventListener(){},removeEventListener(){}},addEventListener(type,handler){(windowListeners[type]||=[]).push(handler);},removeEventListener(type,handler){const list=windowListeners[type];if(!list)return;const i=list.indexOf(handler);if(i>=0)list.splice(i,1);},scrollTo(options){const top=typeof options==='number'?options:options?.top,left=typeof options==='number'?0:options?.left;if(Number.isFinite(top))this.scrollY=this.pageYOffset=top;if(Number.isFinite(left))this.scrollX=this.pageXOffset=left;},scrollBy(options){const top=typeof options==='number'?options:options?.top,left=typeof options==='number'?0:options?.left;if(Number.isFinite(top))this.scrollY=this.pageYOffset=Math.max(0,this.scrollY+top);if(Number.isFinite(left))this.scrollX=this.pageXOffset=this.scrollX+left;}};for(const [id,value] of [['datum','wgs84'],['level','place'],['placestate','all']]){els.set(id,new Element());els.get(id).value=value;}
 let mockConfig=null,mockSaveCount=0,chinaRequests=0;globalThis.fetch=async(input,options)=>{if(input==='data/china.topo.json')chinaRequests++;if(input==='api/config'){const {readConfig}=await import('../server/config-store.mjs');mockConfig||=await readConfig(fileURLToPath(fixtures));if(options?.method==='POST'){const body=JSON.parse(options.body);mockConfig={...mockConfig,blacklist:body.blacklist,eventRules:body.blacklist.filter(r=>r.type==='event'),placeRules:body.blacklist.filter(r=>r.type==='place'),version:'mock-'+(++mockSaveCount)};}return {ok:true,json:async()=>structuredClone(mockConfig)};}if(input==='api/places'){const text=await fs.readFile(new URL('place.csv',fixtures),'utf8');return {ok:true,json:async()=>({...parseCSV(text),version:'test-version',file:'place.csv'})};}if(input==='api/calendar')return {ok:true,text:async()=>calendarContent};const file=new URL('../'+input,import.meta.url);const text=await fs.readFile(file,'utf8');return {ok:true,text:async()=>text,json:async()=>JSON.parse(text)};};
@@ -39,7 +42,7 @@ if(emptyStartup){
   assert.equal(el(id).min,'');
   assert.equal(el(id).max,'');
  }
- calendarContent=runtimeCalendar();
+ calendarContent=runtimeCalendar(fixtureNow);
  await reloadCalendarButton.onclick();
  assert.equal(el('source-calendar-state').textContent,'已读取');
  assert.equal(el('calendar-source-count').textContent,'8 条原始日历记录');
@@ -359,7 +362,7 @@ for(const [container,selector] of [
   assert.match(partnerBody.innerHTML,/data-partner-scope="current" aria-pressed="true">当前<\/button>/,container+' defaults to current');
   assert.deepEqual(partnerBody.querySelectorAll('[data-partner-scope]').map(button=>button.dataset.partnerScope),['current','all']);
   assert.match(partnerBody.innerHTML,/data-partner-scope="all" aria-pressed="false">全库<\/button>/);
-  assert.match(partnerBody.innerHTML,/places-detail-range">2026\/12\/23 至 2026\/12\/25<\/p>/,'ranking and month inherit review rows');
+  assert.ok(partnerBody.innerHTML.includes('places-detail-range">'+reviewRange+'</p>'),'ranking and month inherit review rows');
  assert.match(partnerBody.innerHTML,/相关地点：<\/strong>2 个<\/h4>/);
  assert.equal(partnerBody.querySelectorAll('[data-partner-place]').length,2);
  assert.equal(partnerBody.querySelectorAll('[data-partner-event]').length,3,'review partner detail stays inside its period');
@@ -373,7 +376,7 @@ for(const [container,selector] of [
  assert.equal(partnerBody.querySelectorAll('[data-partner-more]').length,0);
  partnerBody=el('partner-detail-body');
  partnerBody.querySelectorAll('[data-partner-scope]').find(button=>button.dataset.partnerScope!=='all').onclick();
- assert.match(el('partner-detail-body').innerHTML,/places-detail-range">2026\/12\/23 至 2026\/12\/25<\/p>/,'returning to the review range restores the source rows');
+ assert.ok(el('partner-detail-body').innerHTML.includes('places-detail-range">'+reviewRange+'</p>'),'returning to the review range restores the source rows');
  assert.equal(typeof el('partner-detail-filter').onclick,'function');
  el('partner-detail-close').onclick();
  assert.equal(el('partner-detail-dialog').open,false);

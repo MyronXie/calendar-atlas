@@ -13,6 +13,22 @@ import {chromium} from 'playwright';
 import {safePath,sendFile} from '../tools/static-server.mjs';
 
 const require=createRequire(import.meta.url);
+const cliArgs=process.argv.slice(2);
+if(cliArgs.includes('--help')||cliArgs.includes('-h')){
+ console.log([
+  'Usage: node tests/e2e-pwa.mjs [--core|--full]',
+  '  --core  基础 PWA/离线流程（默认 npm run test:e2e:pwa）：构建、首屏骨架、导入合成日历、离线外壳与地点详情。',
+  '  --full  扩展全量（npm run test:e2e:pwa:full，默认直接运行）：另含首次导入失败矩阵、数据包更新矩阵、分享数据包、离线回顾与地图恢复。',
+  '  也可用环境变量 ATLAS_E2E_MODE=core|full 选择。',
+ ].join('\n'));
+ process.exit(0);
+}
+const envPwaMode=(process.env.ATLAS_E2E_MODE||'').toLowerCase();
+const pwaMode=cliArgs.includes('--core')||envPwaMode==='core'?'core':'full';
+const runCore=pwaMode==='core';
+console.log('pwa e2e mode: '+pwaMode);
+const startedAt=Date.now();
+const elapsedSeconds=()=>((Date.now()-startedAt)/1000).toFixed(1)+'s';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const fixtureRoot=await fs.mkdtemp(path.join(os.tmpdir(),'atlas-pwa-'));
 const shotsEnabled=process.env.ATLAS_SCREENSHOTS==='1';
@@ -133,6 +149,7 @@ try{
   };
  }),file);
  const readPageFileState=file=>readFileState(page,file);
+ if(!runCore){
  // First import in a fresh context at 402x874 and 874x402: a partially broken calendar writes nothing.
  const firstContext=await browser.newContext({viewport:{width:402,height:874},isMobile:true,hasTouch:true,deviceScaleFactor:3});
  try{
@@ -163,6 +180,7 @@ try{
   assert.notEqual(await firstPage.locator('#source-calendar-state').textContent(),'已导入','failed first import does not create a loaded calendar state');
   assert.equal((await readFileState(firstPage,'calendar.ics'))['calendar.ics'],null,'empty invalid first import writes no calendar');
  }finally{await firstContext.close();}
+ }
  const upload=page.locator('[data-upload-source="calendar"] + input[type="file"]');
  await upload.setInputFiles(path.join(root,'tests','fixtures','fixture.ics'));
  await page.waitForFunction(()=>document.querySelector('#source-calendar-state')?.textContent==='已导入');
@@ -192,6 +210,7 @@ try{
   assert.equal(await page.locator('#source-calendar-state').textContent(),'已导入','empty invalid update keeps the loaded state');
   assert.deepEqual(await readPageFileState('calendar.ics'),oldFileState,'empty invalid update keeps old bytes');
   assert.equal(await page.locator('#data-source-alert').isHidden(),true,'invalid update shows one concise error');
+ if(!runCore){
  // Exercise the native dialog stack on the imported synthetic calendar.
  await page.evaluate(()=>document.querySelector('#annual').click());
  const review=page.locator('#annual-review');
@@ -271,6 +290,11 @@ try{
  assert.deepEqual(eventActionStyles.weights,['400'],'event detail text actions stay at normal weight');
  await page.locator('#event-detail-close').click();
  await page.waitForFunction(()=>!document.querySelector('#event-detail-dialog')?.open);
+ }else{
+  await page.locator('#atlas-import-card #imp-close').click();
+  await page.waitForFunction(()=>!document.querySelector('#atlas-import-card'));
+ }
+ if(!runCore){
  const data=path.join(fixtureRoot,'atlas-data');
  await fs.mkdir(data);
  await Promise.all([['fixture.ics','calendar.ics'],['place.csv','place.csv'],['config.json','config.json']]
@@ -405,6 +429,7 @@ try{
  assert.deepEqual(await Promise.all(badPackFiles.map(readPageFileState)),beforeBadPack,'invalid package writes none of the selected files');
  assert.equal(await page.evaluate(async()=>(await fetch('api/places')).status),404,'valid place in a failed package is not written');
  await badPackDialog.getByRole('button',{name:'关闭',exact:true}).click();
+ }
 
 
  // Imported records must survive an offline reload alongside the cached app shell.
@@ -427,6 +452,7 @@ try{
  }
  assert.deepEqual(detailSizes,[[36,36],[36,36]]);
 
+ if(!runCore){
  // Offline annual review keeps data insights, preview/downloads the 1080 PNG and recovers maps consistently.
  await page.evaluate(async()=>{
   for(const key of await caches.keys()){
@@ -463,6 +489,7 @@ try{
  assert.deepEqual(await offlineReview.locator('.annual-stat').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label'))),offlineStats,'map recovery keeps the same annual insight numbers');
  await page.locator('.mobile-nav[data-mobile-view="annual"] [data-mobile-target="home"]').click();
  await page.waitForFunction(()=>!document.querySelector('#annual-review')?.open);
+ }
  await context.setOffline(true);
 
  await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
@@ -497,7 +524,7 @@ try{
  await page.locator('[data-event-day="'+visitDay+'"][aria-pressed="true"]').waitFor();
  assert.ok(await page.locator('#place-detail-dialog').isHidden());
  assert.equal(errors.length,0,'no page errors offline: '+errors.join(' | '));
- console.log('pwa offline ok');
+ console.log((runCore?'pwa core ok':'pwa offline ok')+' ('+pwaMode+', '+elapsedSeconds()+')');
 }finally{
  share?.stop();
  await browser?.close();

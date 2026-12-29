@@ -9663,10 +9663,7 @@ tr.annual-inline-row .annual-inline-detail {
 #partner-detail-body .places-detail-summary {
  padding-bottom: 2px;
 }
-:is(#partner-detail-body, #place-detail-body)
- .places-detail-summary
- + section
- .partner-detail-section-head {
+:is(#partner-detail-body, #place-detail-body) .places-detail-summary + section .partner-detail-section-head {
  margin-top: 4px;
 }
 .places-detail-events {
