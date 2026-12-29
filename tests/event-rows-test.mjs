@@ -58,7 +58,7 @@ assert.ok(eventRow.startsWith('<li class="annual-month-row"><time datetime="2024
 assert.ok(eventRow.includes('aria-label="6月10日，A &amp; B，打开事件详情"'));
 assert.ok(eventRow.includes('>A &amp; B</button></li>'));
 const placeRow=detailPlaceRow({
- leadHtml:'<span class="partner-place-count">2 次</span>',
+ leadHtml:'<span class="partner-place-count">2次</span>',
  title:'地点',
  attribute:'data-partner-place',
  value:1,

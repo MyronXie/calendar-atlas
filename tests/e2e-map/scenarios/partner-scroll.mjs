@@ -74,7 +74,7 @@ export async function runPartnerScroll(ctx) {
     assert.ok(partner.buttonsVisible&&partner.rangeVisible&&partner.summaryInside,'partner scope buttons and range stay visible at '+width+'x'+height);
     assert.match(partner.rangeText,/^2024\/06\/01 至 2024\/06\/27$/,'partner summary keeps the shared-day count and unified range');
     const placesTitle=page.locator('#partner-places-title');
-    assert.match(await placesTitle.textContent(),/^相关地点：1 个$/,'partner popup shows the distinct place total');
+    assert.match(await placesTitle.textContent(),/^相关地点：1个$/,'partner popup shows the distinct place total');
     await page.locator('#partner-events-list').evaluate(node=>{node.scrollTop=node.scrollHeight;});
     assert.ok(await page.locator('#partner-events-list').evaluate(node=>node.scrollTop>0),'partner event list scrolls to its end at '+width+'px');
     const placeEntry=page.locator('#partner-places-list [data-partner-place]').first();

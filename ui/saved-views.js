@@ -42,10 +42,10 @@ export function createSavedViews({
   const [from, to] = rangeValue;
   const [ay, am, ad] = String(from).split('-').map(Number);
   const [by, bm, bd] = String(to).split('-').map(Number);
-  if (from === to) return am + ' 月 ' + ad + ' 日';
-  if (ay === by && am === bm) return am + ' 月 ' + ad + '–' + bd + ' 日';
-  if (ay === by) return am + ' 月 ' + ad + ' 日–' + bm + ' 月 ' + bd + ' 日';
-  return ay + ' 年 ' + am + ' 月 ' + ad + ' 日–' + by + ' 年 ' + bm + ' 月 ' + bd + ' 日';
+  if (from === to) return am + '月' + ad + '日';
+  if (ay === by && am === bm) return am + '月' + ad + '–' + bd + '日';
+  if (ay === by) return am + '月' + ad + '日–' + bm + '月' + bd + '日';
+  return ay + '年' + am + '月' + ad + '日–' + by + '年' + bm + '月' + bd + '日';
  };
  const describe = (c) => {
   if (!c) return '';
@@ -55,7 +55,7 @@ export function createSavedViews({
  const criteriaSummary = (criteria) => {
   const parts = (criteria || []).map(describe).filter(Boolean);
   if (!parts.length) return '仅范围';
-  return parts.slice(0, 2).join(' · ') + (parts.length > 2 ? ' · 另 ' + (parts.length - 2) + ' 项' : '');
+  return parts.slice(0, 2).join(' · ') + (parts.length > 2 ? ' · 另' + (parts.length - 2) + '项' : '');
  };
  const snapshotCriterion = ({ kind, value, label, scope, partial, folded }) => ({
   kind,
@@ -134,8 +134,10 @@ export function createSavedViews({
      i +
      '"><b>' +
      E(name) +
-     '</b><small>' +
-     E((recent ? '近一年' : range ? formatRange(range) : '') + ' · ' + criteriaSummary(criteria)) +
+     '</b><small><span class="date-nowrap">' +
+     E(recent ? '近一年' : range ? formatRange(range) : '') +
+     '</span> · ' +
+     E(criteriaSummary(criteria)) +
      '</small></button><button type="button" class="round-control" aria-label="删除 ' +
      E(name) +
      '" data-view-remove="' +

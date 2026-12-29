@@ -114,7 +114,7 @@ export function createCommandPalette(deps) {
   if (getYears)
    for (const year of getYears())
     list.push({
-     label: '查看 ' + year + ' 年',
+     label: '查看 ' + year + '年',
      hint: '时间范围',
      keywords: 'year ' + year,
      run: () => {
@@ -127,7 +127,7 @@ export function createCommandPalette(deps) {
    const mm = String(month).padStart(2, '0');
    const last = String(new Date(now, month, 0).getDate()).padStart(2, '0');
    list.push({
-    label: '跳到 ' + now + ' 年 ' + month + ' 月',
+    label: '跳到 ' + now + '年' + month + '月',
     hint: '时间范围',
     keywords: 'month ' + now + ' ' + month,
     run: () => {

@@ -167,8 +167,8 @@ export async function runAnnualHeat(ctx) {
     assert.equal(yearScale.days[7][1].count,0);
     assert.equal(yearScale.days[7][1].zero,true,'zero days stay distinct from active days');
     assert.equal(yearScale.days[7][1].strength,'');
-    assert.equal(yearScale.legendText.includes('8 件'),true,'legend follows the actual maximum of eight');
-    assert.doesNotMatch(yearScale.legendText,/2–3|4–6|7 件以上/,'legend drops fixed ranges');
+    assert.equal(yearScale.legendText.includes('8件'),true,'legend follows the actual maximum of eight');
+    assert.doesNotMatch(yearScale.legendText,/2–3|4–6|7件以上/,'legend drops fixed ranges');
     assert.equal(yearScale.swatches.length,8,'legend exposes every count up to the actual maximum');
     assert.equal(yearScale.outside,0,'full-year period has no out-of-range cells');
     assert.ok(yearScale.blank>0,'full-year grid keeps trailing blank padding cells');
@@ -234,7 +234,7 @@ export async function runAnnualHeat(ctx) {
     assert.equal(januaryScale.strength,'100%');
     assert.equal(januaryScale.strong,true);
     await page.locator('#annual-months button').nth(1).click();
-    await page.waitForFunction(()=>document.querySelector('#annual-month-detail .annual-heatmap-table')&&document.querySelector('#annual-month-detail')?.textContent.includes('2 月'));
+    await page.waitForFunction(()=>document.querySelector('#annual-month-detail .annual-heatmap-table')&&document.querySelector('#annual-month-detail')?.textContent.includes('2月'));
     const februaryScale=await page.evaluate(()=>{
      const detail=document.querySelector('#annual-month-detail');
      const legend=detail.querySelector('.annual-heatmap-legend');
@@ -248,8 +248,8 @@ export async function runAnnualHeat(ctx) {
       day10:read('2024-02-10'),day11:read('2024-02-11'),
      };
     });
-    assert.deepEqual(februaryScale.swatches,['1 件','2 件','3 件','4 件','5 件','6 件','7 件','8 件'],'every month uses the same shared period scale');
-    assert.equal(februaryScale.legendText.includes('7 件'),true);
+    assert.deepEqual(februaryScale.swatches,['1件','2件','3件','4件','5件','6件','7件','8件'],'every month uses the same shared period scale');
+    assert.equal(februaryScale.legendText.includes('7件'),true);
     assert.equal(februaryScale.day10.strength,'30%');
     assert.equal(februaryScale.day11.strength,'40%');
     await page.locator('[data-annual-stat="events"]').click();
@@ -549,7 +549,7 @@ export async function runAnnualHeat(ctx) {
     assert.ok(customYears.years.every(item=>item.short==="'"+item.year.slice(-2)&&!item.text.includes(item.year+'年')),'visible yearly labels use the short year form');
     assert.ok(customYears.years.every(item=>Math.abs(item.top-customYears.years[0].top)<=1),'yearly bars share a single row');
     assert.ok(customYearsFit.scroll<=customYearsFit.client+1,'yearly bars fit the container without wrapping overflow');
-    assert.match(await page.locator('#annual-years .annual-year-bar').first().getAttribute('aria-label'),/^2022年，\d+ 天$/,'yearly distribution switches units with the metric');
+    assert.match(await page.locator('#annual-years .annual-year-bar').first().getAttribute('aria-label'),/^2022年，\d+天$/,'yearly distribution switches units with the metric');
     const readMatrix=()=>page.evaluate(()=>{
      const panel=document.querySelector('#annual-detail .annual-year-heatmap');
      const cells=[...panel.querySelectorAll('.annual-month-heatmap-cell')];
@@ -564,7 +564,7 @@ export async function runAnnualHeat(ctx) {
       monthHeaders:[...panel.querySelectorAll('.annual-month-year-head span')].slice(1).map(el=>el.textContent.trim()),
       cells:cells.map(el=>({year:Number(el.dataset.heatYear),month:Number(el.dataset.heatMonth),state:el.dataset.heatState||'',aria:el.getAttribute('aria-label')||''})),
       legend:panel.querySelector('.annual-heatmap-legend')?.textContent||'',
-      scale:[...panel.querySelectorAll('.annual-heatmap-legend span')].filter(span=>/\d+ 天/.test(span.textContent)).map(span=>span.textContent.trim()),
+      scale:[...panel.querySelectorAll('.annual-heatmap-legend span')].filter(span=>/\d+天/.test(span.textContent)).map(span=>span.textContent.trim()),
      };
     });
     const crossYearMatrix=await readMatrix();
@@ -575,8 +575,8 @@ export async function runAnnualHeat(ctx) {
     const cellOf=(matrix,y,m)=>matrix.cells.find(cell=>cell.year===y&&cell.month===m)||{state:'',aria:''};
     assert.equal(cellOf(crossYearMatrix,2022,12).state,'zero');
     assert.equal(cellOf(crossYearMatrix,2023,1).state,'zero');
-    assert.match(cellOf(crossYearMatrix,2022,12).aria,/2022年12月，0 个活跃日，无记录/);
-    assert.match(cellOf(crossYearMatrix,2023,1).aria,/2023年1月，0 个活跃日，无记录/);
+    assert.match(cellOf(crossYearMatrix,2022,12).aria,/2022年12月，无记录/);
+    assert.match(cellOf(crossYearMatrix,2023,1).aria,/2023年1月，无记录/);
     assert.match(cellOf(crossYearMatrix,2022,11).aria,/2022年11月，范围外/);
     assert.match(crossYearMatrix.legend,/范围外/);
     assert.match(crossYearMatrix.legend,/无记录/);

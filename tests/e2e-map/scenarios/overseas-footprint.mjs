@@ -30,21 +30,21 @@ export async function runOverseasFootprint(ctx) {
      await page.waitForFunction(()=>{const b=document.querySelector('#annual-export');const footprint=document.querySelector('#annual-footprint');const retry=document.querySelector('#annual-map-retry');return b&&!b.disabled&&footprint&&(!retry||retry.hidden);},null,{timeout:20000});
     const globalPanel=page.locator('[data-annual-map-panel="global"]');
     assert.equal(await globalPanel.count(),1,'overseas visits add a standalone global footprint card');
-    assert.match((await globalPanel.locator('h3').textContent()).replace(/\s+/g,' ').trim(),/^全球足迹 · 1 个国家$/,'global heading drops the place count');
+    assert.match((await globalPanel.locator('h3').textContent()).replace(/\s+/g,' ').trim(),/^全球足迹 · 1个国家$/,'global heading drops the place count');
     assert.equal(await globalPanel.locator('.annual-overseas-places').count(),0,'global card removes the duplicate place list');
     assert.match(await globalPanel.locator('#annual-global-map').getAttribute('aria-label'),/日本/,'global canvas aria-label keeps overseas details');
     assert.ok(await globalPanel.locator('#annual-global-map').isVisible(),'global footprint draws its own map canvas');
     const nationalPanel=page.locator('[data-annual-map-panel="china"]');
     assert.doesNotMatch(await nationalPanel.textContent(),/境外|国家\/地区/,'national footprint removes overseas and country labels');
-    assert.match((await nationalPanel.locator('h3').textContent()).replace(/\s+/g,' ').trim(),/^全国足迹 · \d+ 个省份 · \d+ 个城市$/,'national footprint counts only domestic coverage');
+    assert.match((await nationalPanel.locator('h3').textContent()).replace(/\s+/g,' ').trim(),/^全国足迹 · \d+个省份 · \d+个城市$/,'national footprint counts only domestic coverage');
     assert.deepEqual(
      await page.locator('#annual-maps .annual-map-panel').evaluateAll(nodes=>nodes.map(node=>node.dataset.annualMapPanel)),
      ['global','china','shanghai'],
      'global footprint sits above the national and Shanghai cards',
     );
     const firstRecord=page.locator('.annual-first-places');
-    assert.match((await page.locator('#annual-new').textContent()).replace(/\s+/g,' ').trim(),/^首次记录 · \d+ 个$/,'first-record heading keeps its count');
-    const firstTotal=Number((await page.locator('#annual-new').textContent()).replace(/\s+/g,' ').trim().match(/^首次记录 · (\d+) 个$/)?.[1]);
+    assert.match((await page.locator('#annual-new').textContent()).replace(/\s+/g,' ').trim(),/^首次记录 · \d+个$/,'first-record heading keeps its count');
+    const firstTotal=Number((await page.locator('#annual-new').textContent()).replace(/\s+/g,' ').trim().match(/^首次记录 · (\d+)个$/)?.[1]);
     assert.ok(firstTotal>=40,'first-record heading keeps the full count');
     assert.equal(await firstRecord.locator('[data-annual-new-place]').count(),firstTotal,'first-record list keeps every new place');
     assert.equal(await firstRecord.locator('.places-text b').first().evaluate(node=>getComputedStyle(node).fontWeight),'400','long first-record list keeps normal body weight');

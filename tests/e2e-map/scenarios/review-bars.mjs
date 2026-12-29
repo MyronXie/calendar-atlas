@@ -180,7 +180,7 @@ export async function runReviewBars(ctx) {
     assert.ok(mobileOverview.cols.every(col=>col.bars===col.nonzero&&col.peaks===col.expectedPeaks),'mobile overview bars and peak bold follow each column');
     const footprintMemory=review.locator('.annual-memory-item[data-memory-theme="activity"]').filter({hasText:'单日足迹之最'});
     assert.equal(await footprintMemory.locator('.annual-memory-label').textContent(),'单日足迹之最');
-    assert.equal(await footprintMemory.locator('.annual-memory-value').textContent(),'1 个地点');
+    assert.equal(await footprintMemory.locator('.annual-memory-value').textContent(),'1个地点');
     assert.equal(await footprintMemory.locator('.annual-memory-name').textContent(),'1月10日');
     const mobileChrome=await review.evaluate(()=>{
      const dialog=document.querySelector('#annual-review'), header=dialog.querySelector('.report-page-heading');
@@ -215,12 +215,7 @@ export async function runReviewBars(ctx) {
     await review.locator('[data-annual-stat="events"]').click();
     assert.ok(await overview.isVisible());
     await review.evaluate(()=>{document.querySelector('#test-scroll-spacer')?.remove();document.querySelector('#annual-review').scrollTop=0;});
-    const fare=overview.locator('#annual-metro-expense');
-    await fare.fill('123.45');
-    await fare.press('Enter');
-    await fare.fill('-2');
-    await fare.blur();
-    assert.equal(await fare.inputValue(),'123.45');
+    assert.equal(await overview.locator('#annual-metro-expense, .annual-expense-card').count(),0,'overview no longer renders the metro expense item');
     for(const key of ['events','places','days']){
      const stat=review.locator('[data-annual-stat="'+key+'"]');
      await stat.press('Enter');
@@ -283,8 +278,8 @@ export async function runReviewBars(ctx) {
       assert.equal(boundaryLines.cellTop,'solid','month separators do not replace the cell border');
       assert.equal(boundaryLines.cellLeft,'solid','month side separators do not press the cell edge');
       const yearLegend=await yearHeat.locator('.annual-heatmap-legend').textContent();
-      assert.match(yearLegend,/1 件/);
-      assert.doesNotMatch(yearLegend,/2–3|4–6|7 件以上/,'legend drops fixed count buckets');
+      assert.match(yearLegend,/1件/);
+      assert.doesNotMatch(yearLegend,/2–3|4–6|7件以上/,'legend drops fixed count buckets');
       assert.equal(await yearHeat.locator('.annual-heatmap-table').count(),0,'compact year heatmap avoids twelve detailed month tables');
       assert.equal(await yearHeat.locator('.annual-year-band').count(),2,'leap year splits into two compact bands');
       assert.equal(await yearHeat.locator('.annual-year-weekdays').first().locator('span').count(),7,'weekdays run as rows');
@@ -311,7 +306,7 @@ export async function runReviewBars(ctx) {
      if(key==='days'){
       assert.equal(await detail.locator('thead th').count(),7);
       assert.equal(await detail.locator('[data-heat-date="2024-01-10"] .annual-heatmap-count').count(),0,'month heatmap hides visible event counts');
-      assert.match(await detail.locator('[data-heat-date="2024-01-10"] .sr-only').textContent(),/2024年1月10日，1 件事件/,'month heatmap keeps accessible counts');
+      assert.match(await detail.locator('[data-heat-date="2024-01-10"] .sr-only').textContent(),/2024年1月10日，1件事件/,'month heatmap keeps accessible counts');
       await review.locator('#annual-months button').nth(1).click();
       assert.equal(await detail.locator('[data-heat-date]').count(),29);
      }else{
@@ -370,7 +365,7 @@ export async function runReviewBars(ctx) {
       aria:node.getAttribute('aria-label')||'',
       title:node.getAttribute('title')||'',
     })));
-    assert.ok(performanceSummaryItems.every(item=>/^\d+$/.test(item.count)&&item.icon.startsWith('#icon-activity-')&&/\d+ 次$/.test(item.aria)&&item.aria===item.title),'performance summary pairs type icons and counts with full labels');
+    assert.ok(performanceSummaryItems.every(item=>/^\d+$/.test(item.count)&&item.icon.startsWith('#icon-activity-')&&/\d+次$/.test(item.aria)&&item.aria===item.title),'performance summary pairs type icons and counts with full labels');
     const performanceHeadBox=await performance.locator('.annual-side-head').boundingBox();
     const performanceSummaryBox=await performanceSummary.boundingBox();
     assert.ok(performanceHeadBox&&performanceSummaryBox&&performanceSummaryBox.x+performanceSummaryBox.width>=performanceHeadBox.x+performanceHeadBox.width-2,'performance summary sits at the right edge of the heading');
@@ -446,7 +441,7 @@ export async function runReviewBars(ctx) {
     assert.ok(topPlaceMarks.every(item=>item.before==='none'&&item.after==='none'),'top-place rows drop percentage bars');
     const firstRecord=review.locator('#annual-detail .annual-first-places');
     assert.ok(await firstRecord.isVisible(),'places show the first-record list inline');
-    assert.match((await review.locator('#annual-detail #annual-new').textContent()).replace(/\s+/g,' ').trim(),/^首次记录 · \d+ 个$/,'first-record heading keeps its count');
+    assert.match((await review.locator('#annual-detail #annual-new').textContent()).replace(/\s+/g,' ').trim(),/^首次记录 · \d+个$/,'first-record heading keeps its count');
     assert.ok(await firstRecord.locator('[data-annual-new-place]').count()>0,'first-record list keeps place rows');
     const compactFirstList=await firstRecord.locator('.places-list').evaluate(node=>({
      rows:node.querySelectorAll('.places-item').length,client:node.clientHeight,scroll:node.scrollHeight,
@@ -489,7 +484,7 @@ export async function runReviewBars(ctx) {
     assert.ok(Math.abs(nationalCheck.cssWidth-nationalCheck.cssHeight)<1,'national map frame stays 1:1');
     assert.equal(nationalCheck.width,nationalCheck.height,'national canvas backing stays square');
     assert.equal(nationalCheck.logicalWidth,nationalCheck.logicalHeight,'national map projection uses a square logical frame');
-    assert.ok(nationalCheck.labels.some(label=>label.name==='嘉兴'&&label.secondLine==='1–12月 · 12 天'),'national map keeps PNG city months and days');
+    assert.ok(nationalCheck.labels.some(label=>label.name==='嘉兴'&&label.secondLine==='1–12月 · 12天'),'national map keeps PNG city months and days');
     assert.ok(nationalCheck.labels.every(label=>label.secondLine&&/[月天]/.test(label.secondLine)),'national map adds month and day labels without fabricating missing data');
     assert.ok(nationalCheck.inside&&!nationalCheck.overlaps,'national map labels stay inside the frame without overlapping');
     const nationalTooltip=await nationalCanvas.evaluate(node=>{
@@ -681,7 +676,7 @@ export async function runReviewBars(ctx) {
     assert.ok(Math.abs(desktopNational.cssWidth-desktopNational.cssHeight)<1,'desktop national map stays 1:1');
     assert.equal(desktopNational.width,desktopNational.height,'desktop national canvas backing stays square');
     assert.ok(desktopNational.cssWidth>nationalCheck.cssWidth,'desktop national map grows with its container');
-    assert.ok(desktopNational.labels.some(label=>label.name==='嘉兴'&&label.secondLine==='1–12月 · 12 天'),'desktop national map keeps month/day labels after resize');
+    assert.ok(desktopNational.labels.some(label=>label.name==='嘉兴'&&label.secondLine==='1–12月 · 12天'),'desktop national map keeps month/day labels after resize');
     const desktopHeaderCheck=await review.evaluate(()=>{
      const dialog=document.querySelector('#annual-review');
      const header=dialog.querySelector('.report-page-heading').getBoundingClientRect();

@@ -12,7 +12,7 @@ export async function runDesktopCore(ctx) {
     await desktop.goto(origin);
     await desktop.locator('#events [data-event-detail]').first().waitFor();
     assert.ok(await desktop.locator('#events [data-event-detail]').count()>0,'desktop home lists events');
-    assert.match(await desktop.locator('#event-count').textContent(),/^\d+ 件$/,'desktop event count shows the base total');
+    assert.match(await desktop.locator('#event-count').textContent(),/^\d+件$/,'desktop event count shows the base total');
     if(await desktop.locator('#timeline-body').isHidden())await desktop.click('#collapse-timeline');
     await desktop.locator('#timeline-mode-heatmap').click();
     assert.ok(await desktop.locator('#timeline-day-chart').isVisible(),'desktop timeline day chart renders');
@@ -29,9 +29,9 @@ export async function runDesktopCore(ctx) {
     await desktop.locator('#partner-detail-body [data-partner-scope="current"]').click();
     await desktop.locator('#partner-detail-filter').click();
     await desktop.locator('#partner-detail-dialog').waitFor({state:'hidden'});
-    await desktop.waitForFunction(()=>/^\d+ \/ \d+ 件$/.test(document.querySelector('#event-count')?.textContent||''));
+    await desktop.waitForFunction(()=>/^\d+ \/ \d+件$/.test(document.querySelector('#event-count')?.textContent||''));
     await desktop.evaluate(()=>document.querySelector('#unselect')?.click());
-    await desktop.waitForFunction(()=>/^\d+ 件$/.test(document.querySelector('#event-count')?.textContent||''));
+    await desktop.waitForFunction(()=>/^\d+件$/.test(document.querySelector('#event-count')?.textContent||''));
     await desktop.locator('#places [data-insight-open]').first().waitFor();
     await desktop.locator('[data-insight-open="Museum"]').first().click();
     await desktop.locator('#place-detail-dialog[open]').waitFor();

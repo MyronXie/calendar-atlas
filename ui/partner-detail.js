@@ -64,7 +64,7 @@ export function createPartnerDetail({
  }
  function partnerPlaceRowHtml(place, index) {
   return detailPlaceRow({
-   leadHtml: '<span class="partner-place-count">' + E(place.count + ' 次') + '</span>',
+   leadHtml: '<span class="partner-place-count">' + E(place.count + '次') + '</span>',
    title: place.name,
    attribute: 'data-partner-place',
    value: index,
@@ -101,7 +101,7 @@ export function createPartnerDetail({
    '<section class="places-detail-events partner-detail-section" aria-labelledby="partner-events-title">' +
    '<div class="partner-detail-section-head"><h4 class="places-related-heading" id="partner-events-title">' +
    '<strong>相关事件：</strong>' +
-   E(model.events.length + ' 件') +
+   E(model.events.length + '件') +
    '</h4></div>' +
    '<div class="places-events" id="partner-events-list" data-partner-list="events">' +
    eventsHtml +
@@ -109,7 +109,7 @@ export function createPartnerDetail({
    '<section class="places-detail-events partner-detail-section" aria-labelledby="partner-places-title">' +
    '<div class="partner-detail-section-head"><h4 class="places-related-heading" id="partner-places-title">' +
    '<strong>相关地点：</strong>' +
-   E(model.places.length + ' 个') +
+   E(model.places.length + '个') +
    '</h4></div>' +
    '<div class="places-events" id="partner-places-list" data-partner-list="places">' +
    placesHtml +

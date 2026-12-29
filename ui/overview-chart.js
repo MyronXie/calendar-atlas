@@ -201,7 +201,7 @@ export function createOverviewChart(deps) {
     const total = monthlyOverview.totals.get(year) || 0;
     const selected = a < end && b >= start;
     const label = span >= 38 ? year : '&#39;' + String(year).slice(-2);
-    const name = year + '年 · ' + total + ' 条事件';
+    const name = year + '年 · ' + total + '条事件';
     return (
      '<span data-axis-year="' +
      year +

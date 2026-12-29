@@ -223,8 +223,8 @@ export function createRangePicker({
   const { min, max } = currentBounds();
   const format = (value) => value.replaceAll('-', '/');
   if (min && max) return format(min) + '~' + format(max);
-  if (min) return format(min) + ' 起';
-  if (max) return format(max) + ' 止';
+  if (min) return format(min) + '起';
+  if (max) return format(max) + '止';
   return '';
  }
  function showRangeNotice(clamped) {

@@ -237,6 +237,40 @@ export async function runMobileShell(ctx) {
      assert.equal(before.firstList.count,41,'first-record list keeps all new places at '+width+'px');
      assert.ok(before.firstList.scrollHeight>before.firstList.clientHeight+1,'first-record list scrolls after five rows at '+width+'px');
      assert.ok(before.firstList.clientHeight>=200&&before.firstList.clientHeight<=206,'first-record list shows five rows at '+width+'px');
+     const firstWrap=await page.evaluate(()=>{
+      const list=document.querySelector('.annual-first-places .places-list');
+      const items=[...list.querySelectorAll('.places-item')];
+      const first=items[0],second=items[1];
+      const b=first.querySelector('.places-text b');
+      const text=first.querySelector('.places-text');
+      const node=[...b.childNodes].find(child=>child.nodeType===3);
+      const original=node?.nodeValue||'';
+      const baseline={rowHeight:first.getBoundingClientRect().height,clientHeight:list.clientHeight};
+      if(node)node.nodeValue='合成超长混合地点名称 A1 Art Center 西馆二层多功能展厅与公共参与空间';
+      const box=first.getBoundingClientRect(),nextBox=second.getBoundingClientRect();
+      const bBox=b.getBoundingClientRect(),textBox=text.getBoundingClientRect();
+      const result={
+       baseline,
+       rowHeight:box.height,
+       nextGap:nextBox.top-box.bottom,
+       fits:bBox.bottom<=box.bottom+1,
+       noOverflow:b.scrollWidth<=b.clientWidth+1&&list.scrollWidth<=list.clientWidth+1,
+       textWidth:textBox.width,
+       itemWidth:box.width,
+       count:list.children.length,
+      };
+      if(node)node.nodeValue=original;
+      result.restoredHeight=first.getBoundingClientRect().height;
+      return result;
+     });
+     assert.ok(firstWrap.baseline.rowHeight<=42&&firstWrap.baseline.rowHeight>=40,'single-line first-record rows stay compact at '+width+'px');
+     assert.ok(firstWrap.rowHeight>firstWrap.baseline.rowHeight+10,'long mixed first-record names grow the row naturally at '+width+'px');
+     assert.ok(firstWrap.fits,'wrapped first-record names stay inside their row at '+width+'px');
+     assert.ok(firstWrap.nextGap>=-0.5,'wrapped first-record rows never overlap the next place at '+width+'px');
+     assert.ok(firstWrap.noOverflow,'first-record names never overflow horizontally at '+width+'px');
+     assert.ok(firstWrap.textWidth>=firstWrap.itemWidth-16,'first-record names use the full available width at '+width+'px');
+     assert.equal(firstWrap.count,41,'long names keep every first-record place reachable at '+width+'px');
+     assert.ok(Math.abs(firstWrap.restoredHeight-firstWrap.baseline.rowHeight)<=0.5,'short first-record rows return to their baseline height at '+width+'px');
      if(width<=650){
       assert.ok(before.summary.bottom<=before.top.top+1,'mobile order keeps monthly distribution above top places at '+width+'px');
       assert.ok(before.top.bottom<=before.first.top+1,'mobile order keeps top places above first records at '+width+'px');
@@ -333,7 +367,7 @@ export async function runMobileShell(ctx) {
    await page.waitForFunction(()=>document.querySelector('#events')?.querySelector('[data-suggest-filter]'));
    assert.equal(await page.evaluate(()=>Boolean(document.activeElement?.matches('[data-suggest-filter]'))),true,'keyboard filter switches page focus to the primary recovery action');
    assert.equal(await page.locator('[data-suggest-filter]').textContent(),'保留 Park，移除日期');
-   assert.match(await page.locator('#events .empty').textContent(),/命中 1 件/);
+   assert.match(await page.locator('#events .empty').textContent(),/命中 1件/);
    if(shotsEnabled){
     await capture(page,'g5-conflict-suggestion-402');
     await page.setViewportSize({width:874,height:402});
@@ -353,7 +387,7 @@ export async function runMobileShell(ctx) {
    await page.waitForFunction(()=>document.querySelector('#event-search-clear')?.hidden===false);
    await page.click('#saved-views');
    await page.waitForSelector('#saved-dialog[open]');
-   assert.match(await page.locator('#save-view-summary').textContent(),/1 月 1–3 日/);
+    assert.match(await page.locator('#save-view-summary').textContent(),/1月1–3日/);
    assert.match(await page.locator('#save-view-summary').textContent(),/仅范围/);
    assert.match(await page.locator('#save-view-preview-row').textContent(),/加入预览 Park/);
    assert.equal(await page.locator('#save-view-preview').isChecked(),false);
@@ -366,7 +400,7 @@ export async function runMobileShell(ctx) {
    await page.waitForFunction(()=>document.querySelector('#search')?.value==='');
    await page.click('#saved-views');
    await page.waitForSelector('#saved-dialog[open]');
-   assert.match(await page.locator('[data-view-open="0"] small').textContent(),/1 月 1–3 日/);
+    assert.match(await page.locator('[data-view-open="0"] small').textContent(),/1月1–3日/);
    assert.match(await page.locator('[data-view-open="0"] small').textContent(),/仅范围/);
    await page.click('#saved-dialog .atlas-dialog-head button');
    await page.waitForFunction(()=>!document.querySelector('#saved-dialog')?.open);
@@ -386,7 +420,7 @@ export async function runMobileShell(ctx) {
    await page.waitForSelector('#saved-dialog[open]');
    assert.match(await page.locator('[data-view-open="0"] small').textContent(),/Park/);
    await page.locator('[data-view-open="0"]').click();
-   await page.waitForFunction(()=>document.querySelector('#event-count')?.textContent==='1 / 2 件');
+   await page.waitForFunction(()=>document.querySelector('#event-count')?.textContent==='1 / 2件');
    // Deleting saved views restores adjacent focus, then name input for the last item; undo restores.
    await page.click('#saved-views');
    await page.waitForSelector('#saved-dialog[open]');

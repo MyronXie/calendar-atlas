@@ -10,8 +10,11 @@ body {
  margin: 0;
  --overlay: #1c2f2466;
  --app-font-size: 15px;
- --app-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
+ --app-font:
+  -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', 'Noto Sans SC', 'Source Han Sans SC',
+  'Source Han Sans CN', 'Microsoft YaHei', system-ui, sans-serif;
  font: var(--app-font-size)/1.5 var(--app-font);
+ text-autospace: normal;
  --accent: #4d7147;
  --soft: #e9f1e4;
  --mid: #a7bea0;
@@ -621,6 +624,13 @@ body.drawer-modal {
  button:not(.year-bar, [data-range-day]):enabled:active {
   scale: 0.96;
  }
+}
+.date-nowrap,
+.event-day-select,
+.trip-date-long,
+.trip-date-short,
+.annual-heatmap-year b {
+ white-space: nowrap;
 }
 .rank-options {
  display: flex;

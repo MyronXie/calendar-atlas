@@ -169,7 +169,7 @@ export function createMapPlace(deps) {
     const remaining = members.length - 4;
     showTouchMapAction(
      cluster,
-     [cluster.getChildCount() + ' 个地点', ...members.slice(0, 4), remaining > 0 ? '等' : '']
+     [cluster.getChildCount() + '个地点', ...members.slice(0, 4), remaining > 0 ? '等' : '']
       .filter(Boolean)
       .join(' · '),
      map.getZoom() >= map.getMaxZoom() ? '展开重叠地点' : '放大查看',
@@ -224,7 +224,7 @@ export function createMapPlace(deps) {
     record = { marker, point };
     record.updateTooltip = bindMapVisit(
      marker,
-     point.name + ' · ' + point.count + ' 次',
+     point.name + ' · ' + point.count + '次',
      () => setMapFilter(record.point),
      () => record.point,
     );
@@ -234,11 +234,11 @@ export function createMapPlace(deps) {
     if (coord[0] !== record.coord[0] || coord[1] !== record.coord[1]) record.marker.setLatLng(coord);
     if (glyph !== record.glyph || point.precision !== record.point.precision)
      record.marker.setIcon(placeVisitIcon(glyph, point.precision));
-    if (point.count !== record.point.count) record.updateTooltip(point.name + ' · ' + point.count + ' 次');
+    if (point.count !== record.point.count) record.updateTooltip(point.name + ' · ' + point.count + '次');
    }
    record.marker
     .getElement?.()
-    ?.setAttribute('aria-label', point.name + ' · ' + point.count + ' 次，查看详情');
+    ?.setAttribute('aria-label', point.name + ' · ' + point.count + '次，查看详情');
    Object.assign(record, { point, coord, glyph, gcj });
    visible.add(key);
    if (heat) circles.push([...coord, Math.min(1, Math.log2(point.count + 1) / 5)]);

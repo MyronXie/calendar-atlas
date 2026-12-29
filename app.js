@@ -368,7 +368,7 @@ function load(text, keepRange = false, startup = false) {
  calendarDateBounds(next);
  source = next;
  syncCalendarMinDate();
- $('calendar-source-count').textContent = recordCount + ' 条原始日历记录';
+ $('calendar-source-count').textContent = recordCount + '条原始日历记录';
  $('timeline-range').disabled = false;
  if (!keepRange || !runtime.selectedRange.length) {
   runtime.selectedRange = normalizeDateRange(recentTimeRange());
@@ -493,8 +493,8 @@ function refresh({ timeline = true, deferPanels = false } = {}) {
  const newEventChips = renderFilterChips(addedIds);
  revealFilterChips([...newDateChips, ...newEventChips]);
  const { totals, matches: hitStats } = rangeStatSummaries();
- setTitleCount('event-count', '', hitStats?.[0][1], totals[0][1], ' 件');
- setTitleCount('timeline-day-count', '', hitStats?.[1][1], totals[1][1], ' 天');
+ setTitleCount('event-count', '', hitStats?.[0][1], totals[0][1], '件');
+ setTitleCount('timeline-day-count', '', hitStats?.[1][1], totals[1][1], '天');
  scheduleSectionTools();
  if ($('places')) {
   placeInsights.invalidate();
@@ -803,7 +803,7 @@ function suggestFilters() {
    );
    if (trialEvents.length)
     return {
-     message: '当前日期无匹配；保留 ' + place.value + ' 可命中 ' + trialEvents.length + ' 件',
+     message: '当前日期无匹配；保留 ' + place.value + ' 可命中 ' + trialEvents.length + '件',
      label: '保留 ' + place.value + '，移除日期',
      apply: () =>
       changeFilters('已保留 ' + place.value + '，移除日期', () => {
@@ -836,7 +836,7 @@ function suggestFilters() {
     ).size;
     const total = Math.max(dayEvents.length, hit);
     return {
-     message: '当前范围无记录，最近一次匹配在 ' + date + ' · 命中 ' + hit + ' 件',
+     message: '当前范围无记录，最近一次匹配在 ' + date + ' · 命中 ' + hit + '件',
      label: '查看 ' + hit + '/' + total,
      apply: () =>
       changeFilters('已切换至 ' + date, () => {
@@ -967,8 +967,8 @@ function scheduleEventLayout() {
     button.textContent = '+' + hiddenCount;
    }
    button.setAttribute('aria-expanded', String(expanded));
-   button.setAttribute('aria-label', expanded ? '收起地点' : '展开其余 ' + hiddenCount + ' 个地点');
-   button.title = expanded ? '收起地点' : '展开其余 ' + hiddenCount + ' 个地点';
+   button.setAttribute('aria-label', expanded ? '收起地点' : '展开其余 ' + hiddenCount + '个地点');
+   button.title = expanded ? '收起地点' : '展开其余 ' + hiddenCount + '个地点';
   }
  });
 }
@@ -2449,7 +2449,7 @@ function setupReference() {
  wholeCalendarPlacesCache = null;
  runtime.timelineKey = '';
  activityCache = new WeakMap();
- $('referenceinfo').textContent = reference.places.length + ' 条';
+ $('referenceinfo').textContent = reference.places.length + '条';
  refreshAnnualData();
 }
 async function readConfigFiles() {
@@ -2650,7 +2650,7 @@ function hintLabel(label, total, matched, scoped) {
   label +
   '，' +
   timelineHintRows(total, matched, scoped)
-   .map(([, name, count]) => name + ' ' + count + ' 条')
+   .map(([, name, count]) => name + ' ' + count + '条')
    .join('，')
  );
 }
@@ -3233,7 +3233,7 @@ function inspectDay(cell) {
   date.setDate(date.getDate() + offset);
   return dayGrid.querySelector('[data-day="' + dateInputValue(date) + '"]');
  };
- $('heat-current').textContent = value.replaceAll('-', '/') + ' · ' + cell.dataset.total + ' 件';
+ $('heat-current').textContent = value.replaceAll('-', '/') + ' · ' + cell.dataset.total + '件';
  for (const [id, offset] of [
   ['heat-back', -1],
   ['heat-next', 1],
@@ -3283,7 +3283,7 @@ function inspectPeriod(element) {
   total = Number(kind === 'month' ? element.dataset.total : element.dataset.yearTotal) || 0;
  element.setAttribute('data-picked-period', String(value));
  pickedPeriod = { kind, value, element };
- $('overview-current').textContent = overviewPeriodLabel(kind, value) + ' · ' + total + ' 件';
+ $('overview-current').textContent = overviewPeriodLabel(kind, value) + ' · ' + total + '件';
  $('overview-view').textContent = kind === 'year' ? '查看当年' : '查看当月';
  $('overview-view').setAttribute('aria-label', '查看' + overviewPeriodLabel(kind, value));
  const items =
@@ -3943,22 +3943,123 @@ const sectionsUi = createSections({
 const setSectionCollapsed = sectionsUi.setSectionCollapsed;
 applyTheme(runtime.currentTheme);
 
+let overlaySettingsState = null;
+let settingsReturnFocus = null;
+function leaveOverlaySettings() {
+ const state = overlaySettingsState;
+ if (!state) return null;
+ overlaySettingsState = null;
+ for (const [node, wasInert] of state.inert) {
+  if (node?.isConnected) node.inert = wasInert;
+ }
+ if (state.drawerParent) {
+  if (state.drawerNext?.parentNode === state.drawerParent)
+   state.drawerParent.insertBefore(state.drawer, state.drawerNext);
+  else state.drawerParent.appendChild(state.drawer);
+ }
+ if (state.closeParent) {
+  if (state.closeNext?.parentNode === state.closeParent)
+   state.closeParent.insertBefore(state.closeButton, state.closeNext);
+  else state.closeParent.appendChild(state.closeButton);
+ }
+ state.dialog.removeEventListener?.('close', state.onClose);
+ state.dialog.removeEventListener?.('cancel', state.onCancel, true);
+ return state;
+}
+function enterOverlaySettings(dialog, trigger) {
+ const drawer = $('settings-drawer'),
+  closeButton = $('close-settings-drawer');
+ if (!dialog || !drawer || !closeButton) return;
+ if (overlaySettingsState) leaveOverlaySettings();
+ const inert = [];
+ for (const child of [...dialog.children]) {
+  if (child === drawer || child === closeButton) continue;
+  inert.push([child, Boolean(child.inert)]);
+  child.inert = true;
+ }
+ const state = {
+  dialog,
+  trigger,
+  drawer,
+  closeButton,
+  drawerParent: drawer.parentNode,
+  drawerNext: drawer.nextSibling,
+  closeParent: closeButton.parentNode,
+  closeNext: closeButton.nextSibling,
+  inert,
+  onClose: () => {
+   if (settingsOpen) settingsDrawer(false, false);
+  },
+  onCancel: (event) => {
+   if (!settingsOpen) return;
+   event.preventDefault();
+   event.stopPropagation();
+   settingsDrawer(false);
+  },
+ };
+ dialog.appendChild(drawer);
+ dialog.appendChild(closeButton);
+ dialog.addEventListener('close', state.onClose);
+ dialog.addEventListener('cancel', state.onCancel, true);
+ overlaySettingsState = state;
+}
+function toggleOverlaySettings(trigger) {
+ const dialog = $('trip-dialog')?.open
+  ? $('trip-dialog')
+  : $('annual-review')?.open
+    ? $('annual-review')
+    : null;
+ if (!dialog) {
+  settingsDrawer(!settingsOpen);
+  return;
+ }
+ if (settingsOpen) {
+  settingsDrawer(false);
+  return;
+ }
+ enterOverlaySettings(dialog, trigger);
+ settingsDrawer(true);
+}
 function settingsDrawer(open, restoreFocus = true) {
+ if (!open) {
+  const leaving = leaveOverlaySettings();
+  if (leaving?.trigger) settingsReturnFocus = leaving.trigger;
+ }
  if (open && narrowDrawers?.matches && rankDrawerOpen) drawer(false, false);
  settingsOpen = open;
  if (open) lastOpenedDrawer = 'settings';
  document.body.classList.toggle('settings-open', open);
  $('settings-drawer').inert = !open;
  $('settings-drawer').setAttribute('aria-hidden', String(!open));
- $('toggle-settings').setAttribute('aria-expanded', String(open));
+ for (const id of ['toggle-settings', 'trip-settings', 'annual-settings']) {
+  const button = $(id);
+  if (button) button.setAttribute('aria-expanded', String(open));
+ }
  updateDrawerLayout();
  if (restoreFocus) {
   const button =
-   (open && $('settings-drawer').querySelector('.settings-tabs .active')) || $('toggle-settings');
+   (open && $('settings-drawer').querySelector('.settings-tabs .active')) ||
+   settingsReturnFocus ||
+   $('toggle-settings');
+  settingsReturnFocus = null;
   button.focus?.({ preventScroll: true });
  }
 }
 $('toggle-settings').onclick = () => settingsDrawer(!settingsOpen);
+for (const id of ['trip-settings', 'annual-settings']) {
+ const button = $(id);
+ if (button) button.onclick = (event) => toggleOverlaySettings(event.currentTarget);
+}
+document.addEventListener?.(
+ 'keydown',
+ (event) => {
+  if (event.key !== 'Escape' || !settingsOpen || !overlaySettingsState) return;
+  event.preventDefault();
+  event.stopPropagation();
+  settingsDrawer(false);
+ },
+ true,
+);
 let overlayAnimation;
 function syncDrawerOverlay() {
  const active = Boolean(overlayDrawers?.matches && (rankDrawerOpen || settingsOpen));
@@ -4165,8 +4266,8 @@ function reportSource(key, error, detail) {
   state.hidden = true;
   state.textContent = mobileImport ? '已导入' : '已读取';
   status.textContent = '';
-  if (key === 'blacklist') $('blacklist-summary').textContent = (rules.blacklist?.length || 0) + ' 条规则';
-  if (key === 'places') $('referenceinfo').textContent = reference.places.length + ' 条';
+  if (key === 'blacklist') $('blacklist-summary').textContent = (rules.blacklist?.length || 0) + '条规则';
+  if (key === 'places') $('referenceinfo').textContent = reference.places.length + '条';
  } else if (mobileImport && error.status === 404 && !loadedSources.has(key)) {
   state.hidden = false;
   state.removeAttribute?.('data-tone');
@@ -4270,7 +4371,7 @@ if (!mobileSource) {
    image.hidden = link.hidden = false;
    link.target = '_blank';
    link.rel = 'noreferrer';
-   status.textContent = '链接 5 分钟后失效。';
+   status.textContent = '链接5分钟后失效。';
    expiry = setTimeout(
     () => {
      status.textContent = '链接已失效，请关闭后重新导出。';
@@ -4333,7 +4434,7 @@ async function updateSource(key, button, file) {
     key === 'calendar'
      ? ' · ' + ($('calendar-source-count')?.textContent || '')
      : key === 'places'
-       ? ' · ' + (reference.places?.length || 0) + ' 个地点'
+       ? ' · ' + (reference.places?.length || 0) + '个地点'
        : '';
    showSourceToast(sourceLabels[key] + '已导入' + detail);
   }
@@ -4594,9 +4695,7 @@ async function loadMainMap() {
  const pending = view === 'place' ? '' : loading.map((layer) => layer.name).join('、');
  $('map').classList.toggle('is-loading', Boolean(pending) && view !== 'shanghai');
  showMapFeedback(
-  pending
-   ? '正在加载' + pending + '…' + (level === 'city' ? ' 城市边界就绪前，在可定位的位置显示点位。' : '')
-   : '',
+  pending ? '正在加载' + pending + '…' + (level === 'city' ? '（先显示可定位点位）' : '') : '',
  );
  if (changedView && view === 'shanghai' && !saved) showShanghaiCenter();
  renderMapResults();
@@ -4630,7 +4729,7 @@ async function loadMainMap() {
   .filter((layer, index) => results[index].status === 'rejected')
   .map((layer) => layer.name);
  showMapFeedback(
-  failed.length ? '无法加载' + failed.join('、') + '。' + (level === 'city' ? ' 保留可用点位。' : '') : '',
+  failed.length ? '无法加载' + failed.join('、') + '。' + (level === 'city' ? '保留可用点位。' : '') : '',
   failed.length > 0,
  );
 }
@@ -5342,7 +5441,7 @@ function openAnnualYearRecords(year, trigger, rows, period) {
  );
  const records = summary?.records || [];
  openAnnualEventList(
-  year + ' 年 · ' + records.length + ' 件',
+  year + '年 · ' + records.length + '件',
   records,
   trigger,
   rows,
@@ -5354,7 +5453,7 @@ function openAnnualDay(day, trigger, rows, period) {
  const entries = annualRowsForDay(day, rows);
  const includeYear = period.start.getFullYear() !== period.end.getFullYear();
  openAnnualRowList(
-  formatMemoryDay(day, includeYear) + ' · ' + entries.length + ' 件',
+  formatMemoryDay(day, includeYear) + ' · ' + entries.length + '件',
   entries,
   trigger,
   rows,
@@ -5366,7 +5465,7 @@ function openAnnualMonth(year, month, trigger, rows, period, source) {
  const entries = annualRowsForMonth(year, month, rows);
  const includeYear = period.start.getFullYear() !== period.end.getFullYear();
  openAnnualRowList(
-  (includeYear ? year + '年 ' : '') + (month + 1) + ' 月 · ' + entries.length + ' 件',
+  (includeYear ? year + '年' : '') + (month + 1) + '月 · ' + entries.length + '件',
   entries,
   trigger,
   rows,
@@ -5640,54 +5739,6 @@ function closeAnnualDrilldown({ restoreFocus = true, restoreScroll = true } = {}
 function annualDrilldownBack() {
  closeAnnualDrilldown();
 }
-function editMetroExpense(filename) {
- const expense = $('annual-metro-expense');
- if (!expense) return;
- const status = $('annual-status');
- const key = STORAGE_KEYS.metroExpensePrefix + filename;
- let amount = '';
- try {
-  amount = store.get(key) || '';
- } catch {}
- const clearError = () => {
-  expense.removeAttribute?.('aria-invalid');
-  if (status) status.textContent = '';
- };
- const sync = () => {
-  expense.value = amount;
-  clearError();
- };
- const validAmount = (raw) =>
-  raw === '' ||
-  (/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(raw) && Number.isFinite(Number(raw)) && Number(raw) >= 0);
- sync();
- expense.onblur = () => {
-  const raw = String(expense.value ?? '').trim();
-  if (!validAmount(raw) || expense.validity?.badInput || expense.validity?.rangeUnderflow) {
-   if (status) status.textContent = '金额须为非负数且最多两位小数，已保留原值。';
-   expense.setAttribute?.('aria-invalid', 'true');
-   expense.value = amount;
-   return;
-  }
-  if (raw !== amount && !(raw ? store.set(key, raw) : store.remove(key))) {
-   expense.value = amount;
-   if (status) status.textContent = '地铁费用未保存，请重试。';
-   return;
-  }
-  amount = raw;
-  clearError();
-  expense.value = amount;
- };
- expense.onkeydown = (event) => {
-  if (event.key !== 'Enter' && event.key !== 'Escape') return;
-  event.stopPropagation();
-  event.preventDefault();
-  if (event.key === 'Escape') {
-   expense.value = amount;
-   clearError();
-  } else expense.blur?.();
- };
-}
 let annualMapResize;
 let annualRenderer;
 const annualScrollAnchors = [
@@ -5809,9 +5860,9 @@ function renderAnnual(
    bounds.min && bounds.max
     ? formatRangeLabel(bounds.min, bounds.max)
     : bounds.min
-      ? bounds.min.replaceAll('-', '/') + ' 起'
+      ? bounds.min.replaceAll('-', '/') + '起'
       : bounds.max
-        ? bounds.max.replaceAll('-', '/') + ' 止'
+        ? bounds.max.replaceAll('-', '/') + '止'
         : '';
   if (validRange) annualNotice = '有效范围：' + validRange;
   period = reviewPeriod(fromValue, toValue, true);
@@ -5862,8 +5913,8 @@ function renderAnnual(
     '" aria-controls="annual-month-detail" aria-label="' +
     E(
      period.custom
-      ? entry.year + '年' + (entry.month + 1) + '月，' + v + ' ' + annualMetricAria[initialMetric]
-      : entry.month + 1 + '月，' + v + ' ' + annualMetricAria[initialMetric],
+      ? entry.year + '年' + (entry.month + 1) + '月，' + v + annualMetricAria[initialMetric]
+      : entry.month + 1 + '月，' + v + annualMetricAria[initialMetric],
     ) +
     '">' +
     '<strong style="--month-count-digits:' +
@@ -5891,7 +5942,7 @@ function renderAnnual(
      .join('·');
    const detail = [
     formatVisitMonths(entry.months, { includeYear: reportIncludeYear(report, entry.months) }),
-    Number.isFinite(entry.days) ? entry.days + ' 天' : '',
+    Number.isFinite(entry.days) ? entry.days + '天' : '',
    ]
     .filter(Boolean)
     .join(' · ');
@@ -5901,7 +5952,7 @@ function renderAnnual(
  const overseasAriaLabel =
   '全球足迹，' +
   overseasCountries.length +
-  ' 个国家/地区' +
+  '个国家/地区' +
   (overseasPlaceList.length ? '：' + overseasPlaceList.join('；') : '');
  const toggle = (id, key, label, position = '') =>
   '<label class="annual-map-toggle' +
@@ -5980,7 +6031,6 @@ function renderAnnual(
   $('annual-export').disabled = true;
   $('annual-export').onclick = null;
   annualView.selectedMonth = () => null;
-  if (!custom) editMetroExpense(period.filename);
   restoreAnnualScroll(overlay, scrollSnapshot);
   return;
  }
@@ -6054,7 +6104,7 @@ function renderAnnual(
      (overseasEntries.length
       ? '<section class="annual-map-panel annual-module" data-annual-map-panel="global"><div class="annual-map-head"><h3><span>全球足迹</span> <span aria-hidden="true">·</span> <span class="header-count">' +
         overseasCountries.length +
-        ' 个国家</span></h3></div><div class="annual-map-frame"><canvas id="annual-global-map" role="img" aria-label="' +
+        '个国家</span></h3></div><div class="annual-map-frame"><canvas id="annual-global-map" role="img" aria-label="' +
         E(overseasAriaLabel) +
         '" title="' +
         E(overseasAriaLabel) +
@@ -6080,7 +6130,7 @@ function renderAnnual(
      (shanghaiCollapsed
       ? '<details class="annual-map-panel annual-module annual-map-collapse" data-annual-map-panel="shanghai" open><summary class="annual-map-summary section-heading">' +
         entityIcon('chevron', 'section-chevron') +
-        '<span class="heading-summary"><span>上海足迹</span> <span aria-hidden="true">·</span> <span class="header-count">0 个地点</span></span></summary>'
+        '<span class="heading-summary"><span>上海足迹</span> <span aria-hidden="true">·</span> <span class="header-count">0个地点</span></span></summary>'
       : '<section class="annual-map-panel annual-module" data-annual-map-panel="shanghai">') +
      '<div class="annual-map-head"><h3><span>上海足迹</span> <span aria-hidden="true">·</span> <span class="header-count">' +
      E(report.shanghaiCoverage) +
@@ -6147,7 +6197,6 @@ function renderAnnual(
   $('annual-export').onclick = () =>
    openReportPreview('回顾 PNG 预览', false, () => annualView.renderPreview());
   $('annual-export').disabled = false;
-  if (!custom) editMetroExpense(period.filename);
   if (!$('annual-map-retry').hidden)
    $('annual-status').textContent =
     '地图加载失败，仍可导出数据洞察；全国足迹与上海足迹暂不可用。联网后重试。';
@@ -6422,7 +6471,6 @@ function renderAnnual(
  shanghaiMap.onpointerleave = (event) => {
   if (event.pointerType !== 'touch') tooltip.hidden = true;
  };
- if (!custom) editMetroExpense(period.filename);
  $('annual-export').disabled = false;
  annualView.renderPreview = () => {
   const layoutLabel = { card: '数据洞察', national: '全国足迹', shanghai: '上海足迹' };

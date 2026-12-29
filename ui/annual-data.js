@@ -585,15 +585,15 @@ export function createAnnualData({
    footprints,
    shanghaiPoints,
    shanghaiStats,
-   shanghaiCoverage: shanghaiPoints.length + ' 个地点',
-   shanghaiNote: visits.shanghaiUnlocated ? visits.shanghaiUnlocated + ' 个地点缺少精确坐标' : '',
+   shanghaiCoverage: shanghaiPoints.length + '个地点',
+   shanghaiNote: visits.shanghaiUnlocated ? visits.shanghaiUnlocated + '个地点缺少精确坐标' : '',
    coverage:
-    (visits.countries.size > 1 ? visits.countries.size + ' 个国家/地区 · ' : '') +
+    (visits.countries.size > 1 ? visits.countries.size + '个国家/地区 · ' : '') +
     visits.provinces.size +
-    ' 个省份 · ' +
+    '个省份 · ' +
     visits.cities.size +
-    ' 个城市',
-   domesticCoverage: visits.provinces.size + ' 个省份 · ' + visits.cities.size + ' 个城市',
+    '个城市',
+   domesticCoverage: visits.provinces.size + '个省份 · ' + visits.cities.size + '个城市',
   };
   entry.report = report;
   entry.mapInputs = mapInputs;

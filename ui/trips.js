@@ -134,13 +134,13 @@ export function createTrips(deps) {
    marker.addTo(layer);
   }
  }
- function renderTripDays(days, overview, hiddenByDay) {
+ function renderTripDays(days, overview, hiddenByDay, single = false) {
   const list = $('trip-locations');
   const groups = days.map((day) => {
    const hiddenSet = hiddenByDay.get(tripDayKey(day));
    return {
     day,
-    label: tripDayLabel(day),
+    label: tripDayLabel(day, single),
     color: tripDayColor(day),
     locations: day.places.map((name) => {
      const position = pos(name);
@@ -184,10 +184,12 @@ export function createTrips(deps) {
      )
      .join('');
     return (
-     '<details class="trip-group" open><summary><i style="background:' +
+     '<details class="trip-group" open><summary><span class="trip-group-label"><i style="background:' +
      color +
      '" aria-hidden="true"></i>' +
      E(label) +
+     '</span>' +
+     (locations.length ? '<small class="trip-group-count">' + locations.length + '个地点</small>' : '') +
      '</summary>' +
      (stops ? '<ol>' + stops + '</ol>' : '<p>暂无地点记录。</p>') +
      '</details>'
@@ -348,22 +350,22 @@ export function createTrips(deps) {
   if (!event) {
    nav.hidden = true;
    summary.innerHTML = '';
+   summary.hidden = true;
    tabs.innerHTML = '';
-   renderTripDays([], true, new Map());
+   renderTripDays([], true, new Map(), false);
    $('trip-status').textContent = '日历里没有识别到「××之旅」事件。';
    return;
   }
   const { start, end, days } = tripDetails(event);
   const key = eventKey(event);
   const overview = start !== end;
+  const single = !overview;
   const dayIndex = overview ? days.findIndex((day) => tripDayKey(day) === previousView?.day) : -1;
   tripView = { key, day: dayIndex < 0 ? null : tripDayKey(days[dayIndex]) };
   if (!tripHiddenPlaces.has(key)) tripHiddenPlaces.set(key, new Map());
   const hiddenByDay = tripHiddenPlaces.get(key);
   summary.innerHTML =
-   '<span>' +
-   E(tripDateRange(start, end)) +
-   '</span>' +
+   (overview ? '<span>' + E(tripDateRange(start, end)) + '</span>' : '') +
    (event.partners.length
     ? '<span class="trip-partners" aria-label="' +
       E('同伴：' + event.partners.join('、')) +
@@ -385,6 +387,7 @@ export function createTrips(deps) {
        .join(' ') +
       '</span>'
     : '');
+  summary.hidden = !summary.innerHTML;
   summary
    .querySelectorAll('[data-trip-partner]')
    .forEach((button) => (button.onclick = () => openPartner?.(button.dataset.tripPartner, button)));
@@ -402,7 +405,7 @@ export function createTrips(deps) {
         '"' +
         (i === dayIndex ? ' class="active"' : '') +
         ' aria-label="' +
-        E(tripDayLabel(day)) +
+        E(tripDayLabel(day, single)) +
         '">' +
         tripTabLabel(day) +
         '</button>',
@@ -412,11 +415,11 @@ export function createTrips(deps) {
   setupSlidingTabs(tabs.querySelectorAll('[data-trip-day]'), (button) => {
    const index = Number(button.dataset.tripDay);
    tripView.day = index === -1 ? null : tripDayKey(days[index]);
-   renderTripDays(index === -1 ? days : [days[index]], index === -1, hiddenByDay);
+   renderTripDays(index === -1 ? days : [days[index]], index === -1, hiddenByDay, single);
    button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
    return $('trip-locations');
   });
-  renderTripDays(dayIndex < 0 ? days : [days[dayIndex]], overview && dayIndex < 0, hiddenByDay);
+  renderTripDays(dayIndex < 0 ? days : [days[dayIndex]], overview && dayIndex < 0, hiddenByDay, single);
   nav.scrollLeft = previousView?.dateScroll ?? 0;
   $('trip-locations').scrollTop = previousView?.listScroll ?? 0;
  }
@@ -498,7 +501,7 @@ export function createTrips(deps) {
      filename: filename + (layout === 'card' ? '-分享卡' : ''),
      label: title + '行程分享图',
      notice:
-      (data.hiddenCount ? '已隐藏 ' + data.hiddenCount + ' 站。' : '') +
+      (data.hiddenCount ? '已隐藏' + data.hiddenCount + '站。' : '') +
       (showMap && !mapImage ? '底图暂不可用，已保留点位。' : ''),
     };
    },

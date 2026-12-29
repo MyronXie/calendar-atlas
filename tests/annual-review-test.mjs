@@ -25,11 +25,11 @@ import {resolveVisitScopeOptions} from '../ui/place-insights.js';
  assert.equal(months.events[0][0].event,a,'month events keep their stable event identity for same-title rows');
  assert.deepEqual(annualWeekdayCounts(rows).counts,[1,1,0,0,0,1,0]);
  assert.deepEqual(annualExtraMemories(rows).map(item=>[item.theme,item.label,item.value,item.name]),[
-  ['time','最长连续活跃','2 天','1月1日–2日'],
-  ['time','最活跃月份','2 件','1 月'],
-  ['activity','单日事件之最','2 件','1月1日'],
-  ['companions','同行人数之最','2 位','甲'],
-  ['companions','最常同行','2 天','林'],
+  ['time','最长连续活跃','2天','1月1日–2日'],
+  ['time','最活跃月份','2件','1月'],
+  ['activity','单日事件之最','2件','1月1日'],
+  ['companions','同行人数之最','2位','甲'],
+  ['companions','最常同行','2天','林'],
  ]);
  assert.deepEqual(annualExtraMemories(rows.slice(-1)),[]);
 }
@@ -40,13 +40,13 @@ import {resolveVisitScopeOptions} from '../ui/place-insights.js';
  const cross=[mk('2023甲',Date.UTC(2023,0,3)),mk('2024甲',Date.UTC(2024,0,5)),mk('2024乙',Date.UTC(2024,0,8))];
  assert.deepEqual(
   annualExtraMemories(cross,true).filter(item=>item.label==='最活跃月份').map(item=>[item.value,item.name]),
-  [['2 件','2024年 1 月']],
+  [['2件','2024年1月']],
   'cross-year memory compares natural year-months instead of summing January across years',
  );
  const tied=[mk('一月甲',Date.UTC(2024,0,2)),mk('一月乙',Date.UTC(2024,0,4)),mk('二月甲',Date.UTC(2024,1,6)),mk('二月乙',Date.UTC(2024,1,8))];
  assert.deepEqual(
   annualExtraMemories(tied).filter(item=>item.label==='最活跃月份').map(item=>[item.value,item.name]),
-  [['2 件','1 月、2 月']],
+  [['2件','1月、2月']],
   'tied natural months are both listed in chronological order',
  );
  const uniform=Array.from({length:12},(_,month)=>mk('每月'+month,Date.UTC(2024,month,5)));
@@ -666,10 +666,10 @@ const crossEntries=footprintIndexEntries({
  ],
 });
 assert.deepEqual(crossEntries.map(footprintEntryText),[
- '境外 · 日本·东京都 · 2025.12–2026.1 · 2 天',
- '上海 · 2026.1 · 3 天',
- '杭州 · 2026.1 · 2 天',
- '未定位 · 某地 · 2026.2 · 1 天',
+ '境外 · 日本·东京都 · 2025.12–2026.1 · 2天',
+ '上海 · 2026.1 · 3天',
+ '杭州 · 2026.1 · 2天',
+ '未定位 · 某地 · 2026.2 · 1天',
 ]);
 assert.deepEqual(crossEntries.map(entry=>entry.firstDayText),[
  '2025.12.20','2026.1.5','2026.1.15','2026.2.10',
@@ -829,8 +829,8 @@ const nanchang=drawNationalFootprintMap(recordingCanvas(),provinces,boundaries,{
  ...footprintReport,footprints:{cities:[{...footprintCities[1],name:'南昌',lon:cityCenter('南昌市')[0],lat:cityCenter('南昌市')[1]}]},
 },palette,{width:976,height:550});
 assert.equal(nanchang.labels[0].secondLine,'3月');
-assert.equal(footprintInfo.labels.find(d=>d.name==='杭州').secondLine,'3月 · 2 天');
-assert.equal(footprintInfo.labels.find(d=>d.name==='成都').secondLine,'11月 · 3 天');
+assert.equal(footprintInfo.labels.find(d=>d.name==='杭州').secondLine,'3月 · 2天');
+assert.equal(footprintInfo.labels.find(d=>d.name==='成都').secondLine,'11月 · 3天');
 assert.equal(footprintInfo.placeDots.length,0,'cities without place points keep the plain fallback');
 assert.equal(footprintInfo.placeDotRadius,0);
 for(const {box} of footprintInfo.labels){
@@ -855,8 +855,8 @@ const singleCustomInfo=drawNationalFootprintMap(singleCustomCanvas,provinces,bou
  start:new Date(2026,0,1),
  end:new Date(2026,2,31),
 },palette,{width:976,height:550,focusVisitedCities:true});
-assert.equal(singleCustomInfo.labels.find(label=>label.name==='杭州').secondLine,'3月 · 2 天','single-year custom PNG keeps city dates and days');
-assert.ok(singleCustomCanvas.texts.some(t=>t.text==='3月 · 2 天'));
+assert.equal(singleCustomInfo.labels.find(label=>label.name==='杭州').secondLine,'3月 · 2天','single-year custom PNG keeps city dates and days');
+assert.ok(singleCustomCanvas.texts.some(t=>t.text==='3月 · 2天'));
 {
  // Dense Yangtze delta map: city names whose full label fits inside their real
  // city polygon drop the leader; Ningbo and Shaoxing are the representative cases.
@@ -968,7 +968,7 @@ assert.equal(emptyFootprint.texts.length,0);
  assert.deepEqual(single.overseas.countries,['日本'],'only the visited foreign country is shown');
  assert.ok(singleCanvas.texts.some(t=>t.text==='境外足迹'));
  const singleNameText=singleCanvas.texts.find(t=>t.text==='日本');
- const singleDetailText=singleCanvas.texts.find(t=>t.text==='7月 · 1 天');
+ const singleDetailText=singleCanvas.texts.find(t=>t.text==='7月 · 1天');
  assert.ok(singleNameText&&singleDetailText,'single-country panel shows the country name and month/day detail');
  assert.ok(Math.abs(singleDetailText.y-singleNameText.y)<0.01,'single-country name and month/day share one line');
  assert.ok(singleCanvas.texts.some(t=>t.text==='日本'&&t.color===nationalPalette.dark),'PNG label draws a dark fill');
@@ -991,9 +991,9 @@ assert.equal(emptyFootprint.texts.length,0);
  assert.equal(multi.overseas.cells.length,2,'multi-country locator uses separate cells');
   assert.ok(multiCanvas.texts.some(t=>t.text==='各国独立比例'),'multi-country cells label their independent scale');
  const multiJapanName=multiCanvas.texts.find(t=>t.text==='日本');
- const multiJapanDetail=multiCanvas.texts.find(t=>t.text==='7月 · 1 天');
+ const multiJapanDetail=multiCanvas.texts.find(t=>t.text==='7月 · 1天');
  const multiThaiName=multiCanvas.texts.find(t=>t.text==='泰国');
- const multiThaiDetail=multiCanvas.texts.find(t=>t.text==='8月 · 2 天');
+ const multiThaiDetail=multiCanvas.texts.find(t=>t.text==='8月 · 2天');
  assert.ok(multiJapanName&&multiJapanDetail&&multiThaiName&&multiThaiDetail,'multi-country cells keep each country name and detail line');
  assert.ok(Math.abs(multiJapanDetail.y-multiJapanName.y)<0.01&&Math.abs(multiThaiDetail.y-multiThaiName.y)<0.01,'multi-country labels keep name and detail on one line');
  assert.ok(Number(/(\d+)px/.exec(multiJapanName.font)?.[1])>13,'multi-country name font is enlarged');
@@ -1010,14 +1010,14 @@ assert.equal(emptyFootprint.texts.length,0);
  const four=drawOverseasFootprintMap(fourCanvas,fourReport,fourWorld,nationalPalette);
  assert.equal(four.cells.length,4);
  assert.ok(four.cells.every(cell=>cell.sameLine&&cell.nameSize>=36&&cell.detailSize>=27),'dense overseas cells keep name and enlarged month/day detail on one line');
- const fourJapan=fourCanvas.texts.find(t=>t.text==='7月 · 1 天');
+ const fourJapan=fourCanvas.texts.find(t=>t.text==='7月 · 1天');
  assert.ok(fourJapan&&Number(/(\d+)px/.exec(fourJapan.font)?.[1])>=22,'dense overseas detail text keeps the larger font');
  const fourInsetCanvas=recordingCanvas();
  const fourInset=drawNationalFootprintMap(fourInsetCanvas,provinces,boundaries,fourReport,nationalPalette,{
   width:976,height:550,focusVisitedCities:true,world:fourWorld,
  });
  assert.equal(fourInset.overseas.cells.length,4);
- const fourInsetJapan=fourInsetCanvas.texts.find(t=>t.text==='7月 · 1 天');
+ const fourInsetJapan=fourInsetCanvas.texts.find(t=>t.text==='7月 · 1天');
  assert.ok(fourInsetJapan&&Number(/(\d+)px/.exec(fourInsetJapan.font)?.[1])>=22,'shared PNG locator keeps larger detail fonts for four countries');
   const o=multi.overseas.box;
  for(const {box:labelBox} of multi.labels){
@@ -1044,7 +1044,7 @@ assert.equal(emptyFootprint.texts.length,0);
  });
  assert.equal(partial.overseas.overview,true);
  assert.deepEqual(partial.overseas.countries,['日本','泰国'],'unmatched countries stay in the overview without losing data');
- assert.ok(partialCanvas.texts.some(t=>t.text==='泰国')&&partialCanvas.texts.some(t=>t.text==='8月 · 2 天'),'unmatched country keeps its two-line label');
+ assert.ok(partialCanvas.texts.some(t=>t.text==='泰国')&&partialCanvas.texts.some(t=>t.text==='8月 · 2天'),'unmatched country keeps its two-line label');
  assert.equal(crossFootprintInfo.overseas,null,'no overseas records draw no locator');
  const remoteWorld={features:[worldFeature('日本','JP',[box(130,31,142,45),box(150,24,154,26)])]};
  const remoteCanvas=recordingCanvas();
@@ -1113,11 +1113,11 @@ assert.equal(emptyFootprint.texts.length,0);
  assert.equal(globalMap.cells.length,2);
  assert.ok(globalCanvas.texts.some(t=>t.text==='日本')&&globalCanvas.texts.some(t=>t.text==='泰国'));
  assert.ok(globalCanvas.texts.some(t=>t.text==='各国独立比例'));
- assert.equal(globalMap.cells[0].detail,'7月 · 1 天','single-year country card keeps months and deduplicated days');
- assert.equal(globalMap.cells[1].detail,'8月 · 2 天');
- assert.ok(globalCanvas.texts.some(t=>t.text==='7月 · 1 天')&&globalCanvas.texts.some(t=>t.text==='8月 · 2 天'));
+ assert.equal(globalMap.cells[0].detail,'7月 · 1天','single-year country card keeps months and deduplicated days');
+ assert.equal(globalMap.cells[1].detail,'8月 · 2天');
+ assert.ok(globalCanvas.texts.some(t=>t.text==='7月 · 1天')&&globalCanvas.texts.some(t=>t.text==='8月 · 2天'));
  const globalJapanName=globalCanvas.texts.find(t=>t.text==='日本');
- const globalJapanDetail=globalCanvas.texts.find(t=>t.text==='7月 · 1 天');
+ const globalJapanDetail=globalCanvas.texts.find(t=>t.text==='7月 · 1天');
  assert.ok(Math.abs(globalJapanDetail.y-globalJapanName.y)<0.01,'global country labels put name and detail on one line');
  assert.ok(globalCanvas.strokeTexts.some(t=>t.text==='日本'&&t.color==='#FFFFFF'),'global country labels add a white stroke');
  assert.ok(Number(/(\d+)px/.exec(globalJapanName.font)?.[1])>21,'multi-country global name font is enlarged');
@@ -1145,7 +1145,7 @@ assert.equal(emptyFootprint.texts.length,0);
  assert.equal(sgPage.markers.length,2);
  assert.ok(sgPage.markers[1].x-sgPage.markers[0].x>650,'Singapore fills the available width');
  const sgNameText=sgCanvas.texts.find(t=>t.text==='新加坡');
- const sgDetailText=sgCanvas.texts.find(t=>t.text==='7月 · 1 天');
+ const sgDetailText=sgCanvas.texts.find(t=>t.text==='7月 · 1天');
  assert.ok(sgNameText&&sgDetailText,'single-country global map draws name and detail');
  assert.ok(Math.abs(sgDetailText.y-sgNameText.y)<0.01,'single-country global name and detail share one line');
  assert.ok(sgCanvas.strokeTexts.some(t=>t.text==='新加坡'&&t.color==='#FFFFFF'),'single-country global labels add a white stroke');
@@ -1207,8 +1207,8 @@ assert.equal(emptyFootprint.texts.length,0);
   assert.equal(japanCanvas.width,2240);
   assert.equal(japanCanvas.height,1360);
   assert.deepEqual(japanMap.countries,['日本']);
-  assert.equal(japanMap.cells[0].detail,'2月 · 2 天','same-country places deduplicate their visited days');
-  assert.ok(japanCanvas.texts.some(t=>t.text==='2月 · 2 天'));
+  assert.equal(japanMap.cells[0].detail,'2月 · 2天','same-country places deduplicate their visited days');
+  assert.ok(japanCanvas.texts.some(t=>t.text==='2月 · 2天'));
   assert.equal(japanCanvas.texts.filter(t=>t.text==='日本').length,1,'country header is not duplicated outside the map');
   const crossGlobalReport={
    start:new Date(2018,11,1),
@@ -1225,8 +1225,8 @@ assert.equal(emptyFootprint.texts.length,0);
   const crossGlobalCanvas=recordingCanvas();
   const crossGlobal=drawOverseasFootprintMap(crossGlobalCanvas,crossGlobalReport,globalWorld,nationalPalette);
   assert.deepEqual(crossGlobal.countries,['日本']);
-  assert.equal(crossGlobal.cells[0].detail,'2019.2 · 2 天','cross-year country header uses the existing year.month format');
-  assert.ok(crossGlobalCanvas.texts.some(t=>t.text==='2019.2 · 2 天'));
+  assert.equal(crossGlobal.cells[0].detail,'2019.2 · 2天','cross-year country header uses the existing year.month format');
+  assert.ok(crossGlobalCanvas.texts.some(t=>t.text==='2019.2 · 2天'));
  }
 const seaFootprint=recordingCanvas(),noSeaFootprint=recordingCanvas();
 drawNationalFootprintMap(seaFootprint,provinces,boundaries,footprintReport,palette,{width:976,height:550,includeSouthChinaSea:true});
@@ -1269,10 +1269,10 @@ for(const [index,label] of pageFootprint.labels.entries()){
   );
  }
 }
-assert.equal(pageFootprint.labels.find(label=>label.name==='杭州').secondLine,'3月 · 2 天');
-assert.equal(pageFootprint.labels.find(label=>label.name==='成都').secondLine,'11月 · 3 天');
-assert.ok(pageFootprintCanvas.texts.some(entry=>entry.text==='11月 · 3 天'),'sparse captions show dates');
-for(const caption of ['成都','11月 · 3 天']){
+assert.equal(pageFootprint.labels.find(label=>label.name==='杭州').secondLine,'3月 · 2天');
+assert.equal(pageFootprint.labels.find(label=>label.name==='成都').secondLine,'11月 · 3天');
+assert.ok(pageFootprintCanvas.texts.some(entry=>entry.text==='11月 · 3天'),'sparse captions show dates');
+for(const caption of ['成都','11月 · 3天']){
  assert.ok(pageFootprintCanvas.strokeTexts.some(t=>t.text===caption&&t.width<=3),'thin national text outline: '+caption);
 }
 function assertOutlinedLeader(canvas){
@@ -1296,7 +1296,7 @@ const crossPage=drawNationalFootprintMap(crossPageCanvas,provinces,boundaries,{
 },palette,{width:360,height:360,pixelRatio:2,focusVisitedCities:false,interactive:true,showOverseas:false});
 assert.equal(crossPage.labels.length,1);
 assert.equal(crossPage.labels[0].name,'杭州');
-assert.equal(crossPage.labels[0].secondLine,'2025.12–2026.1、2026.3 · 4 天','cross-year details remain available to the tooltip');
+assert.equal(crossPage.labels[0].secondLine,'2025.12–2026.1、2026.3 · 4天','cross-year details remain available to the tooltip');
 assert.ok(crossPageCanvas.texts.some(entry=>entry.text==='杭州'));
 assert.ok(!crossPageCanvas.texts.some(entry=>/2025|2026|月 · /.test(entry.text)),'cross-year page map labels only city names');
 assert.deepEqual([crossPage.labels[0].x,crossPage.labels[0].y],[crossPage.markers[0].x,crossPage.markers[0].y]);
@@ -1328,7 +1328,7 @@ for(const extra of [[],['南京','南通','扬州','镇江']]){
   const label=map.labels.find(l=>l.name===city.name);
   assert.deepEqual([marker.x,marker.y],map.point(city.lon,city.lat));
   assert.deepEqual([label.x,label.y],[marker.x,marker.y]);
-  assert.equal(label.secondLine,(i+1)+'月 · '+(i+2)+' 天');
+  assert.equal(label.secondLine,(i+1)+'月 · '+(i+2)+'天');
   assert.equal(marker.secondLine,label.secondLine);
   const b=label.box;
   assert.ok(Math.hypot((b.left+b.right)/2-marker.x,(b.top+b.bottom)/2-marker.y)<=80,city.name+' stays local');
@@ -1935,7 +1935,7 @@ assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-0
  assert.ok(!scopedReport.footprints.overseas.some(entry=>entry.country==='中国'),'China aliases are normalized before the domestic check');
  assert.ok(scopedReport.visits.provinces.has('浙江省'),'China alias with a domestic province stays domestic');
  assert.ok(!scopedReport.visits.provinces.has('东京都'),'overseas province never leaks into the national map');
- assert.equal(scopedReport.coverage,scopedReport.domesticCoverage.replace(/^/,'2 个国家/地区 · '),'PNG coverage keeps countries while the interactive domestic coverage drops them');
+ assert.equal(scopedReport.coverage,scopedReport.domesticCoverage.replace(/^/,'2个国家/地区 · '),'PNG coverage keeps countries while the interactive domestic coverage drops them');
  const emptyData=annualHarness([],options);
  const emptyReport=emptyData.annualStats(emptyData.reviewPeriod('2026-01-01','2026-12-31',false),true);
  assert.deepEqual(emptyReport.footprints,{cities:[],unlocatedCities:[],overseas:[],unknownPlaces:0});

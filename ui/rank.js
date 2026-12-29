@@ -63,9 +63,9 @@ export function createRankDrawer({
     ' data-rank-toggle="' +
     E(name) +
     '" title="' +
-    (managing ? action : '第 ' + (index + 1) + ' 名') +
+    (managing ? action : '第' + (index + 1) + '名') +
     '" aria-label="' +
-    E(name + '，' + (hidden ? '不参与排名' : '第 ' + (index + 1) + ' 名') + (managing ? '，' + action : '')) +
+    E(name + '，' + (hidden ? '不参与排名' : '第' + (index + 1) + '名') + (managing ? '，' + action : '')) +
     '" aria-pressed="' +
     hidden +
     '">' +

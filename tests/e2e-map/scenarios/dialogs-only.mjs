@@ -88,11 +88,10 @@ export async function runDialogsOnly(ctx) {
      const label=item.querySelector('.annual-memory-label');
      const value=item.querySelector('.annual-memory-value');
      const name=item.querySelector('.annual-memory-name');
-     const unit=item.querySelector('.annual-expense-unit');
      const rect=item.getBoundingClientRect(), style=getComputedStyle(item);
      return {
       theme:item.dataset.memoryTheme,label:label?.textContent.trim()||'',
-      value:value?.querySelector('input')?.value||value?.textContent.trim()||'',
+      value:value?.textContent.trim()||'',
       children:[...item.children].map(child=>child.className),
       padding:style.padding,rowGap:style.rowGap,
       labelTop:label.getBoundingClientRect().top-rect.top,
@@ -103,20 +102,17 @@ export async function runDialogsOnly(ctx) {
       nameHeight:name?.getBoundingClientRect().height||0,
       nameText:name?.textContent.trim()||'',
       valueSize:getComputedStyle(value||item).fontSize,
-      unit:unit?.textContent||'',unitSize:unit?getComputedStyle(unit).fontSize:'',
      };
     });
    });
-   assert.ok(memoryLayout.some(item=>item.label==='最长连续活跃'&&item.value==='3 天'),'longest active streak supplies the memory template');
+   assert.ok(memoryLayout.some(item=>item.label==='最长连续活跃'&&item.value==='3天'),'longest active streak supplies the memory template');
    assert.ok(memoryLayout.some(item=>item.label==='最远足迹'&&item.nameText===longPlace2),'long farthest place name stays in the unified memory card');
-   assert.ok(memoryLayout.some(item=>item.theme==='expense'&&item.unit==='元'),'metro expense keeps its unit');
-   assert.ok(memoryLayout.every(item=>item.children.length===3&&/annual-memory-label/.test(item.children[0])&&/annual-memory-value/.test(item.children[1])&&/annual-memory-name/.test(item.children[2])),'every memory entry including metro expense shares label, value and detail structure');
-   const standardMemories=memoryLayout.filter(item=>item.theme!=='expense');
+   assert.equal(memoryLayout.filter(item=>item.theme==='expense').length,0,'metro expense entry is removed from annual memories');
+   assert.ok(memoryLayout.every(item=>item.children.length===3&&/annual-memory-label/.test(item.children[0])&&/annual-memory-value/.test(item.children[1])&&/annual-memory-name/.test(item.children[2])),'every memory entry shares label, value and detail structure');
+   const standardMemories=memoryLayout;
    assert.ok(standardMemories.every(item=>item.padding===standardMemories[0].padding&&item.rowGap===standardMemories[0].rowGap),'memory entries share one padding and row gap');
    assert.ok(standardMemories.every(item=>Math.abs(item.labelTop-standardMemories[0].labelTop)<=0.5&&Math.abs(item.valueTop-standardMemories[0].valueTop)<=0.5&&Math.abs(item.nameBottom-standardMemories[0].nameBottom)<=0.5),'memory labels, values and detail lines align to the same top and bottom edges even with wrapped names');
-   assert.ok(memoryLayout.filter(item=>item.theme!=='expense').every(item=>/[\d.]+\s*(天|件|位|个地点|公里|米)$/.test(item.value)),'memory values keep their data units');
-   const expenseMemory=memoryLayout.find(item=>item.theme==='expense');
-   assert.equal(expenseMemory.unitSize,expenseMemory.valueSize,'metro expense unit matches the value typography');
+   assert.ok(memoryLayout.every(item=>/[\d.]+\s*(天|件|位|个地点|公里|米)$/.test(item.value)),'memory values keep their data units');
    const longMemory=memoryLayout.find(item=>item.nameText===longPlace2);
    assert.ok(longMemory&&longMemory.nameHeight>=30,'long far place name wraps two lines inside the unified memory card');
    if(shotsEnabled)await capture(annualPage,'annual-memory');

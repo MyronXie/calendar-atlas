@@ -46,14 +46,14 @@ export async function runInheritSource(ctx) {
       await rankingPartner.waitFor();
       await rankingPartner.click();
       await page.waitForSelector('#partner-detail-dialog[open]');
-      assert.equal((await page.locator('#partner-events-title').textContent()).trim(),'相关事件：2 件','ranking partner default keeps the review event count');
+      assert.equal((await page.locator('#partner-events-title').textContent()).trim(),'相关事件：2件','ranking partner default keeps the review event count');
       assert.equal((await page.locator('#partner-detail-body .places-detail-range').textContent()).trim(),'2022/01/10 至 2022/06/15','ranking partner default uses the whole review period');
-      assert.equal((await page.locator('#partner-places-title').textContent()).trim(),'相关地点：1 个');
+      assert.equal((await page.locator('#partner-places-title').textContent()).trim(),'相关地点：1个');
       assert.deepEqual((await page.locator('#partner-events-list [data-partner-event]').allTextContents()).map(text=>text.trim()),['二二往年','二二新年']);
       assert.deepEqual((await page.locator('#partner-detail-body [data-partner-scope]').allTextContents()).map(text=>text.trim()),['当前','全库']);
       assert.equal(await page.locator('[data-partner-scope="current"]').getAttribute('aria-pressed'),'true');
       await page.locator('[data-partner-scope="all"]').click();
-      assert.equal((await page.locator('#partner-events-title').textContent()).trim(),'相关事件：5 件','partner detail can switch to all history');
+      assert.equal((await page.locator('#partner-events-title').textContent()).trim(),'相关事件：5件','partner detail can switch to all history');
       assert.equal((await page.locator('#partner-detail-body .places-detail-range').textContent()).trim(),'2021/01/10 至 2024/02/15');
       assert.equal(await page.locator('[data-partner-scope="all"]').getAttribute('aria-pressed'),'true');
       await page.locator('[data-partner-scope="current"]').click();
@@ -75,12 +75,12 @@ export async function runInheritSource(ctx) {
      await page.locator('[data-annual-stat="partners"]').click();
       await page.locator('#annual-month-detail [data-annual-month-partner]').first().click();
       await page.waitForSelector('#partner-detail-dialog[open]');
-      assert.equal((await page.locator('#partner-events-title').textContent()).trim(),'相关事件：1 件','month partner detail keeps the selected-month count');
+      assert.equal((await page.locator('#partner-events-title').textContent()).trim(),'相关事件：1件','month partner detail keeps the selected-month count');
       assert.equal((await page.locator('#partner-detail-body .places-detail-range').textContent()).trim(),'2022/06/15 至 2022/06/15','month partner detail uses the selected month only');
       assert.deepEqual((await page.locator('#partner-detail-body [data-partner-scope]').allTextContents()).map(text=>text.trim()),['当前','全库']);
       assert.equal(await page.locator('[data-partner-scope="current"]').getAttribute('aria-pressed'),'true');
       await page.locator('[data-partner-scope="all"]').click();
-      assert.equal((await page.locator('#partner-events-title').textContent()).trim(),'相关事件：5 件');
+      assert.equal((await page.locator('#partner-events-title').textContent()).trim(),'相关事件：5件');
       await page.locator('[data-partner-scope="current"]').click();
       assert.equal((await page.locator('#partner-detail-body .places-detail-range').textContent()).trim(),'2022/06/15 至 2022/06/15','month partner detail can return to current month intersection');
       await page.locator('#partner-detail-close').click();
@@ -146,11 +146,11 @@ export async function runInheritSource(ctx) {
      await page.waitForFunction(()=>document.querySelectorAll('#annual-detail .annual-year-heatmap .annual-month-heatmap-cell[data-heat-state="active"]').length===2);
      const singleLegend=await page.evaluate(()=>{
       const legend=document.querySelector('#annual-detail .annual-year-heatmap .annual-heatmap-legend');
-      const scale=[...legend.querySelectorAll('span')].filter(span=>/\d+ 天/.test(span.textContent)).map(span=>span.textContent.trim());
+      const scale=[...legend.querySelectorAll('span')].filter(span=>/\d+天/.test(span.textContent)).map(span=>span.textContent.trim());
       return {text:legend.textContent,scale,strength:[...legend.querySelectorAll('i.is-level-active')].map(node=>node.style.getPropertyValue('--heat-strength'))};
      });
-     assert.deepEqual(singleLegend.scale,['1 天'],'a one-day maximum renders a single legend value');
-     assert.equal((singleLegend.text.match(/1 天/g)||[]).length,1,'single-value legend never duplicates 1 天');
+     assert.deepEqual(singleLegend.scale,['1天'],'a one-day maximum renders a single legend value');
+     assert.equal((singleLegend.text.match(/1天/g)||[]).length,1,'single-value legend never duplicates 1天');
      assert.deepEqual(singleLegend.strength,['100%'],'the single legend swatch uses the full heat strength');
      const headerCheck=await page.evaluate(()=>{
       const button=document.querySelector('#annual-export'),text=button.querySelector('.control-text'),icon=button.querySelector('svg');

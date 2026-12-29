@@ -9,7 +9,11 @@
  position: sticky;
  top: 0;
  z-index: 2;
- padding: 5px 0;
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 8px;
+ padding: 8px 4px;
  background: var(--surface, #fff);
  box-shadow: inset 0 -1px 0 var(--line);
  font-size: calc(var(--app-font-size) + 1px);
@@ -19,22 +23,55 @@
 }
 .trip-group summary i {
  display: inline-block;
+ flex: none;
  width: 9px;
  height: 9px;
  border-radius: 50%;
  margin-right: 5px;
 }
-.trip-stop {
+.trip-group-label {
+ display: inline-flex;
+ align-items: center;
+ min-width: 0;
+}
+.trip-group-count {
+ flex: none;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ font-weight: 500;
+ white-space: nowrap;
+}
+#trip-locations .trip-stop {
  display: flex;
  align-items: center;
  justify-content: space-between;
  gap: 8px;
  min-height: 42px;
+ padding: 0 4px;
+}
+#trip-locations ol {
+ margin: 0;
+ padding: 0;
+}
+#trip-locations .trip-stop + .trip-stop {
+ border-top: 1px solid var(--divider);
 }
 .trip-stop .detail-text-action {
+ flex: 1;
+ min-width: 0;
+ min-height: var(--touch-target);
+ padding: 10px 0;
  color: var(--deep);
  font-weight: 400;
+ line-height: 1.55;
  overflow-wrap: anywhere;
+}
+.trip-place-toggle {
+ flex: none;
+ width: var(--touch-target);
+ min-width: var(--touch-target);
+ height: var(--touch-target);
+ min-height: var(--touch-target);
 }
 .trip-place-toggle {
  border-color: transparent;
@@ -86,6 +123,7 @@
  flex: none;
  width: 22px;
  min-height: 24px;
+ margin-inline-start: -26px;
  padding: 0;
  border: 0;
  background: none;
@@ -110,12 +148,13 @@
 .event-entities {
  position: relative;
  display: grid;
- grid-template-columns: 16px minmax(0, 1fr);
+ grid-template-columns: 22px minmax(0, 1fr);
  gap: 4px;
  --entity-line: 24px;
 }
 .event-entity-icon {
  align-self: start;
+ justify-self: center;
  margin-top: 4px;
 }
 .entity-icon {
@@ -430,7 +469,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  min-height: calc(var(--control-height) + var(--space-2));
+  min-height: calc(var(--touch-target) + var(--space-2));
   padding-top: env(safe-area-inset-top, 0px);
   border-bottom: 1px solid var(--line);
   background: var(--surface);
@@ -450,19 +489,31 @@
  .annual-head .annual-year {
   gap: var(--space-1);
  }
+ .annual-title-choice {
+  min-height: var(--touch-target);
+ }
  .annual-head button.annual-nav,
  #report-preview-nav button.annual-nav {
-  width: var(--control-compact);
+  width: var(--touch-target);
+  min-width: var(--touch-target);
+  height: var(--touch-target);
+  min-height: var(--touch-target);
  }
  :is(#trip-share, #annual-export, #report-preview-save) {
   display: inline-grid;
   place-items: center;
-  width: var(--control-height);
-  min-width: var(--control-height);
-  height: var(--control-height);
-  min-height: var(--control-height);
+  width: var(--touch-target);
+  min-width: var(--touch-target);
+  height: var(--touch-target);
+  min-height: var(--touch-target);
   padding: 0;
   border-radius: 50%;
+ }
+ #report-preview-dialog #report-preview-close {
+  width: var(--touch-target);
+  min-width: var(--touch-target);
+  height: var(--touch-target);
+  min-height: var(--touch-target);
  }
  :is(#trip-share, #annual-export) .control-text {
   display: none;
@@ -489,11 +540,30 @@
   overflow-y: auto;
   align-items: safe center;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  min-height: calc(env(safe-area-inset-top, 0px) + var(--control-height) + var(--space-2));
+  grid-template-columns: var(--touch-target) minmax(0, 1fr) var(--touch-target);
+  min-height: calc(env(safe-area-inset-top, 0px) + var(--touch-target) + var(--space-2));
   margin: 0 -14px 14px;
-  padding-inline: 14px;
+  padding-inline: var(--space-2);
   gap: var(--space-1);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+ }
+ .trip-dialog .trip-dialog-head .report-actions {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+ }
+ .trip-dialog .trip-dialog-head .trip-picker {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  justify-self: stretch;
+ }
+ .trip-dialog .trip-dialog-head .mobile-report-settings {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
  }
  #trip-close,
  .trip-dialog:has(#trip-choice[hidden]) :is(.trip-picker button, .trip-content, #trip-summary) {
@@ -508,9 +578,11 @@
  .trip-picker button.annual-nav {
   display: inline-grid;
   place-items: center;
-  width: var(--control-compact);
+  width: var(--touch-target);
+  min-width: var(--touch-target);
+  height: var(--touch-target);
+  min-height: var(--touch-target);
  }
- #trip-summary,
  #trip-locations,
  #trip-status:not(:empty) {
   background: var(--surface);
@@ -518,7 +590,6 @@
   border-radius: var(--panel-radius);
   padding: 0 12px;
  }
- #trip-summary,
  #trip-status:not(:empty) {
   margin: 0;
   padding-block: var(--space-2);
@@ -526,9 +597,12 @@
   overflow-wrap: anywhere;
  }
  #trip-summary {
+  margin: 0 4px var(--space-2);
+  padding: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
   max-height: 16dvh;
   overflow: auto;
-  margin-bottom: var(--space-2);
  }
  .trip-content {
   gap: 14px;
@@ -542,7 +616,7 @@
   margin: 0;
  }
  .trip-group > summary {
-  padding-block: var(--space-2);
+  padding: 8px 4px;
   color: var(--accent);
   font-size: var(--app-font-size);
  }
@@ -574,7 +648,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  min-height: var(--control-height);
+  min-height: var(--touch-target);
  }
  #trip-choice-title {
   display: block;
@@ -770,9 +844,6 @@ body[data-color-mode='night'] {
  }
  .event-note {
   margin-top: 2px;
- }
- .event-time {
-  line-height: 1.4;
  }
 }
 .pref-select {
@@ -1817,6 +1888,13 @@ button.places-main:hover b {
  .trip-day-tabs.is-dense {
   --trip-tab-min: 62px;
  }
+ .trip-day-tabs:is(
+  :has(> button:nth-child(4):last-child),
+  :has(> button:nth-child(5):last-child),
+  :has(> button:nth-child(6):last-child)
+ ) {
+  --trip-tab-min: 44px;
+ }
 }
 
 .timeline-mode .entity-icon {
@@ -1929,4 +2007,25 @@ button.places-main:hover b {
  color: var(--deep);
  background: var(--surface, #fff);
  outline: 1px solid var(--accent);
+}
+#trip-settings,
+#annual-settings {
+ display: none;
+}
+@media (max-width: 650px), (max-height: 540px) {
+ #trip-settings {
+  display: inline-grid;
+  place-items: center;
+  width: var(--touch-target);
+  min-width: var(--touch-target);
+  height: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0;
+  border-radius: 50%;
+  overflow: hidden;
+ }
+ #trip-settings svg {
+  width: 18px;
+  height: 18px;
+ }
 }

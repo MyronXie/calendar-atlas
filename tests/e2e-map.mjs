@@ -151,12 +151,12 @@ try{
  });
  await page.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
  await page.waitForSelector('#eventtitle',{timeout:15000});
- await page.waitForFunction(()=>/^\d+ 件$/.test(document.querySelector('#event-count')?.textContent||''),null,{timeout:15000});
+ await page.waitForFunction(()=>/^\d+件$/.test(document.querySelector('#event-count')?.textContent||''),null,{timeout:15000});
  await page.waitForFunction(()=>{
   const live=document.querySelector('#filter-status')?.textContent;
   const count=document.querySelector('#event-count')?.textContent.match(/^\d+/)?.[0];
   const days=document.querySelector('#timeline-day-count')?.textContent.match(/^\d+/)?.[0];
-  return live==='共 '+count+' 件事件，涉及 '+days+' 天';
+  return live==='共'+count+'件事件，涉及'+days+'天';
  });
  const placesLoaded=page.waitForResponse('**/api/places');
  releasePlaces();
@@ -180,7 +180,7 @@ try{
  assert.deepEqual(await page.evaluate(()=>performance.getEntriesByType('resource')
   .filter(r=>['/lib/annual-review.js','/ui/trips.js','/vendor/leaflet.js','/vendor/leaflet.markercluster.js'].includes(new URL(r.name).pathname))
   .map(r=>r.name)),[]);
- assert.equal(await page.locator('#event-count').textContent(),initialEvents+' 件');
+ assert.equal(await page.locator('#event-count').textContent(),initialEvents+'件');
  assert.equal(await page.locator('#timeline-stats').count(),0);
  if(await page.locator('#timeline-body').isHidden())await page.click('#collapse-timeline');
  const mode=page.locator('#timeline-mode');
@@ -235,7 +235,7 @@ try{
  await page.click('#timeline-range');
  await page.click('#timeline-all');
  await page.locator('#timeline-range-form button[type="submit"]').click();
- assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'2 天');
+ assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'2天');
  const personFilter=page.locator('#events [data-filter-person]').first();
  assert.ok(await personFilter.count(),'fixture must contain a visible person filter');
  {
@@ -263,9 +263,9 @@ try{
   assert.ok(filteredEvents<initialEvents,'filtering by person should reduce event count');
   assert.equal(filteredEvents,renderedRows,'numeric counter must settle to the filtered row count');
   const live=await page.textContent('#filter-status');
- assert.equal(live,'共 '+filteredEvents+' 件事件，涉及 1 天','live region should announce result count');
-  assert.equal(await page.locator('#event-count').textContent(),'1 / 2 件');
-  assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'1 / 2 天');
+ assert.equal(live,'共'+filteredEvents+'件事件，涉及1天','live region should announce result count');
+  assert.equal(await page.locator('#event-count').textContent(),'1 / 2件');
+  assert.equal((await page.locator('#timeline-day-count').textContent()).trim(),'1 / 2天');
   const fontsAfter=await Promise.all(titleSelectors.map(titleNumberFont));
   assert.deepEqual(fontsAfter,fontsBefore,'title number font sizes stay equal before/after filtering');
   await page.locator('#showsearch').focus();
@@ -298,7 +298,7 @@ try{
   assert.equal(await readEventCount(),filteredEvents,'saved filters survive clearing');
   await page.locator('#showsearch').click();
   assert.ok(await page.locator('#event-filters').isHidden());
-  assert.equal(await page.locator('#event-count').textContent(),'1 / 2 件');
+  assert.equal(await page.locator('#event-count').textContent(),'1 / 2件');
  }
 
  await page.evaluate(()=>document.querySelector('#unselect').click());
@@ -423,7 +423,7 @@ try{
  assert.equal(await page.locator('.region-highlight-label').count(),1,'one city boundary is highlighted');
  assert.equal(await page.locator('#map-title').textContent(),'地图·全国');
  await page.click('[data-insight-region-filter="cn:330400"]');
- await page.waitForFunction(()=>/^共 1 件事件，涉及 \d+ 天$/.test(document.querySelector('#filter-status')?.textContent||''));
+ await page.waitForFunction(()=>/^共1件事件，涉及\d+天$/.test(document.querySelector('#filter-status')?.textContent||''));
  assert.equal(await page.locator('#events [data-event-detail]').filter({hasText:'Changed'}).count(),0);
  await page.locator('#places-filter').tap();
  assert.match(await page.locator('#place-filter-chips').textContent(),/测试同名市（浙江省）/);
@@ -449,7 +449,7 @@ try{
  await page.waitForFunction(count=>{
   const live=document.querySelector('#filter-status')?.textContent;
   const days=document.querySelector('#timeline-day-count')?.textContent.match(/^(\d+)/)?.[1];
-  return live==='共 '+count+' 件事件，涉及 '+days+' 天';
+  return live==='共'+count+'件事件，涉及'+days+'天';
  },initialEvents);
  await setPlaceView(page,false); // back to 总览 (sorted place list)
  assert.deepEqual(await page.locator('#places-view > span').allTextContents(),['总览'],'view shows overview text');
@@ -518,7 +518,7 @@ try{
  assert.equal(await page.locator('.places-crumb-current').count(),0);
  await setPlaceView(page,false);
  assert.equal(await page.locator('#insight-state').count(),0);
- assert.match(await page.locator('#places-count').textContent(),/^\d+ 个$/);
+ assert.match(await page.locator('#places-count').textContent(),/^\d+个$/);
  const positionBeforeFocus = await page.locator('#collapse-places').boundingBox();
  const controlsBeforeFocus = await page.locator('#places-header-controls').boundingBox();
  await setPlaceView(page,true);
@@ -721,7 +721,7 @@ try{
  assert.equal(await page.locator('.annual-stat[aria-pressed="true"]').count(),0,'entering the review selects none of the four metrics');
  assert.equal(await page.locator('#annual-detail').isVisible(),false,'overview shows no metric detail');
  assert.ok(await page.locator('.annual-memory-panel').isVisible(),'overview keeps the annual memories');
- assert.ok(await page.locator('.annual-expense-card #annual-metro-expense').isVisible(),'metro expense is directly editable in the overview card');
+ assert.equal(await page.locator('.annual-expense-card, #annual-metro-expense').count(),0,'annual memories no longer render the metro expense item');
  assert.equal(await page.locator('#annual-months').isVisible(),false,'monthly chart stays hidden until a metric is selected');
  assert.equal(await page.locator('#annual-year-distribution').count(),0,'standard years do not add the custom yearly distribution');
  assert.equal(await page.locator('#annual-peak, .annual-summary-lead').count(),0,'overview has no text summary between tabs and memories');
@@ -808,19 +808,7 @@ try{
  assert.equal(await page.locator('#annual-months button[aria-pressed="true"]').count(),1,'returning from the overview preserves the selected month');
  assert.equal(await page.locator('#annual-months button').first().getAttribute('aria-pressed'),'true','the selected month stays marked while the overview is shown');
  assert.equal(await page.locator('#annual-month-detail').isVisible(),false,'returning from the overview hides the old expanded month detail');
- const expenseInput=page.locator('.annual-expense-card #annual-metro-expense');
- assert.ok(await expenseInput.isVisible());
- await expenseInput.fill('-12');
- await expenseInput.blur();
- assert.match(await page.locator('#annual-status').textContent(),/非负数/);
- assert.equal(await expenseInput.inputValue(),'');
- await expenseInput.fill('123.45');
- await expenseInput.press('Enter');
- assert.equal(await expenseInput.inputValue(),'123.45');
- await expenseInput.fill('88');
- await expenseInput.press('Escape');
- assert.equal(await expenseInput.inputValue(),'123.45');
- assert.ok(await expenseInput.evaluate(node=>node===document.activeElement));
+ assert.equal(await page.locator('.annual-expense-card, #annual-metro-expense').count(),0,'annual memories no longer render the metro expense item');
  await page.locator('[data-annual-stat="events"]').click();
  await page.locator('#annual-detail').waitFor({state:'visible'});
  await page.locator('#annual-months').evaluate(node=>Promise.all(node.getAnimations({subtree:true}).map(animation=>animation.finished)));
@@ -984,7 +972,7 @@ try{
     const firstRecord=page.locator('#annual-detail .annual-first-places');
     assert.equal(await firstRecord.count(),1,key+' shows one inline first-record list');
     assert.ok(await firstRecord.isVisible(),'first-record list stays inline in places');
-    assert.match((await page.locator('#annual-detail #annual-new').textContent()).replace(/\s+/g,' ').trim(),/^首次记录 · \d+ 个$/,'first-record heading keeps its count');
+    assert.match((await page.locator('#annual-detail #annual-new').textContent()).replace(/\s+/g,' ').trim(),/^首次记录 · \d+个$/,'first-record heading keeps its count');
     assert.equal(await firstRecord.locator('.place-meta').count(),0,'first-record rows show only place names without count, date or an empty subline');
     const firstRecordBox=await firstRecord.evaluate(node=>({
      border:parseFloat(getComputedStyle(node).borderTopWidth),

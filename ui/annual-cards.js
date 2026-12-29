@@ -31,10 +31,6 @@ export function annualMemoryCardHtml(item) {
  );
 }
 
-export function annualExpenseCardHtml() {
- return '<div class="annual-memory-item annual-expense-card" data-memory-theme="expense"><label class="annual-memory-label" for="annual-metro-expense">地铁费用</label><span class="annual-memory-value annual-expense-field"><input id="annual-metro-expense" type="number" min="0" step="0.01" inputmode="decimal" aria-label="地铁费用（元）" aria-describedby="annual-status" placeholder="0.00"><span class="annual-expense-unit" aria-hidden="true">元</span></span><span class="annual-memory-name annual-expense-meta" aria-hidden="true"></span></div>';
-}
-
 export function createAnnualCards({
  $,
  entityIcon,
@@ -100,14 +96,14 @@ export function createAnnualCards({
    memories.push({
     theme: 'activity',
     label: '单日足迹之最',
-    value: most.count + ' 个地点',
+    value: most.count + '个地点',
     name: dateText,
     day: most.day,
    });
   }
   if (report.custom && report.top?.length) {
    const [name, count] = report.top[0];
-   memories.push({ theme: 'footprint', label: '时段据点', value: count + ' 次', name });
+   memories.push({ theme: 'footprint', label: '时段据点', value: count + '次', name });
   }
   const far = report.farthestPlace;
   if (far) {
@@ -170,7 +166,6 @@ export function createAnnualCards({
    (report.custom ? '时段记忆' : '年度记忆') +
    '</h3></div><div class="annual-memory-list">' +
    memories.map(annualMemoryCardHtml).join('') +
-   (report.custom ? '' : annualExpenseCardHtml()) +
    '</div></section>'
   );
  }
@@ -240,7 +235,7 @@ export function createAnnualCards({
   const list = annualOverviewRows(rows, period, Boolean($('merge-same-day')?.checked));
   const crossYear = period.custom && period.start.getFullYear() !== period.end.getFullYear();
   const caption =
-   (period.custom ? '所选时段' : period.start.getFullYear() + ' 年') +
+   (period.custom ? '所选时段' : period.start.getFullYear() + '年') +
    '每月事件数、活跃天数、不同地点数和同伴数，按月分别统计';
   const columns = ['events', 'days', 'places', 'partners'];
   const maxima = {};

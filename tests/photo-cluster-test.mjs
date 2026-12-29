@@ -28,7 +28,7 @@ assert.equal(photos.length, 5, '5 张均应带 GPS 与日期');
 
 // 跨文件夹、跨日期的同一坐标应聚为一簇
 const clusters = clusterPhotos(photos, 200);
-assert.equal(clusters.length, 2, '应聚成 2 个地点簇');
+assert.equal(clusters.length, 2, '应聚成 2个地点簇');
 const big = clusters.find(c => c.photos.length === 4);
 const small = clusters.find(c => c.photos.length === 1);
 assert.ok(big && small, '应有一个 4 张的簇和一个 1 张的簇');

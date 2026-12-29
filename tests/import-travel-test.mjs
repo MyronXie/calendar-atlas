@@ -26,14 +26,14 @@ const trip={
  note:'Partner：测试同伴\nPlace：未知地点\n【4/5】\nPlace：地点甲；地点乙\nDay 3\nPlace：地点丙\n【4月8日】\nPlace：地点丁；排除地点',
 };
 assert.ok(isTrip(trip));
-assert.equal(tripSelectLabel({...trip,partners:['甲','乙']}),'[测试组]合成之旅·2026-04-04 至 04-08');
+assert.equal(tripSelectLabel({...trip,partners:['甲','乙']}),'[测试组]合成之旅 · 2026-04-04 至 04-08');
 assert.equal(tripDateRange('2026-09-24','2026-09-27'),'2026-09-24 至 09-27');
 assert.equal(tripDateRange('2025-12-31','2026-01-01'),'2025-12-31 至 2026-01-01');
 assert.equal(tripShareFilename('北京','2026-09-24','2026-09-27'),'北京_2026-09-24_09-27');
 assert.equal(tripShareFilename('北京/天津','2025-12-31','2026-01-01'),'北京_天津_2025-12-31_2026-01-01');
 assert.equal(tripShareFilename('北京','2026-09-27','2026-09-27'),'北京_2026-09-27');
 assert.equal(tripSelectLabel({...trip,title:'【测试组】合成之旅（跨年）',start:new Date(2025,11,31),end:new Date(2026,0,2,12)}),
- '【测试组】合成之旅（跨年）·2025-12-31 至 2026-01-02');
+ '【测试组】合成之旅（跨年） · 2025-12-31 至 2026-01-02');
 assert.deepEqual(tripDetails(trip),{
  start:'2026-04-04',end:'2026-04-08',
  days:[

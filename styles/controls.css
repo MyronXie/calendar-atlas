@@ -745,7 +745,10 @@
 .event-row {
  --event-time-width: 52px;
  display: grid;
- grid-template-columns: var(--event-time-width) minmax(100px, 0.85fr) minmax(150px, 1.45fr) minmax(100px, 1fr);
+ grid-template-columns: var(--event-time-width) minmax(120px, 1.4fr) minmax(120px, 1.15fr) minmax(
+   84px,
+   0.85fr
+  );
  gap: 14px;
  align-items: start;
  padding: 9px 4px;
@@ -765,6 +768,7 @@
 .event-name {
  display: flex;
  align-items: start;
+ padding-inline-start: 26px;
 }
 .event-day {
  display: flex;
@@ -783,7 +787,7 @@
  margin-top: 6px;
 }
 .event-day:not(.is-filtered) .event-day-select {
- padding-inline: 3px 0;
+ padding-inline: 4px 0;
  color: var(--accent);
 }
 .event-day:not(.is-filtered) .event-day-select::after {
@@ -839,7 +843,7 @@
  border-radius: 0;
  background: none;
  font: inherit;
- line-height: 1.7;
+ line-height: 24px;
  text-align: left;
  color: var(--muted);
 }
@@ -863,7 +867,7 @@
 .event-row-title {
  color: var(--deep);
  font-size: var(--app-font-size);
- line-height: 1.55;
+ line-height: 24px;
  flex: 1;
  min-width: 0;
  font-weight: 600;
@@ -888,10 +892,10 @@
 }
 @container events (width > 590px) {
  #events.hide-places .event-row {
-  grid-template-columns: var(--event-time-width) minmax(120px, 1fr) minmax(120px, 1.5fr);
+  grid-template-columns: var(--event-time-width) minmax(140px, 1.35fr) minmax(100px, 0.95fr);
  }
  #events.hide-people .event-row {
-  grid-template-columns: var(--event-time-width) minmax(100px, 0.85fr) minmax(180px, 1.65fr);
+  grid-template-columns: var(--event-time-width) minmax(140px, 1fr) minmax(140px, 1.15fr);
  }
  #events.hide-places.hide-people .event-row {
   grid-template-columns: var(--event-time-width) 1fr;

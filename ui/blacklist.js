@@ -26,7 +26,7 @@ export function createBlacklist({
   const all = rules.blacklist || [],
    type = $('blacklist-type').value || 'all',
    q = $('blacklist-search').value.toLowerCase();
-  $('blacklist-summary').textContent = all.length + ' 条规则';
+  $('blacklist-summary').textContent = all.length + '条规则';
   if (!$('rule-list-details').open) return;
   const visible = all
    .map((r, i) => ({ r, i }))

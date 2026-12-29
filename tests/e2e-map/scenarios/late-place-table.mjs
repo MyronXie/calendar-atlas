@@ -26,7 +26,7 @@ export async function runLatePlaceTable(ctx) {
     });
     if(timing==='early')release();
     await page.goto(origin,{waitUntil:'domcontentloaded'});
-    await page.waitForFunction(()=>document.querySelector('#event-count').textContent==='2 件');
+    await page.waitForFunction(()=>document.querySelector('#event-count').textContent==='2件');
     const loaded=()=>page.waitForFunction(()=>document.querySelector('#source-places-state').textContent==='已读取');
     if(timing==='early')await loaded();
     const open=async()=>{
@@ -77,15 +77,15 @@ export async function runLatePlaceTable(ctx) {
     }
     await page.waitForFunction(()=>document.querySelector('[data-annual-stat="places"] b').textContent==='1');
     assert.deepEqual(await page.locator('.annual-stat b').allTextContents(),['2','1','1','0']);
-    if(timing!=='range')assert.equal((await page.textContent('#annual-new')).replace(/\s+/g,' ').trim(),'首次记录 · 1 个');
+    if(timing!=='range')assert.equal((await page.textContent('#annual-new')).replace(/\s+/g,' ').trim(),'首次记录 · 1个');
     if(timing==='range'){
      assert.equal(await page.locator('[data-annual-month], #annual-months, #annual-month-detail').count(),0,'custom places view removes the monthly chart and month detail');
-     assert.match(await page.locator('#annual-years .annual-year-bar').getAttribute('aria-label'),/^2024年，1 个地点$/,'custom places view keeps June in its natural-year summary');
+     assert.match(await page.locator('#annual-years .annual-year-bar').getAttribute('aria-label'),/^2024年，1个地点$/,'custom places view keeps June in its natural-year summary');
     }else{
      assert.ok(await page.locator('[data-annual-month]').evaluateAll(nodes=>nodes.some(node=>/(^|年)6月，1 /.test(node.getAttribute('aria-label')||''))),'June keeps its real place count in the monthly chart');
     }
     assert.equal(await page.textContent('#annual-top-places .annual-name'),'测试公园');
-    assert.match(await page.textContent('[data-annual-map-panel="china"] h3'),/1 个省份 · 1 个城市/);
+    assert.match(await page.textContent('[data-annual-map-panel="china"] h3'),/1个省份 · 1个城市/);
     assert.deepEqual(await page.locator('#annual-map').evaluate(node=>node._annualInfo.markers.map(m=>[m.name,m.days])),[['杭州',1]]);
     if(timing==='early'||timing==='range')continue;
     const download=async(reopened)=>{

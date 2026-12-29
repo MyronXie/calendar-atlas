@@ -38,7 +38,8 @@ export async function runSharedControls(ctx) {
     });
     for(const [id,...size] of sizes){
      const mobileTrip=id==='trip'&&width<=650;
-     assert.deepEqual(size,mobileTrip?[0,0,0]:[36,36,18],id+' close at '+width);
+     const mobilePreview=id==='report-preview'&&width<=650;
+     assert.deepEqual(size,mobileTrip?[0,0,0]:mobilePreview?[44,44,18]:[36,36,18],id+' close at '+width);
     }
     const hit=sel=>p.locator(sel).evaluate(b=>{
      const r=b.getBoundingClientRect();

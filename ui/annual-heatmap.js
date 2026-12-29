@@ -45,7 +45,7 @@ export function annualHeatmapLegendHtml(future = false, minCount = 0, maxCount =
     strength +
     '%"></i>' +
     count +
-    ' 件</span>'
+    '件</span>'
    );
   })
   .join('');
@@ -98,7 +98,7 @@ export function annualHeatmapPanelHtml(
      : !cell.inRange
        ? '范围外'
        : cell.count
-         ? cell.count + ' 件事件'
+         ? cell.count + '件事件'
          : '无记录';
     const active = !futureCell && cell.inRange && cell.count > 0;
     const strength = active ? (cell.strength ?? annualHeatScaleStrength(cell.count, range)) : 0;
@@ -137,9 +137,7 @@ export function annualHeatmapPanelHtml(
     '<section class="annual-heatmap"' +
     (labeled ? ' aria-label="' + E(chart.year + '年' + (month + 1) + '月活跃日历') + '"' : '') +
     '>' +
-    (labeled
-     ? '<p class="annual-heatmap-year"><b>' + chart.year + ' 年 ' + (month + 1) + ' 月</b></p>'
-     : '') +
+    (labeled ? '<p class="annual-heatmap-year"><b>' + chart.year + '年' + (month + 1) + '月</b></p>' : '') +
     '<table class="annual-heatmap-table" aria-label="' +
     E(chart.year + '年' + (month + 1) + '月日历热力图，按周一至周日排列，色块深浅和数字表示当日事件数') +
     '"><thead><tr>' +
@@ -394,7 +392,7 @@ export function annualCompactHeatmapHtml(rows, period) {
       (globalIndex === currentWeek ? ' aria-current="true"' : '') +
       ' aria-label="第 ' +
       info.numbers.map((number) => String(number).padStart(2, '0')).join('、') +
-      ' 周' +
+      '周' +
       (globalIndex === currentWeek ? '，当前周' : '') +
       '">' +
       info.html +
@@ -415,7 +413,7 @@ export function annualCompactHeatmapHtml(rows, period) {
        );
       const weekNumber = String(day.weekNumber ?? '').padStart(2, '0');
       const outside = day.inRange === false;
-      const state = outside ? '范围外' : day.future ? '未来' : day.count ? day.count + ' 件事件' : '无记录';
+      const state = outside ? '范围外' : day.future ? '未来' : day.count ? day.count + '件事件' : '无记录';
       const countText = outside || day.future ? '—' : day.count ? day.count + '件' : '0';
       const active = !outside && !day.future && day.count > 0;
       const strength = active ? (day.strength ?? annualHeatStrength(day.intensity ?? day.level)) : 0;
@@ -441,7 +439,7 @@ export function annualCompactHeatmapHtml(rows, period) {
        day.dayNum +
        '日，第 ' +
        (day.weekNumber ?? '') +
-       ' 周，' +
+       '周，' +
        state;
       return (
        '<span class="' +
@@ -508,11 +506,7 @@ export function annualMonthYearHeatmapHtml(rows, period) {
   .map(({ year, cells }) => {
    const cellsHtml = cells
     .map((cell) => {
-     const stateLabel = cell.outside
-      ? '范围外'
-      : cell.count
-        ? cell.count + ' 个活跃日'
-        : '0 个活跃日，无记录';
+     const stateLabel = cell.outside ? '范围外' : cell.count ? cell.count + '个活跃日' : '无记录';
      const label = year + '年' + (cell.month + 1) + '月，' + stateLabel;
      const strength =
       cell.state === 'active' ? annualHeatStrength(matrix.maxCount ? cell.count / matrix.maxCount : 0) : 0;
@@ -593,7 +587,7 @@ export function annualMonthYearHeatmapHtml(rows, period) {
   annualHeatScaleStrength(value, range) +
   '%"></i>' +
   value +
-  ' 天</span>';
+  '天</span>';
  const scale =
   matrix.maxCount > 0
    ? matrix.minCount === matrix.maxCount
@@ -601,7 +595,7 @@ export function annualMonthYearHeatmapHtml(rows, period) {
      : scaleValue(matrix.minCount || 1) + scaleValue(matrix.maxCount)
    : '';
  return (
-  '<div class="annual-heatmap-panel annual-year-heatmap annual-month-year-heatmap"><div class="annual-month-year-grid" role="grid" aria-label="活跃热力图，横轴 12 个月，纵轴年份；每格为该年月的活跃天数"><div class="annual-month-year-row annual-month-year-head" role="row" aria-hidden="true"><span class="annual-month-year-label">年&#92;月</span>' +
+  '<div class="annual-heatmap-panel annual-year-heatmap annual-month-year-heatmap"><div class="annual-month-year-grid" role="grid" aria-label="活跃热力图，横轴12个月，纵轴年份；每格为该年月的活跃天数"><div class="annual-month-year-row annual-month-year-head" role="row" aria-hidden="true"><span class="annual-month-year-label">年&#92;月</span>' +
   monthLabels +
   '</div>' +
   rowsHtml +

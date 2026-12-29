@@ -69,7 +69,7 @@ export function createEventsView(deps) {
   const statusEl = $('filter-status');
   if (statusEl) {
    const dayCount = new Set(rows.map((row) => dateInputValue(row.day))).size;
-   statusEl.textContent = '共 ' + filtered.length + ' 件事件，涉及 ' + dayCount + ' 天';
+   statusEl.textContent = '共' + filtered.length + '件事件，涉及' + dayCount + '天';
   }
   const forcePlaces = appliedCriteria.some(
    (c) =>
@@ -109,7 +109,7 @@ export function createEventsView(deps) {
      !allDay && endDay !== day
       ? Math.round((Date.parse(endDay + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / 86400000) + 1
       : 1;
-    const spanLabel = spanDays > 1 ? '<small class="event-span">共 ' + spanDays + ' 天</small>' : '';
+    const spanLabel = spanDays > 1 ? '<small class="event-span">共' + spanDays + '天</small>' : '';
     const activity = eventActivity(event);
     const icon = activityIcon(activity?.label);
     const activitySelected =

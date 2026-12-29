@@ -37,7 +37,7 @@ export function createMapIcons({ $, getMap, entityIcon, getBaseCoords, normalize
   return L.divIcon({
    className: 'place-cluster',
    iconSize: [size, size],
-   html: '<span aria-label="' + count + ' 个地点">' + count + '</span>',
+   html: '<span aria-label="' + count + '个地点">' + count + '</span>',
   });
  }
  function placeVisitIcon(glyph, precision = 'exact') {

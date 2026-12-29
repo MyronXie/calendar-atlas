@@ -170,7 +170,7 @@ export function createMapShanghai(deps) {
    markerNames.set(marker, name);
    bindMapVisit(
     marker,
-    name + ' · ' + count + ' 次',
+    name + ' · ' + count + '次',
     () => setEntityFilter('places', name),
     () => ({ name, count, names: new Set([name]) }),
    );

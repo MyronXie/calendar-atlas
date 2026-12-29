@@ -354,7 +354,7 @@ export function createPlaceInsights({
    count > 0
     ? [
        city ? '<span class="place-meta-city">' + E(city) + '</span>' : '',
-       '<span class="place-meta-count' + mark('count') + '">' + count + ' 次</span>',
+       '<span class="place-meta-count' + mark('count') + '">' + count + '次</span>',
        sameDate
         ? '<span class="place-meta-date' +
           (sortKey === 'first' || sortKey === 'last' ? ' is-active' : '') +
@@ -389,7 +389,7 @@ export function createPlaceInsights({
   const address = row.address ? joinedAddress(row, city) : '';
   const fullText = [
    city,
-   count > 0 ? count + ' 次' : zeroLabel,
+   count > 0 ? count + '次' : zeroLabel,
    firstStamp ? '首次 ' + formatLocalFullDate(row.first) : '',
    lastStamp ? '最近 ' + formatLocalFullDate(row.last) : '',
    address,
@@ -646,7 +646,7 @@ export function createPlaceInsights({
    summary +
    '<div class="partner-detail-section-head"><h4 class="places-related-heading"><strong>相关事件：</strong>' +
    events.length +
-   ' 件</h4></div>' +
+   '件</h4></div>' +
    '<div class="places-events">' +
    eventsHtml +
    '</div></section></div>';
@@ -687,7 +687,7 @@ export function createPlaceInsights({
      if (parent && parent !== row.name)
       title += ' <span class="places-region-parent">(' + E(parent) + ')</span>';
      title += '</span>';
-     const detail = row.places + ' 个地点 · ' + row.count + ' 次';
+     const detail = row.places + '个地点 · ' + row.count + '次';
      return (
       '<div class="places-item"><button type="button" class="places-main" data-insight-region-drill="' +
       E(row.id) +
@@ -901,7 +901,7 @@ export function createPlaceInsights({
   return (
    '<div class="place-search-scope" role="status">全部地点库 · ' +
    matched.length +
-   ' 个地点</div>' +
+   '个地点</div>' +
    visible.map(searchResultItem).join('') +
    (matched.length > searchLimit
     ? '<button type="button" class="places-more" data-insight-more-search>加载更多搜索结果（剩余 ' +
@@ -1033,7 +1033,7 @@ export function createPlaceInsights({
       '</span> / <span class="count-total">' +
       totalPlaces +
       '</span> 个'
-    : totalPlaces + ' 个';
+    : totalPlaces + '个';
   let content = '';
   let renderedGroups = new Map();
   if (showGroups) {

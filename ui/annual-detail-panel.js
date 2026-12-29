@@ -203,7 +203,7 @@ export function createAnnualDetailPanel({
      .join('') +
     '</ul>';
   }
-  return '<h4 id="annual-month-detail-title" class="sr-only">' + E(month + 1 + ' 月' + id) + '</h4>' + body;
+  return '<h4 id="annual-month-detail-title" class="sr-only">' + E(month + 1 + '月' + id) + '</h4>' + body;
  }
  const annualMonthDetailMemory = new Map();
  const annualFocusAttributes = {
@@ -337,7 +337,7 @@ export function createAnnualDetailPanel({
      .map((year, index) => {
       const value = values[index] || 0;
       const label = String(value);
-      const fullLabel = year + '年，' + value + ' ' + unit;
+      const fullLabel = year + '年，' + value + unit;
       const shortYear = "'" + String(year).slice(-2);
       return (
        '<button type="button" class="annual-year-bar" data-annual-year="' +
@@ -543,11 +543,11 @@ export function createAnnualDetailPanel({
    yearDetailEl.innerHTML =
     '<div class="annual-year-detail-head"><h4>' +
     openYear +
-    ' 年逐月统计</h4><button type="button" class="annual-year-detail-close" data-annual-year-close aria-label="收起 ' +
+    '年逐月统计</h4><button type="button" class="annual-year-detail-close" data-annual-year-close aria-label="收起 ' +
     openYear +
-    ' 年逐月统计">收起</button></div><table class="annual-year-month-table"><caption class="sr-only">' +
+    '年逐月统计">收起</button></div><table class="annual-year-month-table"><caption class="sr-only">' +
     openYear +
-    ' 年各月事件、天数、地点和同伴统计，范围外月份与零值月份分别标记</caption><thead><tr><th scope="col">月份</th>' +
+    '年各月事件、天数、地点和同伴统计，范围外月份与零值月份分别标记</caption><thead><tr><th scope="col">月份</th>' +
     columns.map(([, label]) => '<th scope="col">' + label + '</th>').join('') +
     '</tr></thead><tbody>' +
     rowsHtml +
@@ -588,7 +588,7 @@ export function createAnnualDetailPanel({
     .map((year, index) => {
      const value = values[index] || 0;
      const label = String(value);
-     const fullLabel = year + '年，' + value + ' ' + unit;
+     const fullLabel = year + '年，' + value + unit;
      const shortYear = "'" + String(year).slice(-2);
      return (
       '<button type="button" class="annual-year-bar" data-annual-year="' +
@@ -798,7 +798,7 @@ export function createAnnualDetailPanel({
       performanceCounts
        .map(([label, count]) => {
         const icon = activityIcon(label);
-        const labelText = label + ' ' + count + ' 次';
+        const labelText = label + ' ' + count + '次';
         return (
          '<span class="annual-performance-stat" role="listitem" title="' +
          E(labelText) +
@@ -883,7 +883,7 @@ export function createAnnualDetailPanel({
       annualMetricMeta.days.sideTitle +
       '</h4></div><span class="sr-only">活跃热力图，共 ' +
       total +
-      ' 个活跃日</span>' +
+      '个活跃日</span>' +
       (heatmap || '<p class="annual-detail-note">此范围内没有活跃日。</p>'),
     };
    },
@@ -906,7 +906,7 @@ export function createAnnualDetailPanel({
      firstRecords =
       '<section class="annual-first-places" aria-labelledby="annual-new"><div class="annual-side-head"><h4 id="annual-new"><span>首次记录</span> <span aria-hidden="true">·</span> <span class="header-count">' +
       newCount +
-      ' 个</span></h4></div><div class="places-list">' +
+      '个</span></h4></div><div class="places-list">' +
       items +
       '</div></section>';
     }
@@ -949,7 +949,7 @@ export function createAnnualDetailPanel({
         '" data-annual-partner="' +
         E(entry.name) +
         '" aria-haspopup="dialog" aria-controls="partner-detail-dialog" aria-label="' +
-        E(entry.name + '，同行 ' + entry.count + ' 次，查看同伴详情') +
+        E(entry.name + '，同行 ' + entry.count + '次，查看同伴详情') +
         '" title="' +
         E(entry.name + ' ' + entry.count) +
         '"><strong class="annual-partner-name">' +
@@ -1011,7 +1011,7 @@ export function createAnnualDetailPanel({
        index +
        '" aria-controls="annual-drilldown"><span class="sr-only">第 ' +
        rank +
-       ' 名</span>' +
+       '名</span>' +
        mark +
        '<span class="annual-name" title="' +
        E(name) +

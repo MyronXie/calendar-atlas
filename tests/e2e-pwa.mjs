@@ -233,10 +233,10 @@ try{
  assert.equal(await partnerDialog.locator('#partner-detail-filter').getAttribute('aria-label'),'筛选同伴');
  const partnerText=await partnerDialog.locator('#partner-detail-body').innerText();
  assert.ok(partnerText.indexOf('相关事件：')>=0&&partnerText.indexOf('相关事件：')<partnerText.indexOf('相关地点：'),'common events come before common places');
- assert.match(await partnerDialog.locator('#partner-events-title').textContent(),/^相关事件：\d+ 件$/);
+ assert.match(await partnerDialog.locator('#partner-events-title').textContent(),/^相关事件：\d+件$/);
  assert.match(await partnerDialog.locator('.places-detail-range').textContent(),/^2026\/01\/01 至 \d{4}\/\d{2}\/\d{2}$/);
  assert.deepEqual(await partnerDialog.locator('[data-partner-scope]').allTextContents(),['当前','全库']);
- assert.match(await partnerDialog.locator('#partner-places-title').textContent(),/^相关地点：\d+ 个$/);
+ assert.match(await partnerDialog.locator('#partner-places-title').textContent(),/^相关地点：\d+个$/);
  assert.equal(await partnerDialog.locator('[data-partner-more]').count(),0,'small partner lists show no load-more button');
  for(const kind of ['place','event']){
   const child=partnerDialog.locator('[data-partner-'+kind+']').first();

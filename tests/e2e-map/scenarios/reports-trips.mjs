@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 // Mobile report headings, trips and narrow layout (full tier).
 // Extracted from the former monolithic tests/e2e-map.mjs; behavior and ordering are unchanged.
 export async function runReportsTrips(ctx) {
- const {browser,capture,fixture,port,previewReady,setPlaceSearch} = ctx;
+ const {browser,capture,fixture,guardExternal,port,previewReady,setPlaceSearch} = ctx;
  // --- Mobile report headings and state across primary tabs ---
  const reports=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
  const longTripTitle='长标题用来确认窄屏行程标题完整可读之旅';
- const tripFixtures=[['20260104','20260107','测试甲之旅'],['20250104','20250107','测试乙之旅'],['20240104','20240107',longTripTitle]]
+ const tripFixtures=[['20260104','20260107','测试甲之旅'],['20250104','20250107','测试乙之旅'],['20240104','20240107',longTripTitle],['20230110','20230111','测试单日之旅']]
   .flatMap(([start,end,title])=>['BEGIN:VEVENT','UID:'+start,'DTSTART;VALUE=DATE:'+start,
    'DTEND;VALUE=DATE:'+end,'SUMMARY:'+title,'LOCATION:Museum',
    'DESCRIPTION:Day 1\\nPlace: Museum\\nDay 2\\nPlace: Park','END:VEVENT']).join('\r\n');
@@ -25,6 +25,35 @@ export async function runReportsTrips(ctx) {
  const earlier=reports.locator('#trip-prev'),later=reports.locator('#trip-next');
  assert.ok(await later.isDisabled()&&await earlier.isEnabled());
  assert.ok(await reports.locator('#trip-close').isHidden());
+ const tripHeader=await reports.evaluate(()=>{
+  const box=selector=>{const node=document.querySelector(selector);if(!node)return null;const r=node.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,center:r.x+r.width/2,right:r.right};};
+  return {drawer:box('#toggle-drawer'),homeSettings:box('#toggle-settings'),share:box('#trip-share'),settings:box('#trip-settings'),prev:box('#trip-prev'),next:box('#trip-next'),title:box('.trip-title-choice'),dialog:box('#trip-dialog')};
+ });
+ assert.ok(tripHeader.share&&tripHeader.drawer&&Math.abs(tripHeader.share.x-tripHeader.drawer.x)<=1,'trip share sits at the home ranking left position');
+ assert.ok(tripHeader.settings&&tripHeader.homeSettings&&Math.abs(tripHeader.settings.right-tripHeader.homeSettings.right)<=1,'trip settings reuses the right-side app settings position');
+ assert.ok(Math.abs(tripHeader.title.center-tripHeader.dialog.center)<=3,'trip title stays centered on mobile');
+ for(const key of ['share','settings','prev','next']){
+  assert.ok(tripHeader[key]&&tripHeader[key].w>=44&&tripHeader[key].h>=44,key+' trip control meets the ~44px touch target');
+ }
+ await reports.locator('#trip-settings').tap();
+ await reports.waitForFunction(()=>document.body.classList.contains('settings-open'));
+ const tripSettingsOpen=await reports.evaluate(()=>{
+  const drawer=document.querySelector('#settings-drawer'),close=document.querySelector('#close-settings-drawer'),dialog=document.querySelector('#trip-dialog');
+  return {insideDrawer:drawer.parentElement===dialog,insideClose:close.parentElement===dialog,visible:getComputedStyle(drawer).visibility==='visible'&&drawer.getBoundingClientRect().width>0,focusInside:drawer.contains(document.activeElement),expanded:document.querySelector('#trip-settings').getAttribute('aria-expanded')};
+ });
+ assert.deepEqual(tripSettingsOpen,{insideDrawer:true,insideClose:true,visible:true,focusInside:true,expanded:'true'},'trip settings opens the full app settings drawer above the trip page');
+ await reports.locator('[data-settings-panel="appearance"]').click();
+ assert.ok(await reports.locator('#settings-drawer [data-content="appearance"]').isVisible(),'settings tabs remain operable from the trip header');
+ await reports.locator('#close-settings-drawer').click();
+ await reports.waitForFunction(()=>!document.body.classList.contains('settings-open'));
+ const tripSettingsClosed=await reports.evaluate(()=>({dialogOpen:document.querySelector('#trip-dialog').open,drawerInBody:document.querySelector('#settings-drawer').parentElement===document.body,closeInBody:document.querySelector('#close-settings-drawer').parentElement===document.body,focus:document.activeElement?.id,expanded:document.querySelector('#trip-settings').getAttribute('aria-expanded')}));
+ assert.deepEqual(tripSettingsClosed,{dialogOpen:true,drawerInBody:true,closeInBody:true,focus:'trip-settings',expanded:'false'},'closing trip settings returns to the trip page with focus on the settings button');
+ await reports.locator('#trip-share').click();
+ await reports.locator('#report-preview-dialog[open]').waitFor();
+ await reports.locator('#report-preview-close').waitFor();
+ await reports.locator('#report-preview-close').click();
+ await reports.locator('#report-preview-dialog').waitFor({state:'hidden'});
+ assert.equal(await reports.evaluate(()=>document.activeElement?.id),'trip-share','closing trip preview restores focus to the share button');
  await reportTab('trips','home').tap();
  await reports.locator('#trip-dialog').waitFor({state:'hidden'});
  await reports.locator('#events').waitFor();
@@ -33,7 +62,12 @@ export async function runReportsTrips(ctx) {
  await earlier.tap();
  assert.equal(await tripHeading.textContent(),'测试乙之旅');
  await earlier.tap();
+ assert.equal(await tripHeading.textContent(),longTripTitle);
+ assert.ok(await earlier.isEnabled()&&await later.isEnabled());
+ await earlier.tap();
+ assert.equal(await tripHeading.textContent(),'测试单日之旅');
  assert.ok(await earlier.isDisabled()&&await later.isEnabled());
+ await later.tap();
  assert.equal(await tripHeading.textContent(),longTripTitle);
  await later.tap();
  await later.tap();
@@ -161,6 +195,35 @@ export async function runReportsTrips(ctx) {
  assert.ok(Math.abs(tripSticky.secondTop)<2,'the next day heading takes over at the top');
  assert.ok(tripSticky.previousBottom<=1,'the finished day heading scrolls out instead of overlapping');
  // Restore the previous single-day selection so resuming later keeps day 1 active.
+ const singleIndex=await reports.locator('#trip-choice option').evaluateAll(options=>options.findIndex(option=>option.textContent.startsWith('测试单日之旅')));
+ assert.ok(singleIndex>=0,'single-day trip is selectable');
+ await reports.locator('#trip-choice').selectOption({index:singleIndex});
+ const singleTrip=await reports.evaluate(()=>{
+  const list=document.querySelector('#trip-locations');
+  const summary=document.querySelector('#trip-summary');
+  const group=list.querySelector('.trip-group');
+  const summaryStyle=group?getComputedStyle(group.querySelector('summary')):null;
+  const stop=list.querySelector('.trip-stop');
+  const name=stop?.querySelector('.detail-text-action')?.getBoundingClientRect();
+  const eye=stop?.querySelector('.trip-place-toggle')?.getBoundingClientRect();
+  const label=group?.querySelector('.trip-group-label')?.textContent.trim();
+  const count=group?.querySelector('.trip-group-count')?.textContent.trim();
+   return {heading:document.querySelector('#trip-choice-title').textContent,summaryHidden:summary.hidden,summaryText:summary.textContent.trim(),groups:list.querySelectorAll('.trip-group').length,label,count,sticky:summaryStyle?.position,summaryLabelX:group?.querySelector('.trip-group-label')?.getBoundingClientRect().x,stopNameX:name?.x,eyeW:eye?.width,eyeH:eye?.height,rowH:stop?.getBoundingClientRect().height};
+ });
+ assert.equal(singleTrip.heading,'测试单日之旅');
+ assert.equal(singleTrip.summaryHidden,true,'single-day trip does not repeat a date container without partners');
+ assert.equal(singleTrip.summaryText,'');
+ assert.equal(singleTrip.groups,1);
+ assert.equal(singleTrip.label,'1月10日（周二）','single-day heading omits the day ordinal');
+ assert.equal(singleTrip.count,'2个地点');
+ assert.equal(singleTrip.sticky,'sticky');
+ assert.ok(singleTrip.eyeW>=44&&singleTrip.eyeH>=44,'trip eye toggle meets the ~44px touch target');
+ assert.ok(
+   singleTrip.rowH>=44&&Math.abs(singleTrip.stopNameX-singleTrip.summaryLabelX)<=1,
+  'trip place rows align with the day summary inset '+
+    JSON.stringify({rowH:singleTrip.rowH,stopNameX:singleTrip.stopNameX,summaryLabelX:singleTrip.summaryLabelX,eyeW:singleTrip.eyeW,eyeH:singleTrip.eyeH}),
+ );
+ await reports.locator('#trip-choice').selectOption({index:1});
  await reports.locator('[data-trip-day="1"]').click();
  await reportTab('trips','annual').click();
  await reports.waitForFunction(()=>document.querySelector('#annual-year-select')?.disabled===false,null,{timeout:15000});
@@ -170,6 +233,34 @@ export async function runReportsTrips(ctx) {
  assert.equal(annualFocus.pressed,0,'review opens on the overview without a selected metric tab');
  const review=reports.locator('#annual-review');
  const heading=review.locator('.report-page-heading');
+ const annualHeader=await reports.evaluate(()=>{
+  const box=selector=>{const node=document.querySelector(selector);if(!node)return null;const r=node.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,center:r.x+r.width/2,right:r.right};};
+  return {drawer:box('#toggle-drawer'),homeSettings:box('#toggle-settings'),share:box('#annual-export'),settings:box('#annual-settings'),prev:box('#annual-prev'),next:box('#annual-next'),title:box('#annual-year-select'),year:box('.annual-year'),dialog:box('#annual-review')};
+ });
+ assert.ok(annualHeader.share&&annualHeader.drawer&&Math.abs(annualHeader.share.x-annualHeader.drawer.x)<=1,'annual share sits at the home ranking left position');
+ assert.ok(annualHeader.settings&&annualHeader.homeSettings&&Math.abs(annualHeader.settings.right-annualHeader.homeSettings.right)<=1,'annual settings reuses the right-side app settings position');
+ assert.ok(Math.abs(annualHeader.year.center-annualHeader.dialog.center)<=3,'annual title stays centered on mobile');
+ for(const key of ['share','settings','prev','next']){
+  assert.ok(annualHeader[key]&&annualHeader[key].w>=44&&annualHeader[key].h>=44,key+' annual control meets the ~44px touch target');
+ }
+ await reports.locator('#annual-settings').tap();
+ await reports.waitForFunction(()=>document.body.classList.contains('settings-open'));
+ const annualSettingsOpen=await reports.evaluate(()=>{
+  const drawer=document.querySelector('#settings-drawer'),close=document.querySelector('#close-settings-drawer'),dialog=document.querySelector('#annual-review');
+  return {insideDrawer:drawer.parentElement===dialog,insideClose:close.parentElement===dialog,visible:getComputedStyle(drawer).visibility==='visible'&&drawer.getBoundingClientRect().width>0,focusInside:drawer.contains(document.activeElement),expanded:document.querySelector('#annual-settings').getAttribute('aria-expanded')};
+ });
+ assert.deepEqual(annualSettingsOpen,{insideDrawer:true,insideClose:true,visible:true,focusInside:true,expanded:'true'},'annual settings opens the full app settings drawer above the annual page');
+ await reports.keyboard.press('Escape');
+ await reports.waitForFunction(()=>!document.body.classList.contains('settings-open'));
+ const annualSettingsClosed=await reports.evaluate(()=>({dialogOpen:document.querySelector('#annual-review').open,drawerInBody:document.querySelector('#settings-drawer').parentElement===document.body,closeInBody:document.querySelector('#close-settings-drawer').parentElement===document.body,focus:document.activeElement?.id,expanded:document.querySelector('#annual-settings').getAttribute('aria-expanded')}));
+ assert.deepEqual(annualSettingsClosed,{dialogOpen:true,drawerInBody:true,closeInBody:true,focus:'annual-settings',expanded:'false'},'Escape closes annual settings only and returns focus to the annual page settings button');
+ await reports.locator('#annual-export').click();
+ await reports.locator('#report-preview-dialog[open]').waitFor();
+ await previewReady(reports,1080,1080,'数据洞察');
+ assert.match(await reports.locator('#report-preview-position').textContent(),/数据洞察/,'annual header share opens the annual data insight preview');
+ await reports.locator('#report-preview-close').click();
+ await reports.locator('#report-preview-dialog').waitFor({state:'hidden'});
+ assert.equal(await reports.evaluate(()=>document.activeElement?.id),'annual-export','closing annual preview restores focus to the share button');
  await review.locator('[data-annual-stat="places"]').click();
  await review.locator('#annual-body canvas').first().waitFor();
  assert.equal(await heading.locator('.mobile-report-title').count(),0);
@@ -243,7 +334,8 @@ export async function runReportsTrips(ctx) {
  await reports.setViewportSize({width:320,height:700});
  const yearBox=await heading.locator('#annual-year-select').boundingBox();
  const actionBox=await heading.locator('#annual-export').boundingBox();
- assert.ok(yearBox.x+yearBox.width<=actionBox.x && Math.abs(yearBox.y-actionBox.y)<10);
+ const settingsBox=await heading.locator('#annual-settings').boundingBox();
+ assert.ok(actionBox.x+actionBox.width<=yearBox.x && yearBox.x+yearBox.width<=settingsBox.x && Math.abs(yearBox.y-actionBox.y)<12,'320px review header keeps share left, title center and settings right');
  assert.ok(await reports.locator('.report-download-label').evaluate(el=>getComputedStyle(el).display==='none'));
  await reportTab('annual','places').click();
  assert.equal(await reportTab('home','places').getAttribute('aria-current'),'page');
@@ -318,4 +410,115 @@ export async function runReportsTrips(ctx) {
  await narrow.locator('#events .event').first().waitFor();
  assert.equal(await narrow.evaluate(()=>document.documentElement.scrollWidth),320);
  await narrow.close();
+
+ // Day tabs: a five-day trip shows overview and all five dates at 320/390 without clipping,
+ // while longer trips keep horizontal scrolling, readable tab widths and auto-located selection.
+ const tripBlock=(uid,start,end,title,places)=>['BEGIN:VEVENT','UID:'+uid,'DTSTART;VALUE=DATE:'+start,
+  'DTEND;VALUE=DATE:'+end,'SUMMARY:'+title,'LOCATION:'+places[0],
+  'DESCRIPTION:'+places.map((place,index)=>(index?'\\n':'')+'Day '+(index+1)+'\\nPlace: '+place).join(''),'END:VEVENT'].join('\r\n');
+ const tabTrips=[
+  tripBlock('tabs-five','20260501','20260506','测试五日之旅',['Museum','Park','Museum','Park','Museum']),
+  tripBlock('tabs-cross','20251229','20260103','测试跨年五日之旅',['Museum','Park','Museum','Park','Museum']),
+  tripBlock('tabs-long','20260601','20260611','测试十日之旅',Array.from({length:10},(_,index)=>index%2?'Park':'Museum')),
+ ].join('\r\n');
+ const tabsFixture=fixture.replace('END:VCALENDAR',tabTrips+'\r\nEND:VCALENDAR');
+ const tabsPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
+ await tabsPage.clock.setFixedTime(new Date(2026,5,14,12));
+ await guardExternal(tabsPage);
+ await tabsPage.route('**/api/calendar',route=>route.fulfill({contentType:'text/calendar',body:tabsFixture}));
+ await tabsPage.goto('http://127.0.0.1:'+port+'/');
+ await tabsPage.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false);
+ await tabsPage.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="trips"]').click();
+ await tabsPage.locator('#trip-dialog[open]').waitFor();
+ await tabsPage.locator('#trip-locations .trip-group').first().waitFor();
+ const readTabs=()=>tabsPage.evaluate(()=>{
+  const nav=document.querySelector('#trip-day-nav'),tabs=document.querySelector('#trip-day-tabs');
+  const navRect=nav.getBoundingClientRect();
+  const buttons=[...tabs.querySelectorAll('button')].map(button=>{
+   const rect=button.getBoundingClientRect();
+   const short=button.querySelector('.trip-date-short')?.getBoundingClientRect();
+   return {label:button.getAttribute('aria-label')||button.textContent.trim(),active:button.classList.contains('active'),
+    pressed:button.getAttribute('aria-pressed'),left:rect.left,right:rect.right,width:rect.width,
+    inside:rect.left>=navRect.left-1&&rect.right<=navRect.right+1,
+    clipped:button.scrollWidth>button.clientWidth+1||Boolean(short&&short.width&&(short.left<rect.left-0.5||short.right>rect.right+0.5))};
+  });
+  const active=buttons.find(button=>button.active);
+  const indicator=getComputedStyle(tabs,'::before');
+  return {clientWidth:nav.clientWidth,scrollWidth:nav.scrollWidth,scrollLeft:nav.scrollLeft,buttons,active,
+   overlap:buttons.slice(1).some((button,index)=>buttons[index].right>button.left+0.5),
+   indicatorWidth:parseFloat(indicator.width),indicatorTransform:indicator.transform};
+ });
+ const chooseTrip=async prefix=>{
+  const index=await tabsPage.locator('#trip-choice option').evaluateAll((options,prefix)=>options.findIndex(option=>option.textContent.startsWith(prefix)),prefix);
+  assert.ok(index>=0,prefix+' is selectable');
+  await tabsPage.locator('#trip-choice').selectOption({index});
+  await tabsPage.waitForFunction(prefix=>document.querySelector('#trip-choice-title')?.textContent===prefix,prefix);
+  await tabsPage.waitForTimeout(160);
+ };
+ await chooseTrip('测试五日之旅');
+ let tabState=await readTabs();
+ assert.equal(tabState.buttons.length,6,'five-day trip shows overview and five dates');
+ assert.ok(tabState.scrollWidth<=tabState.clientWidth+1,'five-day tabs fit at 390');
+ assert.ok(tabState.buttons.every(button=>button.inside&&!button.clipped),'all five dates are fully visible at 390');
+ assert.ok(!tabState.overlap,'five-day tabs do not overlap');
+ assert.ok(tabState.active?.inside&&tabState.active.pressed==='true','selected overview stays visible');
+ await tabsPage.locator('#trip-day-tabs button').last().click();
+ await tabsPage.waitForTimeout(160);
+ tabState=await readTabs();
+ assert.ok(tabState.active?.label.includes('第5天')&&tabState.active.label.includes('5月5日'),'fifth day is selectable');
+ assert.ok(tabState.active.inside&&tabState.active.pressed==='true','selected fifth day stays visible');
+ assert.ok(Math.abs(tabState.indicatorWidth-tabState.active.width)<=1.5,'selected indicator covers the active day tab');
+ assert.notEqual(tabState.indicatorTransform,'matrix(1, 0, 0, 1, 0, 0)','selected indicator moves to the active day tab');
+ await chooseTrip('测试跨年五日之旅');
+ tabState=await readTabs();
+ assert.ok(tabState.scrollWidth<=tabState.clientWidth+1&&tabState.buttons.every(button=>button.inside&&!button.clipped),'double-digit month and day tabs fit fully at 390');
+ assert.ok(tabState.buttons.some(button=>button.label.includes('12月29日'))&&tabState.buttons.some(button=>button.label.includes('1月2日')),'cross-year double-digit dates render');
+ await tabsPage.locator('#trip-day-tabs button').nth(1).click();
+ await tabsPage.waitForTimeout(140);
+ tabState=await readTabs();
+ assert.ok(tabState.active?.label.includes('12月29日')&&tabState.active.inside&&tabState.active.pressed==='true','double-digit day tab stays selected and visible');
+ await chooseTrip('测试十日之旅');
+ tabState=await readTabs();
+ assert.ok(tabState.scrollWidth>tabState.clientWidth+1,'long trip keeps horizontal scrolling');
+ assert.ok(tabState.buttons.every(button=>button.width>=62),'long trip tabs keep readable minimum width');
+ const lastLongTab=tabState.buttons.length-1;
+ assert.ok(!tabState.buttons[lastLongTab].inside,'last long-trip day starts offscreen');
+ await tabsPage.locator('#trip-day-tabs button').last().click();
+ await tabsPage.waitForTimeout(180);
+ tabState=await readTabs();
+ assert.ok(tabState.scrollLeft>0,'selecting the last long-trip day auto-scrolls the tab bar');
+ assert.equal(tabState.buttons[lastLongTab].active,true);
+ assert.ok(tabState.buttons[lastLongTab].inside&&tabState.buttons[lastLongTab].pressed==='true','auto-located selected day is fully visible');
+ await chooseTrip('测试五日之旅');
+ await chooseTrip('测试十日之旅');
+ tabState=await readTabs();
+ assert.ok(tabState.scrollWidth>tabState.clientWidth+1&&tabState.buttons.every(button=>button.width>=62),'switching trips preserves long-trip scrolling and tab width');
+ await tabsPage.setViewportSize({width:320,height:700});
+ await tabsPage.waitForTimeout(160);
+ await chooseTrip('测试五日之旅');
+ tabState=await readTabs();
+ assert.ok(tabState.scrollWidth<=tabState.clientWidth+1,'five-day tabs fit at 320');
+ assert.ok(tabState.buttons.every(button=>button.inside&&!button.clipped),'all five dates are fully visible at 320');
+ assert.ok(!tabState.overlap,'320px tabs do not overlap');
+ await tabsPage.locator('#trip-day-tabs button').last().click();
+ await tabsPage.waitForTimeout(150);
+ tabState=await readTabs();
+ assert.ok(tabState.active?.label.includes('第5天')&&tabState.active.inside&&tabState.active.pressed==='true','selected fifth day stays visible at 320');
+ await chooseTrip('测试跨年五日之旅');
+ tabState=await readTabs();
+ assert.ok(tabState.scrollWidth<=tabState.clientWidth+1&&tabState.buttons.every(button=>button.inside&&!button.clipped),'double-digit month and day tabs fit fully at 320');
+ await tabsPage.emulateMedia({colorScheme:'dark'});
+ tabState=await readTabs();
+ assert.ok(tabState.scrollWidth<=tabState.clientWidth+1&&tabState.buttons.every(button=>button.inside&&!button.clipped),'five-day tabs stay fully visible in dark mode at 320');
+ await tabsPage.emulateMedia({colorScheme:'light'});
+ await tabsPage.setViewportSize({width:1280,height:900});
+ await tabsPage.waitForTimeout(180);
+ await chooseTrip('测试五日之旅');
+ tabState=await readTabs();
+ assert.equal(tabState.buttons.length,6,'desktop five-day trip keeps overview and five dates');
+ assert.ok(tabState.buttons.every(button=>button.inside)&&!tabState.overlap,'desktop five-day tabs stay fully visible without overlap');
+ await chooseTrip('测试十日之旅');
+ tabState=await readTabs();
+ assert.ok(tabState.scrollWidth>tabState.clientWidth+1&&tabState.buttons.every(button=>button.width>=72),'desktop long trip keeps scrolling and readable width');
+ await tabsPage.close();
 }

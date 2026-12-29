@@ -6,11 +6,12 @@ const escapeHtml = (value) =>
   (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch],
  );
 
-export function tripDayLabel(day) {
+export function tripDayLabel(day, single = false) {
  if (day.number === null) return day.label;
  const [, month, date] = day.label.split('-').map(Number);
  const weekday = '日一二三四五六'[new Date(day.label + 'T00:00:00Z').getUTCDay()];
- return '第 ' + day.number + ' 天 · ' + month + ' 月 ' + date + ' 日（周' + weekday + '）';
+ const dateLabel = month + '月' + date + '日（周' + weekday + '）';
+ return single ? dateLabel : '第' + day.number + '天 · ' + dateLabel;
 }
 export function tripTabLabel(day) {
  if (day.number === null) return escapeHtml(day.label);

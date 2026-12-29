@@ -248,9 +248,9 @@ export async function runGhInline(ctx) {
       },
      };
     });
-    if(!locationHeadings.titles.firstRecord.missing)assert.match(locationHeadings.titles.firstRecord.text,/^首次记录 · \d+ 个$/,'first-record title includes its count');
-    assert.match(locationHeadings.titles.china.text,/^全国足迹 · \d+ 个省份 · \d+ 个城市$/,'national map title includes its counts');
-    if(!locationHeadings.titles.shanghai.missing)assert.match(locationHeadings.titles.shanghai.text,/^上海足迹 · \d+ 个地点$/,'Shanghai map title includes its count');
+    if(!locationHeadings.titles.firstRecord.missing)assert.match(locationHeadings.titles.firstRecord.text,/^首次记录 · \d+个$/,'first-record title includes its count');
+    assert.match(locationHeadings.titles.china.text,/^全国足迹 · \d+个省份 · \d+个城市$/,'national map title includes its counts');
+    if(!locationHeadings.titles.shanghai.missing)assert.match(locationHeadings.titles.shanghai.text,/^上海足迹 · \d+个地点$/,'Shanghai map title includes its count');
     for(const title of Object.values(locationHeadings.titles).filter(title=>!title.missing)){
      assert.ok(!title.missing,'location title is a collapsible heading: '+title.selector);
      for(const key of ['fontSize','fontWeight','color','gap','lineHeight','paddingTop','paddingBottom','countColor','countSize','countWeight','arrowColor','arrowWidth','arrowHeight']){
@@ -258,7 +258,7 @@ export async function runGhInline(ctx) {
      }
     }
     if(!locationHeadings.titles.global.missing){
-     assert.match(locationHeadings.titles.global.text,/^全球足迹 · \d+ 个国家$/,'global map title includes its country count');
+     assert.match(locationHeadings.titles.global.text,/^全球足迹 · \d+个国家$/,'global map title includes its country count');
     }
     await capture(page,'location-titles');
     await click('[data-annual-stat="places"]');

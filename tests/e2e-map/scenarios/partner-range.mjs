@@ -30,9 +30,9 @@ export async function runPartnerRange(ctx) {
      await page.locator('[data-annual-partner="跨年同伴"]').click();
       const crossTitle=page.locator('#partner-events-title');
       await crossTitle.waitFor();
-      assert.equal((await crossTitle.textContent()).trim(),'相关事件：2 件','partner event title drops the trailing time range');
+      assert.equal((await crossTitle.textContent()).trim(),'相关事件：2件','partner event title drops the trailing time range');
       assert.equal((await page.locator('#partner-detail-body .places-detail-range').textContent()).trim(),'2023/12/31 至 2024/01/02','cross-year partner range keeps both years in the unified summary');
-      assert.equal((await page.locator('#partner-places-title').textContent()).trim(),'相关地点：2 个','partner places show the distinct place total');
+      assert.equal((await page.locator('#partner-places-title').textContent()).trim(),'相关地点：2个','partner places show the distinct place total');
       assert.deepEqual((await page.locator('#partner-detail-body [data-partner-scope]').allTextContents()).map(text=>text.trim()),['当前','全库'],'partner dialog offers only current and full-library scopes');
       assert.equal(await page.locator('#partner-detail-body [data-partner-scope="current"]').getAttribute('aria-pressed'),'true','partner dialog defaults to current scope');
       assert.deepEqual((await page.locator('#partner-events-list time').allTextContents()).map(text=>text.trim()),['\x2724/01/02','\x2723/12/31'],'partner event rows use the right single quote with two-digit years');
@@ -54,9 +54,9 @@ export async function runPartnerRange(ctx) {
      await page.locator('[data-annual-partner="单日同伴"]').click();
       const singleTitle=page.locator('#partner-events-title');
       await singleTitle.waitFor();
-      assert.equal((await singleTitle.textContent()).trim(),'相关事件：1 件','single-day partner event title keeps the real count');
+      assert.equal((await singleTitle.textContent()).trim(),'相关事件：1件','single-day partner event title keeps the real count');
       assert.equal((await page.locator('#partner-detail-body .places-detail-range').textContent()).trim(),'2024/01/01 至 2024/01/01','single-day partner range uses the unified four-digit range line');
-     assert.equal((await page.locator('#partner-places-title').textContent()).trim(),'相关地点：1 个');
+     assert.equal((await page.locator('#partner-places-title').textContent()).trim(),'相关地点：1个');
      await page.locator('#partner-detail-close').click();
     } finally {
      await page.close();

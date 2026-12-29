@@ -236,11 +236,11 @@ export function createEventRows({
   const showYear =
    date.getFullYear() !== new Date().getFullYear() || getAppliedCriteria().some((c) => c.scope === 'year');
   const time =
-   (showYear ? dateField(date, 'year', year) + ' 年 ' : '') +
+   (showYear ? dateField(date, 'year', year) + '年' : '') +
    dateField(date, 'month', Number(month)) +
-   ' 月 ' +
+   '月' +
    dateField(date, 'date', Number(number)) +
-   ' 日' +
+   '日' +
    '<span class="event-weekday">' +
    dateField(date, 'weekday', '周' + '日一二三四五六'[date.getDay()]) +
    '</span>';

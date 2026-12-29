@@ -42,10 +42,9 @@ export async function runDayLists(ctx) {
       const memory=overview.querySelector('.annual-memory-panel');
       const table=overview.querySelector('#annual-overview-table');
       const list=overview.querySelector('.annual-memory-list');
-      const expense=overview.querySelector('.annual-expense-card');
       const style=getComputedStyle(list);
       const grid=getComputedStyle(overview);
-      const m=memory.getBoundingClientRect(), t=table.getBoundingClientRect(), o=overview.getBoundingClientRect(), e=expense.getBoundingClientRect();
+      const m=memory.getBoundingClientRect(), t=table.getBoundingClientRect(), o=overview.getBoundingClientRect();
       const firstRow=overview.querySelector('#annual-overview-table tbody tr');
       const rowBox=firstRow.getBoundingClientRect();
       const barBox=firstRow.querySelector('.annual-overview-bar')?.getBoundingClientRect();
@@ -59,8 +58,7 @@ export async function runDayLists(ctx) {
        tableRight:t.right,
        rowHeight:rowBox.height,
        barHeight:barBox?.height||0,
-       expenseHeight:e.height,
-       expensePlaceholder:expense.querySelector('#annual-metro-expense')?.placeholder,
+       expenseCards:overview.querySelectorAll('.annual-expense-card').length,
       };
      });
      if(width>=1000){
@@ -76,8 +74,7 @@ export async function runDayLists(ctx) {
       assert.equal(layout.columns,2,'mobile memories use two columns');
       assert.equal(layout.gridColumns,1,'mobile overview stays single column');
      }
-     assert.equal(layout.expensePlaceholder,'0.00','compact metro expense keeps its input hint');
-     assert.ok(layout.expenseHeight<64,'metro expense stays a compact single line');
+     assert.equal(layout.expenseCards,0,'overview no longer renders the metro expense card');
      if(shotsEnabled)await capture(page,'3a-overview');
      // Day list from a single-day memory.
      const busyMemory=page.locator('.annual-memory-item[data-memory-action]').filter({hasText:'单日事件之最'});
@@ -250,7 +247,7 @@ export async function runDayLists(ctx) {
       await page.waitForSelector('[data-annual-map-panel="shanghai"]',{state:'attached',timeout:20000});
       const shanghai=page.locator('[data-annual-map-panel="shanghai"]');
       assert.equal(await shanghai.evaluate(node=>node.tagName),'DETAILS','empty Shanghai map uses a foldable panel');
-      assert.match((await shanghai.locator('summary').textContent()).replace(/\s+/g,' ').trim(),/^上海足迹 · 0 个地点$/);
+      assert.match((await shanghai.locator('summary').textContent()).replace(/\s+/g,' ').trim(),/^上海足迹 · 0个地点$/);
       const emptyHeadingStyle=await page.evaluate(()=>{
        const read=host=>{
         const heading=host.matches('summary, .annual-module-toggle, .section-heading')?host:host.querySelector('summary, .annual-module-toggle, .section-heading');
@@ -386,7 +383,7 @@ export async function runDayLists(ctx) {
       await firstPartnerRow.evaluate(node=>{node.focus({preventScroll:true});node.click();});
       await page.waitForSelector('#partner-detail-dialog[open]');
       assert.equal((await page.locator('#partner-detail-title').textContent()).trim(),'P01');
-      assert.match(await page.locator('#partner-detail-body').textContent(),/相关事件：7 件/);
+      assert.match(await page.locator('#partner-detail-body').textContent(),/相关事件：7件/);
       assert.deepEqual((await page.locator('#partner-detail-body [data-partner-scope]').allTextContents()).map(text=>text.trim()),['当前','全库']);
       assert.equal(await page.locator('#partner-detail-body [data-partner-scope="current"]').getAttribute('aria-pressed'),'true');
       await page.locator('#partner-detail-close').click();
@@ -412,7 +409,7 @@ export async function runDayLists(ctx) {
      await page.evaluate(()=>document.getElementById('annual').click());
      await page.waitForFunction(()=>document.querySelector('#annual-body')?.textContent.includes('暂无日历记录'),null,{timeout:15000});
      assert.equal(await page.locator('.annual-empty-period').count(),0,'empty library does not reuse the empty-period guidance');
-     assert.ok(await page.locator('#annual-metro-expense').isVisible(),'empty library keeps the existing expense control');
+     assert.equal(await page.locator('#annual-metro-expense, .annual-expense-card').count(),0,'empty library has no metro expense control');
     }finally{await page.close();}
    }
    // Same-range map refresh keeps an open memory drilldown; changing year clears it.

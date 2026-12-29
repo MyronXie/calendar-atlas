@@ -102,7 +102,7 @@ const base = {
  start: new Date(2026, 0, 1),
  end: new Date(2026, 11, 31),
  dates: '2026年1月1日 – 2026年12月31日',
- coverage: '2 个省份 · 3 个城市',
+ coverage: '2个省份 · 3个城市',
  top: [['甲地', 3], ['乙地', 2], ['丙地', 1]],
  stats: [
   ['事件', 9],
@@ -144,7 +144,7 @@ assert.match(featured.texts.find(t=>t.text==='9').font,/90px/);
 assert.ok(!featured.texts.some(t=>t.y<330 && ['件','天','位','座','个'].includes(t.text)));
 
 for (const expected of [
- 'Atlas · 2026 年度回顾',
+ 'Atlas · 2026年度回顾',
  '数据洞察',
  '事件',
  '活跃天数',
@@ -195,7 +195,7 @@ const customLabels = labelsOf(custom);
 assert.ok(customLabels.includes('时段据点') && !customLabels.includes('年度据点'));
 assert.ok(!customLabels.includes('同月合计') && !customLabels.includes('月度统计'), 'custom monthly panel title is removed');
 assert.ok(!customLabels.includes('时段记忆') && !customLabels.includes('年度记忆'), 'custom memory panel title is removed');
-assert.ok(customLabels.includes('Atlas · 2025年12月1日 – 2026年2月1日 时段回顾'), 'custom period header');
+assert.ok(customLabels.includes('Atlas · 2025年12月1日 – 2026年2月1日时段回顾'), 'custom period header');
 assert.ok(customLabels.includes('2025年12月31日 · 5个地点'), 'custom memory day keeps its year and place count');
 
 for (const hidden of ['新地点', '事件同比', '首次记录', '重访']) {
@@ -311,7 +311,7 @@ for (const kind of ['insights', 'national', 'shanghai']) {
  assert.ok(!title, 'memory panel title is removed');
  assert.ok(label && fontSize(label) >= 36, 'memory item labels are enlarged');
  assert.ok(far && fontSize(far) >= 36, 'farthest footprint label is enlarged');
- assert.ok(texts.some((entry) => entry.text === '1235 公里'), 'farthest footprint distance is kept');
+ assert.ok(texts.some((entry) => entry.text === '1235公里'), 'farthest footprint distance is kept');
  const farIndex = texts.indexOf(far);
  const farLines = texts
   .slice(farIndex + 1)
@@ -374,7 +374,7 @@ assert.ok(farLines.every((entry) => fontSize(entry) <= 34), 'memory place names 
 // ---- National card: light, no sidebar, maximized map, overseas inside map ----
 const nationalReport = {
  ...base,
- coverage: '2 个国家/地区 · 14 个省份 · 16 个城市',
+ coverage: '2个国家/地区 · 14个省份 · 16个城市',
  footprints: {
   cities: [
    {
@@ -408,9 +408,9 @@ assert.ok(
  'national card uses the light V3 paper',
 );
 assert.ok(labelsOf(national).includes('全国足迹'));
-assert.ok(labelsOf(national).includes('Atlas · 2026 年度回顾'));
+assert.ok(labelsOf(national).includes('Atlas · 2026年度回顾'));
 const nationalJoined = joined(national);
-assert.ok(nationalJoined.replaceAll('\n','').includes('境外：日本·东京都（7月 · 1 天）'), 'overseas included in the map key');
+assert.ok(nationalJoined.replaceAll('\n','').includes('境外：日本·东京都（7月 · 1天）'), 'overseas included in the map key');
 assert.ok(labelsOf(national).includes(mapAttribution));
 assert.doesNotMatch(nationalJoined,/个省份|个城市/);
 assert.ok(!nationalJoined.includes('ATLAS'), 'old brand bar is removed');
@@ -443,7 +443,7 @@ assert.ok(labelsOf(emptyNational).includes(mapAttribution));
 const longTopName = '上海市黄浦区外滩滨江步道超长名称合成观景平台（一号店）'.repeat(3);
 const shanghaiReport = {
  ...base,
- shanghaiCoverage: '17 个地点',
+ shanghaiCoverage: '17个地点',
  shanghaiStats: {
   total: 17,
   districts: [
@@ -479,10 +479,10 @@ const shJoined = joined(shanghai);
 assert.ok(shLabels.includes('丙地') && shLabels.includes('丁地'));
 for(const n of ['1','2','3','4'])assert.ok(shLabels.includes(n));
 assert.equal(shLabels[shLabels.indexOf('丙地')-1],'1');
-for (const expected of ['上海足迹', 'Atlas · 2026 年度回顾']) {
+for (const expected of ['上海足迹', 'Atlas · 2026年度回顾']) {
  assert.ok(shLabels.includes(expected), 'Shanghai card label: ' + expected);
 }
-assert.ok(!shJoined.includes('2 个省份 · 3 个城市'), 'Shanghai card has no subtitle');
+assert.ok(!shJoined.includes('2个省份 · 3个城市'), 'Shanghai card has no subtitle');
 for (const removed of ['17个地点  6个区', '区域排行', '徐汇', '到访频次', '1次', '2–3次', '4次+', '地铁', '常去地点 Top 5 中', '暂无图例']) {
  assert.ok(!shJoined.includes(removed), 'Shanghai card removed: ' + removed);
 }

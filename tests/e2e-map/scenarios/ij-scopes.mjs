@@ -25,7 +25,7 @@ export async function runIjScopes(ctx) {
     const read=async values=>{
      const summary=(values.length?stamp(values[0])+' 至 '+stamp(values.at(-1)):'—');
      assert.equal(await range.innerText(),summary,label+' '+kind+' '+width);
-     assert.equal((await dialog.locator('.places-related-heading').first().textContent()).trim(),'相关事件：'+values.length+' 件');
+     assert.equal((await dialog.locator('.places-related-heading').first().textContent()).trim(),'相关事件：'+values.length+'件');
      assert.deepEqual(await list.locator('time').allTextContents(),values.slice().reverse().map(day=>'\x27'+stamp(day).slice(2)));
      for(const title of await list.locator('button').allTextContents()) assert.match(title,/^Synthetic event \d+$/);
      assert.ok(await range.evaluate(node=>{

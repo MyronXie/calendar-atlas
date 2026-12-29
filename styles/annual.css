@@ -122,18 +122,28 @@ button.annual-bar:hover {
  overflow: auto;
  contain: paint;
  overscroll-behavior: contain;
+ grid-auto-rows: max-content;
 }
 .annual-first-places .places-item {
- height: var(--first-place-row, 41px);
+ height: auto;
+ min-height: var(--first-place-row, 41px);
  padding: 0;
 }
 .annual-first-places .places-main {
- height: 100%;
+ height: auto;
+ min-height: 40px;
  padding: 9px 4px;
+ justify-content: flex-start;
+}
+.annual-first-places .places-text {
+ flex: 1 1 auto;
+ width: 100%;
+ min-width: 0;
 }
 .annual-first-places .places-text b {
  font-weight: 400;
  color: var(--deep);
+ line-height: 22px;
 }
 .annual-bar {
  display: flex;
@@ -807,20 +817,6 @@ button.annual-row:active {
 }
 .annual-addenda button:hover {
  text-decoration: underline;
-}
-.annual-expense {
- margin-left: auto;
-}
-.annual-expense input {
- width: 9em;
- padding-inline: 6px;
- font-size: max(16px, var(--app-font-size));
- appearance: textfield;
-}
-.annual-expense input::-webkit-outer-spin-button,
-.annual-expense input::-webkit-inner-spin-button {
- appearance: none;
- margin: 0;
 }
 #map.shanghai-overview .region-label {
  color: var(--deep);

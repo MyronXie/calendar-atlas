@@ -678,7 +678,7 @@ export function annualExtraMemories(rows, includeYear = false) {
   items.push({
    theme: 'time',
    label: '最长连续活跃',
-   value: streak.length + ' 天',
+   value: streak.length + '天',
    name: annualDayRangeText(streak.start, streak.end, includeYear),
    start: streak.start,
    end: streak.end,
@@ -706,12 +706,12 @@ export function annualExtraMemories(rows, includeYear = false) {
    .map((key) => {
     const year = Math.floor(key / 12),
      month = key % 12;
-    return (includeYear ? year + '年 ' : '') + (month + 1) + ' 月';
+    return (includeYear ? year + '年' : '') + (month + 1) + '月';
    });
   items.push({
    theme: 'time',
    label: '最活跃月份',
-   value: activeMonthCount + ' 件',
+   value: activeMonthCount + '件',
    name: labels.join('、'),
    months: activeMonths.slice().sort((a, b) => a - b),
   });
@@ -726,7 +726,7 @@ export function annualExtraMemories(rows, includeYear = false) {
   items.push({
    theme: 'activity',
    label: '单日事件之最',
-   value: busyDay.count + ' 件',
+   value: busyDay.count + '件',
    name: annualDayText(busyDay.day, includeYear),
    day: busyDay.day,
   });
@@ -734,7 +734,7 @@ export function annualExtraMemories(rows, includeYear = false) {
   items.push({
    theme: 'companions',
    label: '同行人数之最',
-   value: companions.count + ' 位',
+   value: companions.count + '位',
    name: companions.title,
   });
  const companionDays = new Map();
@@ -760,7 +760,7 @@ export function annualExtraMemories(rows, includeYear = false) {
   items.push({
    theme: 'companions',
    label: '最常同行',
-   value: frequent.count + ' 天',
+   value: frequent.count + '天',
    name: frequent.name,
   });
  return items;
