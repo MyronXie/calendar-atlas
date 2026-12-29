@@ -2,6 +2,7 @@ export function createBlacklist({
  $,
  E,
  entityIcon,
+ emptyState,
  getRules,
  setRules,
  getConfigVersion,
@@ -67,7 +68,7 @@ export function createBlacklist({
       entityIcon('trash') +
       '</button></div></div>',
     )
-    .join('') || '<div class="empty">没有匹配规则</div>';
+    .join('') || emptyState({ icon: 'filter', text: '没有匹配规则' });
   $('blacklist-rows')
    .querySelectorAll('[data-rule-toggle]')
    .forEach(

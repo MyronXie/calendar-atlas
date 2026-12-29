@@ -47,8 +47,7 @@ export function createRankDrawer({
    sections = rankSections(all, rankHidden[field]),
    max = sections.visible[0]?.[1] || all[0]?.[1] || 1;
   const ranking = $('ranking');
-  const hiddenIcon =
-   '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="m3 3 18 18"/></svg>';
+  const hiddenIcon = entityIcon('eye-off');
   const row = ([name, count], index, hidden) => {
    const selected = activeCriteria.some((c) => c.id === criterion(kind, name).id);
    const action = hidden ? '恢复排行' : '不参与排名';

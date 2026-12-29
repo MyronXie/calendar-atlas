@@ -2,35 +2,20 @@
 // 默认只预览；只有显式 --write 才会备份并原子写回。
 // 迁移只按列名删列，保留全部行序、其他字段与自定义列；重复表头或行宽异常直接拒绝，避免丢数据。
 // 使用方式：
-//   node tools/migrate-place-dates.mjs            预览（不改文件）
-//   node tools/migrate-place-dates.mjs --write    备份后原子写回
+//   npm run place -- migrate                      预览（不改文件，兼容 npm run place:migrate）
+//   npm run place -- migrate -- --write           备份后原子写回
+//   也可直接运行 node tools/migrate-place-dates.mjs [--write --expected <version>]
 // 数据目录沿用 server/atlas-data.mjs 的 ATLAS_DATA_DIR；读写复用 csv-store 与 atomic-file。
 import fs from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {atlasDataDirectory} from '../server/atlas-data.mjs';
-import {stringifyCSV} from '../server/csv-store.mjs';
+import {stringifyCSV, tokenizeCSV} from '../lib/data-formats.js';
 import {backupText, atomicWrite} from '../server/atomic-file.mjs';
 
 const DROP_COLUMNS = ['firstShown', 'lastShown'];
 const REQUIRED_COLUMNS = ['location', 'lat', 'lon'];
 const version = s => createHash('sha256').update(s).digest('hex');
-
-// 与 lib/data-formats.js 的扫描规则一致，但保留每一行的原始列数，便于做行宽校验。
-function tokenizeCSV(text) {
-  let rows = [], row = [], value = '', quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') {
-      if (quoted && text[i + 1] === '"') { value += '"'; i++; } else quoted = !quoted;
-    } else if (c === ',' && !quoted) { row.push(value); value = ''; }
-    else if (c === '\n' && !quoted) { row.push(value.replace(/\r$/, '')); rows.push(row); row = []; value = ''; }
-    else value += c;
-  }
-  if (quoted) throw Error('CSV 引号不完整');
-  if (value !== '' || row.length) { row.push(value.replace(/\r$/, '')); rows.push(row); }
-  return rows;
-}
 
 // 纯函数：校验并生成迁移后的 CSV 文本，不触碰磁盘。
 export function migrateText(raw) {

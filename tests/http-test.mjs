@@ -7,6 +7,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {styleFiles} from '../tools/assets-manifest.mjs';
 
 const reservation=net.createServer();
 reservation.listen(0,'127.0.0.1');
@@ -103,7 +104,7 @@ try{
   appVersion='<a href="https://github.com/MyronXie/calendar-atlas/commit/'+commit
    +'" target="_blank" rel="noopener noreferrer">'+short+'</a> ('+date.slice(0,16).replaceAll('-','/')+')';
  }catch{}
- for(const route of ['/','/index.html','/app.js','/lib/basemaps.js','/lib/core.js','/lib/organize.js','/vendor/leaflet.js','/style.css','/api/calendar']){
+ for(const route of ['/','/index.html','/app.js','/lib/basemaps.js','/lib/core.js','/lib/organize.js','/vendor/leaflet.js',...styleFiles.map(file=>'/'+file),'/api/calendar']){
   const response=await request(route);
   assert.equal(response.status,200,route);
   if(route==='/'||route==='/index.html')assert.ok((await response.text()).includes('<output id="app-version">'+appVersion+'</output>'));

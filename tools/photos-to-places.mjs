@@ -15,7 +15,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {parseExif, parseHeic} from './photo-exif.mjs';
-import {stringifyCSV} from '../server/csv-store.mjs';
+import {stringifyCSV} from '../lib/data-formats.js';
 import {atlasDataDirectory} from '../server/atlas-data.mjs';
 import {readConfig} from '../server/config-store.mjs';
 import {loadPlaces, amapAroundTypes, regeoRegion, composeAddress, rootURL} from './place-common.mjs';

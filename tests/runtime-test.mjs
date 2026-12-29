@@ -1,6 +1,7 @@
 import {runtimeCalendar} from './fixtures/runtime-calendar.mjs';
 import {execFileSync} from 'node:child_process';
 import {createSources} from '../ui/sources.js';
+import {styleFiles} from '../tools/assets-manifest.mjs';
 import {fileURLToPath} from 'node:url';
 const fixtures=new URL('./fixtures/',import.meta.url);
 import fs from 'node:fs/promises';import assert from 'node:assert/strict';import {parseCSV} from '../server/csv-store.mjs';
@@ -36,6 +37,7 @@ const rankTabs=['places','partners','groups'].map(tab=>{const e=new Element();e.
 let mockConfig=null,mockSaveCount=0,chinaRequests=0;globalThis.fetch=async(input,options)=>{if(input==='data/china.topo.json')chinaRequests++;if(input==='api/config'){const {readConfig}=await import('../server/config-store.mjs');mockConfig||=await readConfig(fileURLToPath(fixtures));if(options?.method==='POST'){const body=JSON.parse(options.body);mockConfig={...mockConfig,blacklist:body.blacklist,eventRules:body.blacklist.filter(r=>r.type==='event'),placeRules:body.blacklist.filter(r=>r.type==='place'),version:'mock-'+(++mockSaveCount)};}return {ok:true,json:async()=>structuredClone(mockConfig)};}if(input==='api/places'){const text=await fs.readFile(new URL('place.csv',fixtures),'utf8');return {ok:true,json:async()=>({...parseCSV(text),version:'test-version',file:'place.csv'})};}if(input==='api/calendar')return {ok:true,text:async()=>calendarContent};const file=new URL('../'+input,import.meta.url);const text=await fs.readFile(file,'utf8');return {ok:true,text:async()=>text,json:async()=>JSON.parse(text)};};
 const appApi = await import('../app.js');
 const el=id=>document.getElementById(id);
+const coreStartup=process.argv.includes('--core');
 if(emptyStartup){
  assert.equal(el('source-calendar-state').textContent,'读取失败');
  for(const id of ['from','to','annual-range-from','annual-range-to']){
@@ -108,6 +110,14 @@ function editTimeRange(start,end){
  el('timeline-range-form').onsubmit({preventDefault(){}});
 }
 assert.ok(!els.get('status')?.textContent,'Application must load');assert.ok(el('map-body').hidden);assert.ok(el('map-tools').hidden);assert.ok(el('timeline-body').hidden);assert.equal(el('toggle-drawer').attributes['aria-expanded'],'false');assert.equal(chinaRequests,0);assert.ok(el('timeline-range-indicator').hidden);await el('collapse-map').onclick();assert.equal(chinaRequests,1);el('toggle-drawer').onclick();assert.ok(icons.some(h=>h.includes('visit-marker-face')&&h.includes('<use href=')));assert.ok(!icons.some(h=>h.includes('>1</span>')));assert.ok(els.get('events').innerHTML.includes('<article class="event">'));assert.ok(!els.get('events').innerHTML.includes('<summary>'));const ev=els.get('events');const dateButton=ev.querySelectorAll('[data-event-day]')[0];assert.ok(dateButton);const originalDates=getTimeRange();
+if(coreStartup){
+ assert.equal(el('source-calendar-state').textContent,'已读取','startup loads the calendar source');
+ assert.match(el('event-count').textContent,/^\d+ 件$/,'startup renders the shared event count');
+ assert.match(el('timeline-range-label').textContent,/^\d{4}\/\d{2}\/\d{2}~\d{4}\/\d{2}\/\d{2}$/,'startup wires the timeline range controller');
+ assert.equal(chinaRequests,1,'startup map data stays lazy until the map is expanded');
+ console.log(JSON.stringify({appStartupControllers:'passed',testDataOnly:true}));
+ process.exit(0);
+}
 dateButton.onclick();
 assert.match(ev.innerHTML,/event-day is-filtered/);
 assert.equal(el('timeline-date-conditions').innerHTML,'');
@@ -707,6 +717,8 @@ const placeRange = (name) => {
  chip.onclick();
  assert.equal(el('place-detail-dialog').open,true);
  const html = el('place-detail-body').innerHTML;
+ assert.ok(html.includes('data-insight-event='),'place detail lists related events');
+ assert.match(html,/data-insight-event="\d+"[^>]*aria-haspopup="dialog"[^>]*aria-controls="event-detail-dialog"[^>]*aria-label="[^"]+，查看事件详情"/,'place event rows share dialog associations and accessible names');
  el('place-detail-dialog').close();
  const match = /(\d{4}\/\d{2}\/\d{2}) 至 (\d{4}\/\d{2}\/\d{2})/.exec(html);
  assert.ok(match, 'expected a date range in place detail, got: '+html.slice(0,160));
@@ -845,6 +857,7 @@ console.log(JSON.stringify({placeScopeCurrentVsAll:'passed',recordStatesFour:'pa
  assert.match(emptyHtml,/places-detail-range">2021\/05\/04 至 2021\/05\/04<\/p>/,'single event shows its real day without inventing a range');
  assert.match(emptyHtml,/相关地点：<\/strong>0 个<\/h4>/,'empty places show the real zero total');
  assert.ok(emptyHtml.includes('没有共同地点'),'empty places keep their empty message');
+ assert.ok(emptyHtml.includes('class="empty"')&&emptyHtml.includes('empty-icon'),'empty places use the shared empty state');
  assert.equal((emptyHtml.match(/data-partner-event=/g)||[]).length,1,'events stay listed even when places are empty');
  el('partner-detail-close').onclick();
  console.log(JSON.stringify({partnerIdentityRangeAndSorting:'passed',testDataOnly:true}));
@@ -958,7 +971,7 @@ const indexHtml = await fs.readFile(new URL('../index.html', import.meta.url), '
  const filterIndex = indexHtml.indexOf('id="places-filter"');
  assert.ok(countIndex > 0 && filterIndex > countIndex && filterIndex < controlsOpen, 'filter hint stays beside the title count, left of the toolbar');
  assert.match(indexHtml, /<button[^>]*id="places-filter"[^>]*hidden/, 'filter hint starts hidden');
- const styleCss = await fs.readFile(new URL('../style.css', import.meta.url), 'utf8');
+  const styleCss = (await Promise.all(styleFiles.map(file=>fs.readFile(new URL('../'+file, import.meta.url), 'utf8')))).join('\n');
  assert.ok(styleCss.includes('#search::-webkit-search-cancel-button'), 'event search hides the native cancel glyph');
  assert.match(indexHtml, /<span class="event-search-field"><input id="search"[^>]*><button[^>]*type="button"[^>]*id="event-search-clear"[^>]*hidden/, 'event search × is a native hidden button inside the search field');
  console.log(JSON.stringify({placesToolbarContract:'passed',settingsPlaceListPresent:indexHtml.includes('place-list-details')}));

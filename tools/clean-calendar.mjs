@@ -2,9 +2,10 @@
 // 这些 X-ALT-DESC 与 DESCRIPTION 内容重复，且约 97% 是 Word 样式样板，纯属冗余。
 // 默认只做预览（不改文件）；加 --write 才会覆盖主文件，覆盖前自动备份到 atlas-data/.backups/。
 // 用法：
-//   node tools/clean-calendar.mjs                 # 预览统计，不写文件
-//   node tools/clean-calendar.mjs --write         # 备份后覆盖 atlas-data/calendar.ics
-//   node tools/clean-calendar.mjs --out=a.ics     # 清理结果写到指定文件（不碰主文件）
+//   npm run calendar:clean                        # 预览统计，不写文件（兼容旧入口 npm run clean:calendar）
+//   npm run calendar:clean -- --write             # 备份后覆盖 atlas-data/calendar.ics
+//   npm run calendar:clean -- --out=a.ics         # 清理结果写到指定文件（不碰主文件）
+//   也可直接运行 node tools/clean-calendar.mjs [--write] [--out=a.ics]
 
 import fs from 'node:fs';
 import path from 'node:path';

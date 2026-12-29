@@ -29,7 +29,8 @@ export function createCommandPalette(deps) {
   filtered = [],
   active = 0,
   built = false,
-  opened = false;
+  opened = false,
+  previousFocus = null;
  const esc = (value) =>
   String(value ?? '').replace(
    /[&<>"']/g,
@@ -50,6 +51,7 @@ export function createCommandPalette(deps) {
   root.innerHTML =
    '<div class="cp-scrim" data-cp-close></div>' +
    '<div class="cp-panel">' +
+   '<button type="button" class="round-control dialog-action cp-close" data-cp-close aria-label="关闭" title="关闭"><svg class="control-icon" width="18" height="18" aria-hidden="true"><use href="#icon-dialog-close"/></svg></button>' +
    '<input class="cp-input" type="text" role="combobox" aria-expanded="true" aria-controls="cp-list" aria-autocomplete="list" aria-label="命令、年月或地点" placeholder="命令、2025-03 或地点…">' +
    '<ul class="cp-list" id="cp-list" role="listbox" aria-label="命令列表"></ul>' +
    '<p class="cp-hint">↑↓ 选择 · Enter 执行 · Esc 关闭</p></div>';
@@ -76,6 +78,9 @@ export function createCommandPalette(deps) {
   });
   root.addEventListener('pointerdown', (event) => {
    if (event.target.closest('[data-cp-close]') || event.target === root) close();
+  });
+  root.addEventListener('click', (event) => {
+   if (event.target.closest?.('.cp-close')) close();
   });
  }
 
@@ -242,6 +247,7 @@ export function createCommandPalette(deps) {
 
  function open() {
   build();
+  previousFocus = document.activeElement;
   commands = buildCommands();
   root.hidden = false;
   root.showModal?.();
@@ -258,9 +264,12 @@ export function createCommandPalette(deps) {
 
  function close() {
   if (!built) return;
+  const restore = opened ? previousFocus : null;
+  previousFocus = null;
   root.close?.();
   root.hidden = true;
   opened = false;
+  if (restore?.isConnected) restore.focus({ preventScroll: true });
  }
 
  function toggle() {

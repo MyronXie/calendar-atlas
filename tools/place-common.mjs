@@ -5,7 +5,8 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {atlasDataDirectory} from '../server/atlas-data.mjs';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {parseCSV, stringifyCSV} from '../server/csv-store.mjs';
+import {parseCSV, stringifyCSV} from '../lib/data-formats.js';
+import {formatLocalShortDate} from '../lib/date-format.js';
 const root = new URL('../', import.meta.url);
 const gctx = {}; vm.runInNewContext(await fs.readFile(new URL('vendor/gcoord.global.prod.js', root), 'utf8'), gctx); const gc = gctx.gcoord;
 export const KEY = process.env.AMAP_KEY || '';
@@ -80,7 +81,7 @@ export async function savePlaces(db, rel, expectedVersion) {
     try { await fs.rename(temp, f); return true; } catch (e) { if (i === 6) { await fs.unlink(temp).catch(() => { }); throw e; } await new Promise(r => setTimeout(r, 400 * i)); }
   }
 }
-export const todayStr = (d = new Date()) => `${String(d.getFullYear()).slice(-2)}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+export const todayStr = (d = new Date()) => formatLocalShortDate(d);
 export const fmtKey = k => `${String(Math.floor(k / 10000)).slice(-2)}/${String(Math.floor((k % 10000) / 100)).padStart(2, '0')}/${String(k % 100).padStart(2, '0')}`;
 export function parseDateYY(s) { const m = String(s || '').match(/^(\d{2})\/(\d{2})\/(\d{2})$/); if (!m) return null; return new Date(2000 + +m[1], +m[2] - 1, +m[3]); }
 export const daysBetween = (a, b) => Math.round((b - a) / 86400000);

@@ -39,4 +39,32 @@ test('command palette builds, filters and runs a command',()=>{
  input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
  assert.equal(openedAnnual,1,'Enter runs the selected command');
  assert.equal(root.hidden,true,'palette closes after running');
+
+ const trigger=document.createElement('button');
+ document.body.append(trigger);
+ trigger.focus();
+ palette.open();
+ const closeButton=root.querySelector('.cp-close');
+ assert.ok(closeButton,'command palette exposes an explicit close button');
+ assert.equal(closeButton.getAttribute('aria-label'),'关闭');
+ closeButton.dispatchEvent(new Event('click',{bubbles:true}));
+ assert.equal(root.hidden,true,'close button closes the palette');
+ assert.equal(document.activeElement,trigger,'closing restores the previous focus');
+});
+
+test('shortcuts help has accessible close and restores focus',async()=>{
+ const {setupShortcuts}=await import('../../ui/shortcuts.js');
+ const trigger=document.createElement('button');
+ document.body.append(trigger);
+ trigger.focus();
+ setupShortcuts();
+ document.dispatchEvent(new KeyboardEvent('keydown',{key:'?',bubbles:true}));
+ const dialog=document.querySelector('.shortcuts-dialog');
+ assert.ok(dialog,'shortcuts dialog opens');
+ assert.equal(dialog.getAttribute('aria-labelledby'),'shortcuts-title');
+ const close=dialog.querySelector('[data-shortcuts-close]');
+ assert.equal(close.getAttribute('aria-label'),'关闭');
+ close.dispatchEvent(new Event('click',{bubbles:true}));
+ assert.equal(dialog.open,false,'close button closes shortcuts help');
+ assert.equal(document.activeElement,trigger,'closing shortcuts help restores focus');
 });

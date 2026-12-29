@@ -1,4 +1,7 @@
 // Build static read-only web app under mobile/.
+//  npm run build:mobile             : data-full local build (default, no flag)
+//  npm run build:mobile:data-less   : --data-less (public preview / Pages source)
+//  npm run build:mobile:minify      : --data-less --minify (compressed public build)
 //  default (data-full): copy atlas-data files — for local PWA.
 //  --data-less         : DO NOT bundle private data; include in-app import (IndexedDB) — for public repo / PWA.
 import fs from 'node:fs/promises';
@@ -9,9 +12,10 @@ import {atlasFiles,atlasDataDirectory} from '../server/atlas-data.mjs';
 import {palettes} from '../lib/appearance.js';
 import {stampAppVersion} from '../server/app-version.mjs';
 import {cityBoundaryIndex} from '../lib/city-boundary-data.mjs';
-import {runtimeLibFiles,vendorAssets,iconAssets} from './assets-manifest.mjs';
+import {runtimeLibFiles,vendorAssets,dataAssets,iconAssets,styleFiles} from './assets-manifest.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = path.join(root, 'mobile');
+const fullBoundaries='data/city-boundaries.topo.json';
 const DATA_LESS = process.argv.includes('--data-less');
 const MINIFY = process.argv.includes('--minify');
 const rd = (p) => fs.readFile(path.join(root, p), 'utf8');
@@ -20,17 +24,16 @@ const appIcons = [
   {src:'assets/icons/icon-512.png', sizes:'512x512', type:'image/png', purpose:'any maskable'},
 ];
 const staticFiles = [
-  'style.css', ...runtimeLibFiles, ...vendorAssets,
-  'data/world.topo.json', 'data/china.topo.json', 'data/shanghai-landmarks.json',
+  ...styleFiles, ...runtimeLibFiles, ...vendorAssets,
+  ...dataAssets.filter(file => file !== fullBoundaries),
   ...iconAssets,
 ];
 for (const file of (await fs.readdir(path.join(root, 'ui')).catch(() => [])).filter(name => name.endsWith('.js'))) staticFiles.push('ui/' + file);
 
 await fs.rm(out, { recursive: true, force: true });
-for (const dir of ['data', 'vendor', 'assets/icons', 'lib', 'ui']) await fs.mkdir(path.join(out, dir), { recursive: true });
+for (const dir of ['data', 'vendor', 'assets/icons', 'lib', 'ui', 'styles']) await fs.mkdir(path.join(out, dir), { recursive: true });
 for (const file of staticFiles) await fs.copyFile(path.join(root, file), path.join(out, file));
 await fs.cp(path.join(root,'vendor','qrcode-terminal'),path.join(out,'vendor','qrcode-terminal'),{recursive:true});
-const fullBoundaries='data/city-boundaries.topo.json';
 const cityIndex='data/city-index.json';
 await fs.copyFile(path.join(root,fullBoundaries),path.join(out,fullBoundaries));
 await fs.writeFile(path.join(out,cityIndex),JSON.stringify(cityBoundaryIndex(JSON.parse(await rd(fullBoundaries)))));
@@ -54,9 +57,11 @@ if (MINIFY) {
   const result = await transform(await fs.readFile(full, 'utf8'), {loader: 'js', minify: true});
   await fs.writeFile(full, result.code);
  }
- const cssFull = path.join(out, 'style.css');
- const css = await transform(await fs.readFile(cssFull, 'utf8'), {loader: 'css', minify: true});
- await fs.writeFile(cssFull, css.code);
+ for (const file of styleFiles) {
+  const cssFull = path.join(out, file);
+  const css = await transform(await fs.readFile(cssFull, 'utf8'), {loader: 'css', minify: true});
+  await fs.writeFile(cssFull, css.code);
+ }
 }
 
 // index.html: manifest + (data-less) data-provider + read-only shim
@@ -76,7 +81,7 @@ await fs.writeFile(path.join(out, 'manifest.webmanifest'), JSON.stringify({
 }, null, 2));
 
 // service worker
-const optionalAssets=[fullBoundaries,cityIndex,'data/china.topo.json','data/world.topo.json','data/shanghai-landmarks.json','vendor/leaflet-heat.js','vendor/pinyin-pro.mjs','vendor/fuse.mjs'];
+const optionalAssets=[fullBoundaries,cityIndex,...dataAssets.filter(file=>file!==fullBoundaries),'vendor/leaflet-heat.js','vendor/pinyin-pro.mjs','vendor/fuse.mjs'];
 const files = ['index.html', 'app.js', 'data-provider.js', 'mobile-readonly.js', 'manifest.webmanifest',
   ...staticFiles.filter(file=>!optionalAssets.includes(file))];
 if (!DATA_LESS) files.push(...atlasFiles.map(name=>'data/'+name));

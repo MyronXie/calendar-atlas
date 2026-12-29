@@ -21,6 +21,11 @@ export function setupShortcuts() {
   ['?', '显示本帮助'],
  ];
  let dialog = null;
+ let previousFocus = null;
+ function restoreFocus() {
+  if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+  previousFocus = null;
+ }
  function isTyping(event) {
   const target = event.target;
   return Boolean(
@@ -30,17 +35,23 @@ export function setupShortcuts() {
  function build() {
   dialog = document.createElement('dialog');
   dialog.className = 'shortcuts-dialog';
+  dialog.setAttribute('aria-labelledby', 'shortcuts-title');
   dialog.innerHTML =
-   '<h2>键盘快捷键</h2><dl class="shortcuts-list">' +
+   '<h2 id="shortcuts-title">键盘快捷键</h2><dl class="shortcuts-list">' +
    items.map(([key, label]) => '<div><dt><kbd>' + key + '</kbd></dt><dd>' + label + '</dd></div>').join('') +
-   '</dl><div class="dialog-actions"><button type="button" class="primary" data-shortcuts-close>关闭</button></div>';
+   '</dl><div class="dialog-actions"><button type="button" class="primary" data-shortcuts-close aria-label="关闭">关闭</button></div>';
   document.body.append(dialog);
+  dialog.onclose = restoreFocus;
+  dialog.addEventListener('click', (event) => {
+   if (event.target === dialog) dialog.close();
+  });
   dialog.querySelector('[data-shortcuts-close]').onclick = () => dialog.close();
  }
  document.addEventListener?.('keydown', (event) => {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key !== '?' || isTyping(event) || document.querySelector('dialog[open]')) return;
   event.preventDefault();
+  previousFocus = document.activeElement;
   if (!dialog) build();
   if (!dialog.open) dialog.showModal();
  });

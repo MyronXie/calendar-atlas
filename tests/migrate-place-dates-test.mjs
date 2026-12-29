@@ -50,6 +50,8 @@ assert.equal(written.wrote, true);
 assert.ok(written.backup, '应生成备份');
 const after = await fs.readFile(file, 'utf8');
 assert.ok(!after.includes('firstShown') && !after.includes('lastShown'), '两列应被移除');
+assert.ok(after.startsWith('\uFEFFlocation,address,lat,lon,valid,type,aliases,customNote\r\n'), '迁移输出保留 BOM 与 CRLF 表头');
+assert.ok(after.endsWith('\r\n'), '迁移输出保留末尾 CRLF');
 const data = await import('../server/csv-store.mjs').then(m => m.parseCSV(after));
 assert.deepEqual(data.headers, ['location', 'address', 'lat', 'lon', 'valid', 'type', 'aliases', 'customNote']);
 assert.equal(data.places.length, 2);

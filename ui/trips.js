@@ -160,7 +160,11 @@ export function createTrips(deps) {
       ({ name, located, hidden }) =>
        '<li class="trip-stop"><button class="detail-text-action" type="button" data-trip-open="' +
        E(name) +
-       '" aria-haspopup="dialog">' +
+       '" aria-haspopup="dialog" aria-controls="place-detail-dialog" aria-label="' +
+       E(name + '，查看地点详情') +
+       '" title="' +
+       E(name + '，查看地点详情') +
+       '">' +
        E(name) +
        '</button>' +
        (located
@@ -368,8 +372,12 @@ export function createTrips(deps) {
       event.partners
        .map(
         (name) =>
-         '<button type="button" class="trip-partner" data-trip-partner="' +
+         '<button type="button" class="detail-text-action trip-partner" data-trip-partner="' +
          E(name) +
+         '" aria-haspopup="dialog" aria-controls="partner-detail-dialog" aria-label="' +
+         E(name + '，查看同伴详情') +
+         '" title="' +
+         E(name + '，查看同伴详情') +
          '">' +
          E(name) +
          '</button>',

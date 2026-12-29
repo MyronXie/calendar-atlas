@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {runtimeStaticFiles,runtimeLibFiles,vendorAssets,dataAssets,iconAssets} from '../tools/assets-manifest.mjs';
+import {runtimeStaticFiles,runtimeLibFiles,vendorAssets,dataAssets,iconAssets,styleFiles} from '../tools/assets-manifest.mjs';
 
 const root=process.cwd();
+assert.ok(runtimeLibFiles.includes('lib/date-format.js'),'shared date helper declared in runtimeLibFiles');
 const clientFiles=['app.js',
  ...fs.readdirSync('ui').filter(f=>f.endsWith('.js')).map(f=>'ui/'+f),
  ...fs.readdirSync('lib').filter(f=>f.endsWith('.js')||f.endsWith('.mjs')).map(f=>'lib/'+f)];
@@ -35,6 +36,10 @@ const html=fs.readFileSync('index.html','utf8');
 for(const m of html.matchAll(/href="(assets\/[a-z0-9./-]+\.png)"/g)){
  assert.ok(iconAssets.includes(m[1]),'page icon missing from iconAssets: '+m[1]);
 }
+// Stylesheets loaded by the page shell must match the declared cascade order.
+const linkedStyles=[...html.matchAll(/<link rel="stylesheet" href="(styles\/[a-z0-9-]+\.css)">/g)].map(m=>m[1]);
+assert.deepEqual(linkedStyles,styleFiles,'index.html stylesheet order matches styleFiles');
+for(const file of styleFiles)assert.ok(runtimeStaticFiles.has(file),'runtimeStaticFiles missing stylesheet: '+file);
 
 // The runtime static set must include every declared lib/vendor/data/icon asset.
 for(const file of [...runtimeLibFiles,...vendorAssets,...dataAssets,...iconAssets]){

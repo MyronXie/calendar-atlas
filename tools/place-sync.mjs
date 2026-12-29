@@ -15,7 +15,7 @@ import {placeIndex, splitLabels} from '../lib/place-categories.js';
 import {coreSim, amapText, baiduText, loadPlaces, todayStr, rootURL} from './place-common.mjs';
 import {readConfig} from '../server/config-store.mjs';
 import {applyRules} from '../lib/organize.js';
-import {stringifyCSV} from '../server/csv-store.mjs';
+import {stringifyCSV} from '../lib/data-formats.js';
 
 // 与应用一致的地点索引：compact 主名 + 唯一别名索引。placeIndex 会把歧义别名从索引中移除，
 // 这里额外返回这些冲突别名，供同步时明确报告并跳过（不当作新地点，也不臆测归属）。

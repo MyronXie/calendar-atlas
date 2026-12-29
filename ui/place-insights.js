@@ -1,4 +1,6 @@
 import { matchesRegion, municipality, regionKey, regionLabel } from '../lib/admin-regions.js';
+import { detailEventRow, highlightMatches } from './event-rows.js';
+import { formatLocalFullDate, formatLocalShortStamp, utcDayToLocalDate } from '../lib/date-format.js';
 
 const nextRegionLevel = ({ key, id, name }) =>
  key === 'country' && id === regionKey('country', { country: '中国' })
@@ -17,6 +19,49 @@ export function detailScopeSummaryHtml(scopeHtml, rangeHtml) {
   rangeHtml +
   '</p></div>'
  );
+}
+
+export function visitScopeSwitcherHtml(
+ activeKey = 'current',
+ {
+  className = 'visit-scope',
+  label = '到访范围',
+  attribute = 'data-visit-scope',
+  keyAttribute = 'data-visit-scope-key',
+  indexed = false,
+ } = {},
+) {
+ return (
+  '<div class="' +
+  className +
+  '" role="group" aria-label="' +
+  label +
+  '">' +
+  [
+   ['current', '当前'],
+   ['all', '全库'],
+  ]
+   .map(
+    ([key, text], index) =>
+     '<button type="button" ' +
+     attribute +
+     '="' +
+     (indexed ? index : key) +
+     '"' +
+     (keyAttribute ? ' ' + keyAttribute + '="' + key + '"' : '') +
+     ' aria-pressed="' +
+     (key === activeKey) +
+     '">' +
+     text +
+     '</button>',
+   )
+   .join('') +
+  '</div>'
+ );
+}
+
+export function focusVisitScope(root, attribute = 'data-visit-scope') {
+ root?.querySelector?.('[aria-pressed="true"][' + attribute + ']')?.focus?.({ preventScroll: true });
 }
 
 export function resolveVisitScopeOptions(items, { defaultKey = '', same = null } = {}) {
@@ -129,29 +174,8 @@ export function createPlaceInsights({
   ...Object.fromEntries(Object.entries(placeTypes || {}).map(([key, value]) => [key, value])),
  };
 
- function formatFullDate(date) {
-  if (!date) return '';
-  return (
-   date.getFullYear() +
-   '/' +
-   String(date.getMonth() + 1).padStart(2, '0') +
-   '/' +
-   String(date.getDate()).padStart(2, '0')
-  );
- }
- function formatDialogShortDate(date) {
-  if (!date) return '';
-  return (
-   "'" +
-   String(date.getFullYear()).slice(-2) +
-   '/' +
-   String(date.getMonth() + 1).padStart(2, '0') +
-   '/' +
-   String(date.getDate()).padStart(2, '0')
-  );
- }
-
  function iconButton(attr, value, icon, label, regionLevel) {
+  const dialog = attr === 'edit' ? ' aria-haspopup="dialog" aria-controls="editor"' : '';
   return (
    '<button type="button" class="round-control places-icon-btn" title="' +
    label +
@@ -163,6 +187,7 @@ export function createPlaceInsights({
    E(value) +
    '"' +
    (regionLevel ? ' data-insight-region-level="' + regionLevel + '"' : '') +
+   dialog +
    '>' +
    entityIcon(icon) +
    '</button>'
@@ -207,8 +232,8 @@ export function createPlaceInsights({
    name,
    excluded: isExcluded(name, raw),
    count: info.count,
-   first: occurrenceDate(info.first),
-   last: occurrenceDate(info.last),
+   first: utcDayToLocalDate(info.first),
+   last: utcDayToLocalDate(info.last),
    recordState: info.recordState,
    country: pick('country'),
    province: pick('province'),
@@ -241,14 +266,6 @@ export function createPlaceInsights({
    (nameOnly ? '' : placeMeta(row)) +
    '</span></button></div>'
   );
- }
-
- // Occurrence days are stored as UTC calendar dates, independent of the local timezone.
- function occurrenceDate(day) {
-  if (day == null || day === '') return null;
-  const date = new Date(day);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
  }
 
  // Two ranges are only the "same" when every occurrence matches. Identical counts and
@@ -321,13 +338,6 @@ export function createPlaceInsights({
 
  // 第二行：城市 · 次数 · 首次到访图标 + 两位年份日期 · 最近到访图标 + 两位年份日期。
  // 片段按当前排序键加粗；零记录（仅全部范围）显示记录状态而不是编造日期。
- function compactStamp(date) {
-  if (!date) return '';
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return "'" + String(date.getFullYear()).slice(-2) + '/' + month + '/' + day;
- }
-
  function placeMeta(row) {
   const city = row.city || row.province || row.country || '';
   const count = row.count || 0;
@@ -335,13 +345,10 @@ export function createPlaceInsights({
   const mark = (key) => (sortKey === key ? ' is-active' : '');
   const recordState = row.recordState || (count > 0 ? 'recorded' : 'none');
   const zeroLabel = RECORD_STATE_LABELS[recordState] || '暂无记录';
-  const firstStamp = row.first ? compactStamp(row.first) : '';
-  const lastStamp = row.last ? compactStamp(row.last) : '';
+  const firstStamp = row.first ? formatLocalShortStamp(row.first) : '';
+  const lastStamp = row.last ? formatLocalShortStamp(row.last) : '';
   const sameDate = Boolean(firstStamp && lastStamp && firstStamp === lastStamp);
-  const icon = (kind) =>
-   '<svg class="place-meta-icon" width="12" height="12" aria-hidden="true"><use href="#icon-' +
-   kind +
-   '"/></svg>';
+  const icon = (kind) => entityIcon(kind, 'place-meta-icon');
   const sep = '<span class="place-meta-sep" aria-hidden="true">·</span>';
   const segments =
    count > 0
@@ -383,8 +390,8 @@ export function createPlaceInsights({
   const fullText = [
    city,
    count > 0 ? count + ' 次' : zeroLabel,
-   firstStamp ? '首次 ' + formatFullDate(row.first) : '',
-   lastStamp ? '最近 ' + formatFullDate(row.last) : '',
+   firstStamp ? '首次 ' + formatLocalFullDate(row.first) : '',
+   lastStamp ? '最近 ' + formatLocalFullDate(row.last) : '',
    address,
   ]
    .filter(Boolean)
@@ -575,38 +582,27 @@ export function createPlaceInsights({
   const active = options.find((option) => option.key === detailScopeKey) || options[0];
   detailScopeKey = active.key;
   const history = active.history;
-  const switcher =
-   '<div class="visit-scope" role="group" aria-label="到访范围">' +
-   options
-    .map(
-     (option, i) =>
-      '<button type="button" data-visit-scope="' +
-      i +
-      '" data-visit-scope-key="' +
-      E(option.key) +
-      '" aria-pressed="' +
-      (option.key === detailScopeKey) +
-      '">' +
-      E(option.label) +
-      '</button>',
-    )
-    .join('') +
-   '</div>';
+  const switcher = visitScopeSwitcherHtml(detailScopeKey, {
+   label: '到访范围',
+   attribute: 'data-visit-scope',
+   keyAttribute: 'data-visit-scope-key',
+   indexed: true,
+  });
   const events = [...(history?.records || [])].sort((a, b) => b.day - a.day || b.event.start - a.event.start);
   const eventsHtml = events.length
    ? events
-      .map(
-       ({ event, day }, index) =>
-        '<div class="places-event"><time>' +
-        E(formatDialogShortDate(occurrenceDate(day))) +
-        '</time><button type="button" aria-haspopup="dialog" class="detail-text-action" data-insight-event="' +
-        index +
-        '">' +
-        E(event.title) +
-        '</button></div>',
+      .map(({ event, day }, index) =>
+       detailEventRow({
+        timeText: formatLocalShortStamp(utcDayToLocalDate(day)),
+        title: event.title,
+        attribute: 'data-insight-event',
+        value: index,
+        ariaLabel: event.title + '，查看事件详情',
+        escape: E,
+       }),
       )
       .join('')
-   : '<div class="empty">没有相关事件</div>';
+   : emptyState({ icon: 'event', text: '没有相关事件' });
   const coords =
    lat != null && lon != null && String(lat).trim() && String(lon).trim()
     ? String(lat).trim() + ', ' + String(lon).trim()
@@ -619,8 +615,8 @@ export function createPlaceInsights({
    ['状态', isClosed(row.valid) ? '已停业' : ''],
    ['商圈', String(row.business_area || '').trim()],
   ];
-  const first = history?.first != null ? formatFullDate(occurrenceDate(history.first)) : '';
-  const last = history?.last != null ? formatFullDate(occurrenceDate(history.last)) : '';
+  const first = history?.first != null ? formatLocalFullDate(utcDayToLocalDate(history.first)) : '';
+  const last = history?.last != null ? formatLocalFullDate(utcDayToLocalDate(history.last)) : '';
   const rangeText = first && last ? first + ' 至 ' + last : '';
   const summary = detailScopeSummaryHtml(switcher, E(rangeText || '—'));
   $('place-detail-title').textContent = name;
@@ -661,7 +657,7 @@ export function createPlaceInsights({
     if (key === detailScopeKey) return;
     detailScopeKey = key;
     renderDetail(name);
-    target.querySelector('[aria-pressed="true"][data-visit-scope]')?.focus({ preventScroll: true });
+    focusVisitScope(target, 'data-visit-scope');
    };
   }
   for (const button of target.querySelectorAll('[data-insight-event]')) {
@@ -713,7 +709,7 @@ export function createPlaceInsights({
       '</div>'
      );
     })
-    .join('') || '<div class="empty">没有匹配区域</div>'
+    .join('') || emptyState({ icon: 'place', text: '没有匹配区域' })
   );
  }
 
@@ -856,29 +852,7 @@ export function createPlaceInsights({
 
  // 只标记真正命中的片段（不会把整个主名一起标）；中文在 NFKC 下长度不变，按原文不区分大小写匹配。
  function highlightFragment(text, needle) {
-  const raw = String(text ?? '');
-  if (!needle) return E(raw);
-  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  let pattern;
-  try {
-   pattern = new RegExp(escaped, 'gi');
-  } catch {
-   return E(raw);
-  }
-  let out = '';
-  let last = 0;
-  let hit = false;
-  let found;
-  while ((found = pattern.exec(raw))) {
-   if (!found[0].length) {
-    pattern.lastIndex += 1;
-    continue;
-   }
-   hit = true;
-   out += E(raw.slice(last, found.index)) + '<mark class="place-search-hit">' + E(found[0]) + '</mark>';
-   last = found.index + found[0].length;
-  }
-  return hit ? out + E(raw.slice(last)) : E(raw);
+  return highlightMatches(text, needle, { className: 'place-search-hit', escape: E });
  }
 
  function searchResultItem(row) {
@@ -894,7 +868,7 @@ export function createPlaceInsights({
    )
    .join('');
   return (
-   '<div class="places-item"><button type="button" class="places-main" data-insight-open="' +
+   '<div class="places-item"><button type="button" class="places-main" aria-haspopup="dialog" aria-controls="place-detail-dialog" data-insight-open="' +
    E(row.name) +
    '"><span class="places-text"><b>' +
    glyph(row.name, row.type) +
@@ -1097,7 +1071,12 @@ export function createPlaceInsights({
    const visible = sortRows(source);
    content = visible
     .slice(0, placeLimit)
-    .map((row) => placeRowHtml(row, { attributes: 'data-insight-open="' + E(row.name) + '"' }))
+    .map((row) =>
+     placeRowHtml(row, {
+      attributes:
+       'aria-haspopup="dialog" aria-controls="place-detail-dialog" data-insight-open="' + E(row.name) + '"',
+     }),
+    )
     .join('');
    if (visible.length > placeLimit)
     content +=

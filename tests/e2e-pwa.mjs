@@ -9,24 +9,23 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
-import {chromium} from 'playwright';
-import {safePath,sendFile} from '../tools/static-server.mjs';
+import {readMode} from './mode.mjs';
 
 const require=createRequire(import.meta.url);
 const cliArgs=process.argv.slice(2);
 if(cliArgs.includes('--help')||cliArgs.includes('-h')){
  console.log([
   'Usage: node tests/e2e-pwa.mjs [--core|--full]',
-  '  --core  基础 PWA/离线流程（默认 npm run test:e2e:pwa）：构建、首屏骨架、导入合成日历、离线外壳与地点详情。',
-  '  --full  扩展全量（npm run test:e2e:pwa:full，默认直接运行）：另含首次导入失败矩阵、数据包更新矩阵、分享数据包、离线回顾与地图恢复。',
-  '  也可用环境变量 ATLAS_E2E_MODE=core|full 选择。',
+  '  --core  基础 PWA/离线流程（默认，npm run test:pwa，旧名 npm run test:e2e:pwa）：构建、首屏骨架、导入合成日历、离线外壳与地点详情。',
+  '  --full  扩展全量（npm run test:pwa:full，旧名 npm run test:e2e:pwa:full）：另含首次导入失败矩阵、数据包更新矩阵、分享数据包、离线回顾与地图恢复。',
+  '  顺序：显式 --core/--full > 环境变量 ATLAS_E2E_MODE=core|full > 默认 core；同时传 --core 与 --full 会报错退出。',
  ].join('\n'));
  process.exit(0);
 }
-const envPwaMode=(process.env.ATLAS_E2E_MODE||'').toLowerCase();
-const pwaMode=cliArgs.includes('--core')||envPwaMode==='core'?'core':'full';
+const pwaMode=readMode({argv:cliArgs,env:process.env,envVar:'ATLAS_E2E_MODE',suite:'pwa'});
 const runCore=pwaMode==='core';
 console.log('pwa e2e mode: '+pwaMode);
+const [{chromium},{safePath,sendFile}]=await Promise.all([import('playwright'),import('../tools/static-server.mjs')]);
 const startedAt=Date.now();
 const elapsedSeconds=()=>((Date.now()-startedAt)/1000).toFixed(1)+'s';
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -64,7 +63,7 @@ await new Promise((resolve,reject)=>server.listen(port,'127.0.0.1',error=>error?
 
 let browser,share;
 try{
- for(const name of ['app.js','index.html','style.css','package.json','assets','data','lib','server','tools','ui','vendor']){
+ for(const name of ['app.js','index.html','styles','package.json','assets','data','lib','server','tools','ui','vendor']){
   await fs.cp(path.join(root,name),path.join(fixtureRoot,name),{recursive:true});
  }
  execFileSync(process.execPath,[path.join(fixtureRoot,'tools/build-mobile.mjs'),'--data-less'],{cwd:fixtureRoot,stdio:'inherit'});
@@ -108,9 +107,14 @@ try{
    iconCloses:[...document.querySelectorAll('button:is(.dialog-action, .drawer-close):has(use[href="#icon-dialog-close"])')].map(button=>button.getAttribute('aria-label')||''),
   };
  });
- for(const item of closeButtonNames.named) assert.equal(item.label,'关闭',item.id+' close button uses the shared accessible name');
- assert.ok(closeButtonNames.formCloses.length>=2&&closeButtonNames.formCloses.every(label=>label==='关闭'),'dialog form close buttons all use 关闭');
- assert.ok(closeButtonNames.iconCloses.length>=12&&closeButtonNames.iconCloses.every(label=>label==='关闭'),'every icon close button across dialogs uses the shared 关闭 name');
+  for(const item of closeButtonNames.named) assert.equal(item.label,'关闭',item.id+' close button uses the shared accessible name');
+  // Static shell: only the saved-views dialog still uses a form[method="dialog"] close button; the
+  // removed #memories-dialog must not be restored just to satisfy a count.
+  assert.equal(closeButtonNames.formCloses.length,1,'current dialog form close buttons: saved-views only');
+  assert.ok(closeButtonNames.formCloses.every(label=>label==='关闭'),'dialog form close buttons all use 关闭');
+  // 12 icon close controls across dialogs and drawers; every one must keep the shared 关闭 name.
+  assert.equal(closeButtonNames.iconCloses.length,12,'current dialog/drawer icon close buttons');
+  assert.ok(closeButtonNames.iconCloses.every(label=>label==='关闭'),'every icon close button across dialogs uses the shared 关闭 name');
  const readScale=()=>page.evaluate(()=>({scale:window.visualViewport.scale,width:window.visualViewport.width}));
  assert.deepEqual(await readScale(),{scale:1,width:390});
  assert.match(await page.locator('meta[name="viewport"]').getAttribute('content'),/initial-scale=1,minimum-scale=1,maximum-scale=1/);

@@ -11,6 +11,7 @@ import {parseCSV, stringifyCSV} from '../lib/data-formats.js';
 import {compact as norm} from '../lib/place-name.js';
 import {inferPlaceType, inferPlaceLabels, placeTypes} from '../lib/place-categories.js';
 import {placeDateRanges, fmtDate} from '../lib/place-dates.js';
+import {formatLocalShortDate} from '../lib/date-format.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const HEADERS = ['confirmed', 'source', 'confidence', 'location', 'address', 'adcode', 'lat', 'lon', 'firstShown', 'lastShown', 'valid', 'type', 'labels', 'aliases', 'note'];
@@ -19,7 +20,7 @@ const REJ_HEADERS = ['location_old', 'new_name', 'reason'];
 // 纯筛选：dec 为决策行，overrides 为 {accept,reject,keepOriginal}，ranges 为 placeDateRanges 结果。
 // 返回 {candidates, rejected}，不触碰文件。便于离线测试。
 export function screenDecisions(dec, {overrides = {}, ranges = new Map(), HIGH = 0.90, today} = {}) {
-  const validToday = today || new Date().toLocaleDateString('sv-SE').slice(2).replace(/-/g, '/');
+  const validToday = today || formatLocalShortDate(new Date());
   const setOf = k => new Set((overrides[k] || []).map(norm));
   const candidates = [], rejected = [];
   function build(location, alias, d, confidence, note) {

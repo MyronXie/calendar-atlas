@@ -3,6 +3,7 @@
 export function createEventDetail({
  $,
  E,
+ entityIcon,
  eventActivity,
  displayEventNote,
  dateInputValue,
@@ -61,9 +62,13 @@ export function createEventDetail({
             index +
             '"' +
             (field === 'places'
-             ? ' aria-haspopup="dialog" data-event-place'
+             ? ' aria-haspopup="dialog" aria-controls="place-detail-dialog" data-event-place aria-label="' +
+               E('查看地点详情：' + name) +
+               '"'
              : field === 'partners'
-               ? ' aria-haspopup="dialog" aria-controls="partner-detail-dialog" data-event-partner title="' +
+               ? ' aria-haspopup="dialog" aria-controls="partner-detail-dialog" data-event-partner aria-label="' +
+                 E('查看同伴详情：' + name) +
+                 '" title="' +
                  E('查看同伴详情：' + name) +
                  '"'
                : ' title="' + E('筛选' + label + '：' + name) + '"') +
@@ -75,9 +80,9 @@ export function createEventDetail({
           .join('、');
     const control =
      label === '时间'
-      ? ['view-day', '查看当天', 'target']
+      ? ['view-day', '查看当天', 'target', '']
       : label === '类型' && trip
-        ? ['trip', '查看行程详细', 'trip']
+        ? ['trip', '查看行程详细', 'trip', 'trip-dialog']
         : null;
     const action = control
      ? '<button type="button" class="round-control dialog-action" id="event-detail-' +
@@ -86,9 +91,11 @@ export function createEventDetail({
        control[1] +
        '" title="' +
        control[1] +
-       '"><svg class="entity-icon" width="16" height="16" aria-hidden="true"><use href="#icon-' +
-       control[2] +
-       '"/></svg></button>'
+       '"' +
+       (control[3] ? ' aria-haspopup="dialog" aria-controls="' + control[3] + '"' : '') +
+       '>' +
+       entityIcon(control[2]) +
+       '</button>'
      : '';
     return (
      '<dt>' +

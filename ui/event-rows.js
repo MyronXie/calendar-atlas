@@ -1,5 +1,129 @@
 // Event-list row HTML builders (title, chips, note highlight, entity links, day heading).
 // Pure string builders; shared criteria state is read through getters.
+const escapeHtml = (value) =>
+ String(value ?? '').replace(
+  /[&<>"']/g,
+  (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch],
+ );
+
+export function escapeRegExp(value) {
+ return String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function highlightMatches(text, values, { className = 'filter-highlight', escape = escapeHtml } = {}) {
+ const raw = String(text ?? '');
+ const needles = (Array.isArray(values) ? values : [values])
+  .map((value) => String(value ?? ''))
+  .filter(Boolean);
+ if (!needles.length) return escape(raw);
+ const alternatives = [...new Set(needles)].sort((a, b) => b.length - a.length).map(escapeRegExp);
+ let html = '';
+ let start = 0;
+ for (const match of raw.matchAll(new RegExp(alternatives.join('|'), 'gi'))) {
+  if (!match[0].length) continue;
+  html +=
+   escape(raw.slice(start, match.index)) +
+   '<mark class="' +
+   escape(className) +
+   '">' +
+   escape(match[0]) +
+   '</mark>';
+  start = match.index + match[0].length;
+ }
+ return html + escape(raw.slice(start));
+}
+
+// Shared row builders for related-event/place lists and monthly/inline record lists.
+// Callers keep their own date formatter, container class, list wrapper and click delegation.
+export function detailEventRow({
+ tag = 'div',
+ rowClass = 'places-event',
+ timeText = '',
+ datetime = '',
+ title = '',
+ titleClass = 'detail-text-action',
+ attribute = '',
+ value = '',
+ ariaLabel = '',
+ escape = escapeHtml,
+} = {}) {
+ const time = datetime
+  ? '<time datetime="' + escape(datetime) + '">' + escape(timeText) + '</time>'
+  : '<time>' + escape(timeText) + '</time>';
+ const data = attribute ? ' ' + attribute + '="' + escape(value) + '"' : '';
+ return (
+  '<' +
+  tag +
+  ' class="' +
+  rowClass +
+  '">' +
+  time +
+  '<button type="button" class="' +
+  titleClass +
+  '"' +
+  data +
+  ' aria-haspopup="dialog" aria-controls="event-detail-dialog"' +
+  (ariaLabel ? ' aria-label="' + escape(ariaLabel) + '"' : '') +
+  '>' +
+  escape(title) +
+  '</button></' +
+  tag +
+  '>'
+ );
+}
+
+export function detailPlaceRow({
+ rowClass = 'places-event',
+ leadHtml = '',
+ title = '',
+ titleClass = 'detail-text-action',
+ attribute = '',
+ value = '',
+ controls = 'place-detail-dialog',
+ ariaLabel = '',
+ escape = escapeHtml,
+} = {}) {
+ return (
+  '<div class="' +
+  rowClass +
+  '">' +
+  leadHtml +
+  '<button type="button" class="' +
+  titleClass +
+  '"' +
+  (attribute ? ' ' + attribute + '="' + escape(value) + '"' : '') +
+  ' aria-haspopup="dialog" aria-controls="' +
+  controls +
+  '"' +
+  (ariaLabel ? ' aria-label="' + escape(ariaLabel) + '"' : '') +
+  '>' +
+  escape(title) +
+  '</button></div>'
+ );
+}
+
+export function detailChipButton({
+ className = 'annual-month-chip',
+ attribute = '',
+ value = '',
+ controls = '',
+ text = '',
+ ariaLabel = '',
+ escape = escapeHtml,
+} = {}) {
+ return (
+  '<button type="button" class="' +
+  className +
+  '"' +
+  (attribute ? ' ' + attribute + '="' + escape(value) + '"' : '') +
+  (controls ? ' aria-haspopup="dialog" aria-controls="' + controls + '"' : '') +
+  (ariaLabel ? ' aria-label="' + escape(ariaLabel) + '"' : '') +
+  '>' +
+  escape(text) +
+  '</button>'
+ );
+}
+
 export function createEventRows({
  E,
  entityIcon,
@@ -35,18 +159,7 @@ export function createEventRows({
   );
  }
  function highlightNote(text, values) {
-  const alternatives = [...new Set(values)]
-   .filter(Boolean)
-   .sort((a, b) => b.length - a.length)
-   .map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (!alternatives.length) return E(text);
-  let html = '',
-   start = 0;
-  for (const match of text.matchAll(new RegExp(alternatives.join('|'), 'gi'))) {
-   html += E(text.slice(start, match.index)) + '<mark class="filter-highlight">' + E(match[0]) + '</mark>';
-   start = match.index + match[0].length;
-  }
-  return html + E(text.slice(start));
+  return highlightMatches(text, values, { className: 'filter-highlight', escape: E });
  }
  function eventEntities(names, kind, index, visible, expanded = false, matchedNames = null) {
   const isPlace = kind === 'place';

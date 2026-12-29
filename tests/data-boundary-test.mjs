@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { parseCSV, stringifyCSV, normalizeBlacklist, parseAtlasConfig } from '../lib/data-formats.js';
+import {
+ parseCSV,
+ stringifyCSV,
+ tokenizeCSV,
+ escapeCSVField,
+ CSV_BOM,
+ normalizeBlacklist,
+ parseAtlasConfig,
+} from '../lib/data-formats.js';
 import { validCoord } from '../lib/core.js';
 import { gcjToWgs, shortRegionName, containsPoint } from '../lib/geo.js';
 
@@ -21,6 +29,29 @@ const round = parseCSV(stringifyCSV(data));
 assert.equal(round.places[0].location, 'A, "B"');
 assert.equal(round.places[0].labels, 'x\ny');
 assert.match(stringifyCSV(data), /"A, ""B"""/);
+
+// --- Shared CSV helper: escaping, BOM, CRLF, raw tokenization ---
+assert.equal(CSV_BOM, '\uFEFF');
+assert.equal(escapeCSVField(null), '');
+assert.equal(escapeCSVField(undefined), '');
+assert.equal(escapeCSVField(0), '0');
+assert.equal(escapeCSVField('plain'), 'plain');
+assert.equal(escapeCSVField('A, B'), '"A, B"');
+assert.equal(escapeCSVField('x"y'), '"x""y"');
+assert.equal(escapeCSVField('line1\nline2'), '"line1\nline2"');
+assert.equal(escapeCSVField('cr\r\nlf'), '"cr\r\nlf"');
+const serialized = stringifyCSV(data);
+assert.equal(serialized, '\uFEFFlocation,lat,lon,labels\r\n"A, ""B""",1,2,"x\ny"\r\n');
+assert.equal(serialized.split('\uFEFF').length, 2, 'exactly one leading BOM');
+assert.ok(serialized.endsWith('\r\n'), 'trailing CRLF preserved');
+assert.deepEqual(
+ tokenizeCSV('location,addr,lat\r\n1,,2\r\n"x, y","a""b"\r\n'),
+ [['location', 'addr', 'lat'], ['1', '', '2'], ['x, y', 'a"b']],
+ 'tokenizeCSV keeps row width and quoted content',
+);
+assert.deepEqual(tokenizeCSV('a,b\r\n1,2\r\n')[1], ['1', '2']);
+assert.throws(() => tokenizeCSV('a,"b\nc'), /引号/);
+assert.throws(() => parseCSV('location,lat,lon\nA,1,2\n"bad'), /引号/);
 
 // --- validCoord edges (null / whitespace must NOT be treated as 0,0) ---
 assert.equal(validCoord({ lat: '31.2', lon: '121.4' }), true);

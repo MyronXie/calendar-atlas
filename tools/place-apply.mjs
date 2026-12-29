@@ -20,7 +20,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {parseCSV} from '../server/csv-store.mjs';
+import {parseCSV} from '../lib/data-formats.js';
 import {loadPlacesSnapshot, savePlaces, todayStr, rootURL} from './place-common.mjs';
 import {placeIndex, splitLabels} from '../lib/place-categories.js';
 import {compact} from '../lib/place-name.js';

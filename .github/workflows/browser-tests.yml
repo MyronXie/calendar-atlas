@@ -29,4 +29,4 @@ jobs:
       - name: Map and interaction E2E (Edge)
         run: npm run test:e2e
       - name: PWA import and offline E2E (Edge)
-        run: npm run test:e2e:pwa
+        run: npm run test:pwa
