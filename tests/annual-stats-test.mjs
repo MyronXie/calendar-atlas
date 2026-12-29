@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createAnnualData } from '../ui/annual-data.js';
+import { reviewMapOptions } from '../ui/state.js';
 import { redactAnnualShareReport } from '../lib/share-card.js';
 
 const day = (year, month, date) => new Date(year, month - 1, date);
@@ -161,6 +162,7 @@ function harness(events, { yearMin, yearMax, now, split = true, merge = false, c
   china: {
    features: [{ properties: { name: '上海市' } }, { properties: { name: '浙江省' } }],
   },
+  boundaries: { features: [] },
   baseCoords,
   positions,
  });
@@ -187,4 +189,14 @@ function harness(events, { yearMin, yearMax, now, split = true, merge = false, c
  assert.deepEqual(after.stats, before.stats);
  assert.deepEqual(after.details.places.top, before.details.places.top);
  assert.equal(after.coverage, '2个国家/地区 · 2个省份 · 2个城市');
+ assert.equal(after, data.annualReport(period, true).report, 'unchanged map inputs reuse the attached map report');
+ const includeChongming = reviewMapOptions.includeChongming;
+ try {
+  reviewMapOptions.includeChongming = !includeChongming;
+  const changed = data.annualReport(period, true).report;
+  assert.notEqual(changed, after, 'map-layer option changes invalidate the attached map report');
+  assert.deepEqual(changed.stats, before.stats, 'map invalidation does not recompute summary statistics');
+ } finally {
+  reviewMapOptions.includeChongming = includeChongming;
+ }
 }
