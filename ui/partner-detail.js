@@ -7,6 +7,7 @@ import { mergePartnerAliases, removePartnerAlias } from '../lib/aliases.js';
 import { emptyState } from './empty.js';
 import { detailEventRow, detailPlaceRow } from './event-rows.js';
 import { detailScopeSummaryHtml, focusVisitScope, visitScopeSwitcherHtml } from './place-insights.js';
+import { closeDialog, createFocusReturn, openDialog, restoreFocus } from './dialog.js';
 
 export function createPartnerDetail({
  $,
@@ -290,10 +291,10 @@ export function createPartnerDetail({
   $('partner-detail-title').textContent = name;
   if (mergeButton) mergeButton.hidden = !canEdit();
   renderPartnerDetailBody(models.current, { preserveScroll: samePartner });
-  if (!wasOpen) dialog.showModal();
+  if (!wasOpen) openDialog(dialog);
   else if (nested) $('partner-detail-filter')?.focus?.({ preventScroll: true });
  }
- $('partner-detail-close').onclick = () => $('partner-detail-dialog').close();
+ $('partner-detail-close').onclick = () => closeDialog($('partner-detail-dialog'));
  const mergeButton = $('partner-detail-merge');
  if (mergeButton) mergeButton.onclick = () => openPartnerAliasDialog();
  $('partner-detail-filter').onclick = () => {
@@ -306,7 +307,7 @@ export function createPartnerDetail({
   partnerDetailScope = null;
   partnerDetailScopeKey = 'current';
   partnerEventLimit = PARTNER_EVENT_PAGE;
-  if (partnerDetailTrigger?.isConnected) partnerDetailTrigger.focus({ preventScroll: true });
+  restoreFocus(partnerDetailTrigger);
   partnerDetailTrigger = null;
  };
  function openPartnerAliasDialog() {
@@ -360,7 +361,9 @@ export function createPartnerDetail({
   actions.append(close, confirm);
   form.append(header, description, status, aliasLabel, aliasList, mergeLabel, mergeSelect, actions);
   dialog.append(form);
+  const focusReturn = createFocusReturn(doc);
   doc.body.append(dialog);
+  focusReturn.capture();
   const renderAliases = () => {
    const aliases = getPartnerAliases()[name] || [];
    aliasList.replaceChildren();
@@ -395,11 +398,15 @@ export function createPartnerDetail({
    }
   };
   const finish = () => {
-   if (dialog.open) dialog.close();
+   closeDialog(dialog);
    dialog.remove?.();
+   focusReturn.restore();
   };
   close.onclick = finish;
-  dialog.onclose = () => dialog.remove?.();
+  dialog.onclose = () => {
+   dialog.remove?.();
+   focusReturn.restore();
+  };
   form.onsubmit = async (event) => {
    event.preventDefault();
    const source = mergeSelect.value;
@@ -421,7 +428,7 @@ export function createPartnerDetail({
    }
   };
   renderAliases();
-  dialog.showModal?.();
+  openDialog(dialog);
  }
  return {
   openPartnerDetails,

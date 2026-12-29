@@ -1,5 +1,7 @@
 // Animate integer text counters in place, without changing server-rendered markup.
 // Skips elements that contain child markup (e.g. a <small> suffix) and honours reduced motion.
+import { prefersReducedMotion } from './motion.js';
+
 const previousAll = new WeakMap();
 const previousLabels = new WeakMap();
 const animations = new WeakMap();
@@ -17,7 +19,7 @@ function motionCountDuration() {
 function animateCount(el, from, target, duration, set) {
  const animation = {};
  animations.set(el, animation);
- const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+ const reduced = prefersReducedMotion();
  if (reduced || duration <= 0 || typeof requestAnimationFrame !== 'function' || from === target) {
   set(target);
   return;

@@ -2,6 +2,8 @@
 // Owns trip-local state; shared app helpers are injected via createTrips(deps).
 import { STORAGE_KEYS } from './state.js';
 import { tripDayLabel, tripTabLabel, tripDayColor, tripDayBadge, tripDayKey } from './trip-format.js';
+import { entityIcon, roundControlButton } from './control.js';
+import { addMapLayerMenu, bindMapResize } from './map-controls.js';
 import {
  tripDetails,
  tripDates,
@@ -18,7 +20,6 @@ export function createTrips(deps) {
  const {
   $,
   E,
-  entityIcon,
   basemapOptions,
   basemaps,
   store,
@@ -51,7 +52,8 @@ export function createTrips(deps) {
   tripRoutes,
   tripLayerControl,
   tripShareData,
-  tripTileLayer;
+  tripTileLayer,
+  tripResize;
  const tripHiddenPlaces = new Map();
  let tripExportView;
  let tripLinesEnabled = true;
@@ -81,12 +83,6 @@ export function createTrips(deps) {
    { padding: [padding, padding], maxZoom, animate: false },
   );
  }
- const tripResize =
-  typeof ResizeObserver === 'function'
-   ? new ResizeObserver(() => {
-      tripMap?.invalidateSize({ pan: false, animate: false });
-     })
-   : null;
  function addTripRoutes(lines, layer) {
   for (const { route, color } of lines) {
    L.polyline(route, {
@@ -168,17 +164,14 @@ export function createTrips(deps) {
        E(name) +
        '</button>' +
        (located
-        ? '<button type="button" class="trip-place-toggle round-control" data-trip-place="' +
-          E(name) +
-          '" data-trip-day="' +
-          E(tripDayKey(day)) +
-          '" aria-pressed="' +
-          !hidden +
-          '" aria-label="' +
-          E(name) +
-          ' 在地图和分享图中显示" title="切换地图和分享图显示">' +
-          entityIcon(hidden ? 'eye-off' : 'eye') +
-          '</button>'
+        ? roundControlButton({
+           icon: hidden ? 'eye-off' : 'eye',
+           label: name + ' 在地图和分享图中显示',
+           title: '切换地图和分享图显示',
+           className: 'trip-place-toggle round-control',
+           attrs: 'data-trip-place="' + E(name) + '" data-trip-day="' + E(tripDayKey(day)) + '"',
+           pressed: !hidden,
+          })
         : '<small title="地点缺少坐标，暂时无法在地图上显示">缺坐标</small>') +
        '</li>',
      )
@@ -299,31 +292,29 @@ export function createTrips(deps) {
    tripMap.on('click dragstart zoomstart', () => {
     $('trip-point-hint').hidden = true;
    });
-   tripResize?.observe(canvas);
+   tripResize = bindMapResize(tripMap, canvas, { options: { pan: false, animate: false } });
    tripRoutes = L.layerGroup();
    tripMarkers = L.layerGroup().addTo(tripMap);
-   const layerMenu = L.control({ position: 'topright' });
-   layerMenu.onAdd = () => {
-    tripLayerControl = createMapLayerMenu(
-     'trip-layer-control',
-     [['routes', '连线']],
-     () => tripLinesEnabled,
-     (_, checked) => {
-      tripLinesEnabled = checked;
-     },
-     updateTripLines,
-    );
-    const basemap = document.createElement('div');
-    basemap.className = 'map-basemap-control';
-    basemap.innerHTML =
-     '<label for="trip-provider">底图</label><select id="trip-provider">' + basemapOptions + '</select>';
-    const select = basemap.querySelector('select');
-    select.value = tripProviderKey();
-    select.onchange = () => setTripProvider(select.value);
-    tripLayerControl.append(basemap);
-    return tripLayerControl;
-   };
-   layerMenu.addTo(tripMap);
+   addMapLayerMenu(L, tripMap, createMapLayerMenu, {
+    className: 'trip-layer-control',
+    options: [['routes', '连线']],
+    checked: () => tripLinesEnabled,
+    onChange: (_, checked) => {
+     tripLinesEnabled = checked;
+    },
+    redraw: updateTripLines,
+    onCreate: (menu) => {
+     tripLayerControl = menu;
+     const basemap = document.createElement('div');
+     basemap.className = 'map-basemap-control';
+     basemap.innerHTML =
+      '<label for="trip-provider">底图</label><select id="trip-provider">' + basemapOptions + '</select>';
+     const select = basemap.querySelector('select');
+     select.value = tripProviderKey();
+     select.onchange = () => setTripProvider(select.value);
+     tripLayerControl.append(basemap);
+    },
+   });
   }
   tripLayerControl.hidden = false;
   const routeOption = tripLayerControl.querySelector('[name="routes"]');
@@ -589,6 +580,7 @@ export function createTrips(deps) {
   $('trips').setAttribute('aria-pressed', 'false');
   tripHiddenPlaces.clear();
   tripResize?.disconnect();
+  tripResize = null;
   if (tripMap) tripMap.remove();
   tripMap = tripMarkers = tripRoutes = tripLayerControl = tripShareData = tripTileLayer = null;
   onDialogClose?.();

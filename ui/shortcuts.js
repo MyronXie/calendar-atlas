@@ -1,3 +1,5 @@
+import { bindBackdropClose, createFocusReturn, openDialog } from './dialog.js';
+
 export function shiftRangeMonth([from, to], offset) {
  const endOfMonth = (year, month) => new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
  const [y, m, d] = to.split('-').map(Number);
@@ -21,11 +23,7 @@ export function setupShortcuts() {
   ['?', '显示本帮助'],
  ];
  let dialog = null;
- let previousFocus = null;
- function restoreFocus() {
-  if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
-  previousFocus = null;
- }
+ const focusReturn = createFocusReturn();
  function isTyping(event) {
   const target = event.target;
   return Boolean(
@@ -41,18 +39,16 @@ export function setupShortcuts() {
    items.map(([key, label]) => '<div><dt><kbd>' + key + '</kbd></dt><dd>' + label + '</dd></div>').join('') +
    '</dl><div class="dialog-actions"><button type="button" class="primary" data-shortcuts-close aria-label="关闭">关闭</button></div>';
   document.body.append(dialog);
-  dialog.onclose = restoreFocus;
-  dialog.addEventListener('click', (event) => {
-   if (event.target === dialog) dialog.close();
-  });
+  dialog.onclose = () => focusReturn.restore();
+  bindBackdropClose(dialog);
   dialog.querySelector('[data-shortcuts-close]').onclick = () => dialog.close();
  }
  document.addEventListener?.('keydown', (event) => {
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key !== '?' || isTyping(event) || document.querySelector('dialog[open]')) return;
   event.preventDefault();
-  previousFocus = document.activeElement;
+  focusReturn.capture();
   if (!dialog) build();
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) openDialog(dialog);
  });
 }

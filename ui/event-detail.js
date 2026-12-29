@@ -1,9 +1,11 @@
 // Event-detail dialog. Extracted from app.js; the caller supplies shared helpers
 // and the mutable criteria accessors so no globals leak into this module.
+import { roundControlButton } from './control.js';
+import { closeDialog, openDialog, restoreFocus } from './dialog.js';
+
 export function createEventDetail({
  $,
  E,
- entityIcon,
  eventActivity,
  displayEventNote,
  dateInputValue,
@@ -21,7 +23,7 @@ export function createEventDetail({
  let eventSource = null;
  function show(event, triggerEl, { day: occurrenceDay, fromPlace, source = null } = {}) {
   const dialog = $('event-detail-dialog');
-  if (dialog.open) dialog.close();
+  if (dialog.open) closeDialog(dialog);
   trigger = triggerEl;
   eventSource = source;
   const activity = eventActivity(event);
@@ -85,17 +87,16 @@ export function createEventDetail({
         ? ['trip', '查看行程详细', 'trip', 'trip-dialog']
         : null;
     const action = control
-     ? '<button type="button" class="round-control dialog-action" id="event-detail-' +
-       control[0] +
-       '" aria-label="' +
-       control[1] +
-       '" title="' +
-       control[1] +
-       '"' +
-       (control[3] ? ' aria-haspopup="dialog" aria-controls="' + control[3] + '"' : '') +
-       '>' +
-       entityIcon(control[2]) +
-       '</button>'
+     ? roundControlButton({
+        icon: control[2],
+        label: control[1],
+        className: 'round-control dialog-action',
+        attrs:
+         'id="event-detail-' +
+         control[0] +
+         '"' +
+         (control[3] ? ' aria-haspopup="dialog" aria-controls="' + control[3] + '"' : ''),
+       })
      : '';
     return (
      '<dt>' +
@@ -137,12 +138,12 @@ export function createEventDetail({
    dialog.close();
    filterEventTitle(event.title);
   };
-  dialog.showModal();
+  openDialog(dialog);
  }
- $('event-detail-close').onclick = () => $('event-detail-dialog').close();
+ $('event-detail-close').onclick = () => closeDialog($('event-detail-dialog'));
  $('event-detail-dialog').onclose = () => {
   if ($('event-detail-dialog').open) return;
-  if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+  restoreFocus(trigger);
   trigger = null;
   eventSource = null;
  };
@@ -150,7 +151,7 @@ export function createEventDetail({
   const dialog = $('event-detail-dialog');
   if (!dialog.open) return;
   if (!restoreFocus) trigger = null;
-  dialog.close();
+  closeDialog(dialog);
  }
  return {
   show,

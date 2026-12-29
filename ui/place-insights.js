@@ -1,6 +1,8 @@
 import { matchesRegion, municipality, regionKey, regionLabel } from '../lib/admin-regions.js';
 import { detailEventRow, highlightMatches } from './event-rows.js';
 import { formatLocalFullDate, formatLocalShortStamp, utcDayToLocalDate } from '../lib/date-format.js';
+import { roundControlButton } from './control.js';
+import { matchesSearchText, placeSearchTerms } from './search-match.js';
 
 const nextRegionLevel = ({ key, id, name }) =>
  key === 'country' && id === regionKey('country', { country: '中国' })
@@ -177,22 +179,20 @@ export function createPlaceInsights({
 
  function iconButton(attr, value, icon, label, regionLevel) {
   const dialog = attr === 'edit' ? ' aria-haspopup="dialog" aria-controls="editor"' : '';
-  return (
-   '<button type="button" class="round-control places-icon-btn" title="' +
-   label +
-   '" aria-label="' +
-   label +
-   '" data-insight-' +
-   attr +
-   '="' +
-   E(value) +
-   '"' +
-   (regionLevel ? ' data-insight-region-level="' + regionLevel + '"' : '') +
-   dialog +
-   '>' +
-   entityIcon(icon) +
-   '</button>'
-  );
+  return roundControlButton({
+   icon,
+   label,
+   title: label,
+   className: 'round-control places-icon-btn',
+   attrs:
+    'data-insight-' +
+    attr +
+    '="' +
+    E(value) +
+    '"' +
+    (regionLevel ? ' data-insight-region-level="' + regionLevel + '"' : '') +
+    dialog,
+  });
  }
 
  function glyph(name, type) {
@@ -246,7 +246,7 @@ export function createPlaceInsights({
    provinceCode: geo.provinceCode,
    cityCode: geo.cityCode,
    districtCode: geo.districtCode,
-   searchTerms: [name, raw.address, raw.aliases].filter(Boolean),
+   searchTerms: placeSearchTerms(name, raw),
    type: raw.type || '',
    businessArea,
    valid: raw.valid,
@@ -321,7 +321,7 @@ export function createPlaceInsights({
 
  function match(text) {
   if (!query) return true;
-  return text.normalize('NFKC').toLowerCase().includes(query) || Boolean(fuzzyMatch?.(text, query));
+  return matchesSearchText(text, query, fuzzyMatch);
  }
 
  // Address text avoids repeating the province/city already contained in the raw address,

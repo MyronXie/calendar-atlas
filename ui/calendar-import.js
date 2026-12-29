@@ -1,5 +1,7 @@
 // Calendar replacement preview dialog. Safe DOM text rendering and linear
 // summaries over the existing compareCalendars result.
+import { openDialog, restoreFocus } from './dialog.js';
+
 export function calendarImportSummary(diff = {}) {
  return {
   added: diff.added?.length || 0,
@@ -125,7 +127,7 @@ export function showCalendarImportDialog(
    settled = true;
    if (typeof dialog.close === 'function' && dialog.open) dialog.close();
    else remove();
-   previousFocus?.focus?.({ preventScroll: true });
+   restoreFocus(previousFocus);
    resolve(value);
   };
   cancel.onclick = () => finish(false);
@@ -137,7 +139,7 @@ export function showCalendarImportDialog(
    if (!settled) {
     settled = true;
     remove();
-    previousFocus?.focus?.({ preventScroll: true });
+    restoreFocus(previousFocus);
     resolve(false);
    } else remove();
   };
@@ -145,8 +147,6 @@ export function showCalendarImportDialog(
    event?.preventDefault?.();
    finish(true);
   };
-  if (typeof dialog.showModal === 'function') dialog.showModal();
-  else dialog.setAttribute('open', '');
-  confirm.focus?.({ preventScroll: true });
+  openDialog(dialog, { focus: confirm });
  });
 }

@@ -89,6 +89,10 @@ import {
 } from './ui/state.js';
 import { createCommandPalette } from './ui/command-palette.js';
 import { createEventDetail } from './ui/event-detail.js';
+import { entityIcon } from './ui/control.js';
+import { createFocusReturn } from './ui/dialog.js';
+import { motionTiming, scrollBehavior, setPressed, setupSlidingTabs, slideView } from './ui/motion.js';
+import { createSearchFuzzy, placeSearchTerms } from './ui/search-match.js';
 import { createThemeOptions } from './ui/theme-options.js';
 import { setupShortcuts, shiftRangeMonth } from './ui/shortcuts.js';
 import { createSavedViews } from './ui/saved-views.js';
@@ -105,7 +109,7 @@ import { countryNames, countryNamesByEnglish, canonCountry, aliases } from './li
 import { createOverviewChart } from './ui/overview-chart.js';
 import { createDayHeatmap } from './ui/day-heatmap.js';
 import { createMapIcons } from './ui/map-icons.js';
-import { createLayerMenuFactory } from './ui/map-layer-menu.js';
+import { addMapLayerMenu, bindMapResize, createLayerMenuFactory } from './ui/map-controls.js';
 import { createMapPlace, mapScaleDistance } from './ui/map-place.js';
 import { createMapGeometry } from './ui/map-geometry.js';
 import { canPlaceMapLabel, createMapLabels, measureMapLabel } from './ui/map-labels.js';
@@ -712,8 +716,7 @@ const fitFrequencyChart = () => focusChart.fitFrequencyChart();
 const dateCriterion = focusChart.dateCriterion;
 const getFocusUnit = () => focusChart.getFocusUnit();
 function toggleTimelineButton(button, active) {
- button.classList.toggle('active', active);
- button.setAttribute('aria-pressed', String(active));
+ setPressed(button, active);
 }
 if (typeof ResizeObserver === 'function') {
  let previousHeight;
@@ -962,12 +965,6 @@ const eventKey = (event) => (event.uid || event.title) + '|' + event.start.toISO
 const eventColumns = { places: true, people: true };
 const filterHighlights = (kind, value) =>
  runtime.appliedCriteria.some((c) => matchesCriterionText(c, kind, value));
-const entityIcon = (kind, extraClass = '') =>
- '<svg class="entity-icon ' +
- extraClass +
- '" width="16" height="16" aria-hidden="true"><use href="#icon-' +
- kind +
- '"/></svg>';
 const eventRowsUi = createEventRows({
  E,
  entityIcon,
@@ -1069,9 +1066,6 @@ function scheduleEventJump() {
 globalThis.addEventListener?.('scroll', scheduleEventJump, { passive: true });
 globalThis.addEventListener?.('resize', scheduleEventJump);
 $('eventlist-body').addEventListener('scroll', scheduleEventJump, { passive: true });
-function scrollBehavior() {
- return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
-}
 $('events-back-top').onclick = () => {
  if ($('eventlist-body').scrollTop) $('eventlist-body').scrollTo({ top: 0, behavior: scrollBehavior() });
  else window.scrollTo({ top: 0, behavior: scrollBehavior() });
@@ -1221,6 +1215,12 @@ function leavePlaceDetailForFootprints() {
  restoreFootprintPosition();
 }
 let placeSourcePending = true;
+// Load the pinyin dictionary only when a search query needs it, then refresh
+// the place results once. Shared with the command palette via search-match.
+const insightFuzzy = createSearchFuzzy(() => {
+ const body = $('places-body');
+ if (body && !body.hidden) placeInsights.render({ resultsOnly: true, preserveScroll: true });
+});
 const placeInsights = createPlaceInsights({
  syncSearchClear,
  $,
@@ -1239,10 +1239,7 @@ const placeInsights = createPlaceInsights({
   const names = new Set(rangeCache?.unfilteredEvents.flatMap(({ places }) => places));
   for (const name of names) {
    const raw = baseCoords.get(normalizePlace(name)) || {};
-   if (
-    [name, raw.address, raw.aliases].filter(Boolean).some(matches) &&
-    isPlaceExcluded({ ...raw, location: name }, rules)
-   )
+   if (placeSearchTerms(name, raw).some(matches) && isPlaceExcluded({ ...raw, location: name }, rules))
     return true;
   }
   return false;
@@ -1258,8 +1255,8 @@ const placeInsights = createPlaceInsights({
  countryFlag,
  coordinateLabel,
  fuzzyMatch: (text, query) => {
-  ensureInsightFuzzy();
-  return matchText(text, query);
+  insightFuzzy.ensure();
+  return insightFuzzy.match(text, query);
  },
  openEvent: ({ event, day }, trigger, source) =>
   showEventDetails(event, trigger, { day, fromPlace: true, ...(source ? { source } : {}) }),
@@ -1297,22 +1294,6 @@ const placeInsights = createPlaceInsights({
 });
 let placesInsightsOpened = false;
 let placeBoundariesRequest;
-let fuzzyLoading = false;
-// Load the pinyin dictionary only when the place-search query is actually
-// used, then re-render once they are ready. Keeps opening the 地点 tab cheap.
-function ensureInsightFuzzy() {
- if (isReady() || fuzzyLoading) return;
- fuzzyLoading = true;
- ensureFuzzy()
-  .then(() => {
-   const body = $('places-body');
-   if (body && !body.hidden) placeInsights.render({ resultsOnly: true, preserveScroll: true });
-  })
-  .catch(() => {})
-  .finally(() => {
-   fuzzyLoading = false;
-  });
-}
 function openPlacesInsights() {
  if (placesInsightsOpened && document.body.dataset.mobilePane === 'places' && mobileNavigation?.matches)
   return;
@@ -2348,52 +2329,6 @@ $('unselect').onclick = () => {
   search.value = '';
  });
 };
-function motionTiming(element, token) {
- if (
-  !element?.animate ||
-  element.hidden ||
-  globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
- )
-  return null;
- const styles = getComputedStyle(element);
- const duration = parseFloat(styles.getPropertyValue(token));
- return duration > 0 ? { duration, easing: styles.getPropertyValue('--ease-out').trim() } : null;
-}
-function slideView(panel, offset, previous) {
- previous?.cancel();
- const timing = motionTiming(panel, '--motion-panel');
- if (!timing) return;
- return panel.animate(
-  [
-   { transform: 'translateX(' + offset + 'px)', opacity: 0.78 },
-   { transform: 'translateX(0)', opacity: 1 },
-  ],
-  timing,
- );
-}
-function setupSlidingTabs(controls, onSelect) {
- const buttons = [...controls];
- const nav = buttons[0]?.parentElement;
- nav?.style.setProperty('--tab-count', String(buttons.length));
- const indicate = (index) => nav?.style.setProperty('--active-tab', String(index));
- let activeIndex = Math.max(
-  0,
-  buttons.findIndex((button) => button.classList.contains?.('active')),
- );
- let animation;
- buttons.forEach((button, index) => button.setAttribute('aria-pressed', String(index === activeIndex)));
- indicate(activeIndex);
- buttons.forEach(
-  (button, index) =>
-   (button.onclick = () => {
-    for (const item of buttons) toggleTimelineButton(item, item === button);
-    indicate(index);
-    const panel = onSelect(button, index);
-    if (index !== activeIndex) animation = slideView(panel, Math.sign(index - activeIndex) * 10, animation);
-    activeIndex = index;
-   }),
- );
-}
 setupSlidingTabs(document.querySelectorAll('[data-panel]'), (button) => {
  tab = button.dataset.tab;
  renderRank();
@@ -4509,12 +4444,15 @@ if (!mobileSource) {
    }
   };
   dialog.querySelector('button').onclick = () => dialog.close();
+  const focusReturn = createFocusReturn();
   dialog.onclose = () => {
    controller.abort();
    clearTimeout(expiry);
    dialog.remove();
+   focusReturn.restore();
   };
   document.body.append(dialog);
+  focusReturn.capture();
   dialog.showModal();
   try {
    const response = await fetch('api/mobile-share', {
@@ -5046,10 +4984,7 @@ function initializeMap() {
   4,
  );
 
- if (observesMapSize)
-  new ResizeObserver(([{ contentRect }]) => {
-   if (contentRect.width && contentRect.height) map.invalidateSize({ animate: false });
-  }).observe($('map'));
+ bindMapResize(map, $('map'));
  L.control.scale({ imperial: false }).addTo(map);
 
  map.createPane(regionLabelPane);
@@ -5165,67 +5100,61 @@ function initializeMap() {
  map.on('moveend', finishRegionZoom);
  $('map').addEventListener('touchcancel', finishRegionZoom);
 
- const placeLayerMenu = L.control({ position: 'topright' });
- placeLayerMenu.onAdd = () => {
-  placeToggles = createMapLayerMenu(
-   'place-layer-control',
-   [
-    ['heatmap', '热力图'],
-    ['aggregate', '聚合'],
-   ],
-   (name) => placeLayerOptions[name],
-   (name, checked) => {
-    placeLayerOptions[name] = checked;
-    if (name === 'aggregate') store.setJSON(STORAGE_KEYS.placeAggregate, checked);
-   },
-  );
-  const basemap = $('place-basemap-control');
-  basemap.classList.add('map-basemap-control');
-  placeToggles.append?.(basemap);
-  basemap.hidden = false;
-  return placeToggles;
- };
- placeLayerMenu.addTo(map);
- const domesticLayerMenu = L.control({ position: 'topright' });
- domesticLayerMenu.onAdd = () => {
-  domesticLayerControl = createMapLayerMenu(
-   'domestic-layer-control',
-   [
-    ['all-boundaries', '全部边界'],
-    ['highlight-provinces', '高亮省份'],
-   ],
-   (key) => (key === 'all-boundaries' ? runtime.allCityBorders : runtime.highlightCityProvinces),
-   (name, checked) => {
-    if (name === 'highlight-provinces') runtime.highlightCityProvinces = checked;
-    else {
-     runtime.allCityBorders = checked;
-     if (checked && !runtime.cityBoundaries) void loadMainMap();
-    }
-   },
-  );
-  return domesticLayerControl;
- };
- domesticLayerMenu.addTo(map);
- const shanghaiToggles = L.control({ position: 'topright' });
- shanghaiToggles.onAdd = () => {
-  shanghaiLayerControl = createMapLayerMenu(
-   'shanghai-layer-control',
-   [
-    ['metro', '轨道交通'],
-    ['roads', '主要道路'],
-    ['boundaries', '区行政边界'],
-    ['landmarks', '主要地标'],
-    ['aggregate', '聚合地点'],
-   ],
-   (name) => shanghaiLayerOptions[name],
-   (name, checked) => {
-    shanghaiLayerOptions[name] = checked;
-    store.set(STORAGE_KEYS.shanghaiLayers, JSON.stringify(shanghaiLayerOptions));
-   },
-  );
-  return shanghaiLayerControl;
- };
- shanghaiToggles.addTo(map);
+ addMapLayerMenu(L, map, createMapLayerMenu, {
+  className: 'place-layer-control',
+  options: [
+   ['heatmap', '热力图'],
+   ['aggregate', '聚合'],
+  ],
+  checked: (name) => placeLayerOptions[name],
+  onChange: (name, checked) => {
+   placeLayerOptions[name] = checked;
+   if (name === 'aggregate') store.setJSON(STORAGE_KEYS.placeAggregate, checked);
+  },
+  onCreate: (menu) => {
+   placeToggles = menu;
+   const basemap = $('place-basemap-control');
+   basemap.classList.add('map-basemap-control');
+   placeToggles.append?.(basemap);
+   basemap.hidden = false;
+  },
+ });
+ addMapLayerMenu(L, map, createMapLayerMenu, {
+  className: 'domestic-layer-control',
+  options: [
+   ['all-boundaries', '全部边界'],
+   ['highlight-provinces', '高亮省份'],
+  ],
+  checked: (key) => (key === 'all-boundaries' ? runtime.allCityBorders : runtime.highlightCityProvinces),
+  onChange: (name, checked) => {
+   if (name === 'highlight-provinces') runtime.highlightCityProvinces = checked;
+   else {
+    runtime.allCityBorders = checked;
+    if (checked && !runtime.cityBoundaries) void loadMainMap();
+   }
+  },
+  onCreate: (menu) => {
+   domesticLayerControl = menu;
+  },
+ });
+ addMapLayerMenu(L, map, createMapLayerMenu, {
+  className: 'shanghai-layer-control',
+  options: [
+   ['metro', '轨道交通'],
+   ['roads', '主要道路'],
+   ['boundaries', '区行政边界'],
+   ['landmarks', '主要地标'],
+   ['aggregate', '聚合地点'],
+  ],
+  checked: (name) => shanghaiLayerOptions[name],
+  onChange: (name, checked) => {
+   shanghaiLayerOptions[name] = checked;
+   store.set(STORAGE_KEYS.shanghaiLayers, JSON.stringify(shanghaiLayerOptions));
+  },
+  onCreate: (menu) => {
+   shanghaiLayerControl = menu;
+  },
+ });
  const mainLayerMenus = [placeToggles, domesticLayerControl, shanghaiLayerControl];
  document.addEventListener?.('pointerdown', (event) => {
   for (const menu of mainLayerMenus) if (menu.open && !menu.contains(event.target)) menu.open = false;

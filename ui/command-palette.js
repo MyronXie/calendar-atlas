@@ -1,6 +1,9 @@
 // Command palette (Ctrl/Cmd+K): jump to years/months, open views, switch themes,
 // filter places and focus search. Static markup is built lazily on first open so
 // importing the module never touches the DOM.
+import { restoreFocus } from './dialog.js';
+import { createSearchFuzzy, matchPinyin } from './search-match.js';
+
 export function createCommandPalette(deps) {
  const {
   extraCommands,
@@ -21,7 +24,9 @@ export function createCommandPalette(deps) {
   focusSearch,
   notify,
  } = deps;
- let pinyin;
+ const fuzzy = createSearchFuzzy(() => {
+  if (opened) renderList(input.value);
+ });
  let root,
   input,
   listEl,
@@ -61,13 +66,7 @@ export function createCommandPalette(deps) {
   input.addEventListener('input', () => {
    active = 0;
    renderList(input.value);
-   if (/[a-z]{2}/i.test(input.value) && !pinyin) {
-    import('./fuzzy.js').then(async (mod) => {
-     await mod.ensureFuzzy();
-     pinyin = mod.matchPinyin;
-     if (opened) renderList(input.value);
-    });
-   }
+   if (/[a-z]{2}/i.test(input.value)) fuzzy.ensure();
   });
   input.addEventListener('keydown', onKey);
   listEl.addEventListener('click', (event) => {
@@ -156,7 +155,7 @@ export function createCommandPalette(deps) {
     ? commands.filter(
        (item) =>
         (item.label + ' ' + (item.keywords || '')).toLowerCase().includes(q) ||
-        (item.place && pinyin?.(item.place, q)),
+        (item.place && matchPinyin(item.place, q)),
       )
     : commands
   ).slice(0, 80);
@@ -269,7 +268,7 @@ export function createCommandPalette(deps) {
   root.close?.();
   root.hidden = true;
   opened = false;
-  if (restore?.isConnected) restore.focus({ preventScroll: true });
+  restoreFocus(restore);
  }
 
  function toggle() {

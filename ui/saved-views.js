@@ -1,18 +1,8 @@
 import { criterion, criterionDisplay } from '../lib/filters.js';
 import { store, STORAGE_KEYS } from './state.js';
+import { roundControlButton } from './control.js';
 
-export function createSavedViews({
- $,
- E,
- entityIcon,
- range,
- filters,
- recentRange,
- apply,
- matchRegion,
- notify,
- draft,
-}) {
+export function createSavedViews({ $, E, range, filters, recentRange, apply, matchRegion, notify, draft }) {
  const key = STORAGE_KEYS.savedViews;
  const dialog = $('saved-dialog'),
   list = $('saved-list'),
@@ -138,13 +128,9 @@ export function createSavedViews({
      E(recent ? '近一年' : range ? formatRange(range) : '') +
      '</span> · ' +
      E(criteriaSummary(criteria)) +
-     '</small></button><button type="button" class="round-control" aria-label="删除 ' +
-     E(name) +
-     '" data-view-remove="' +
-     i +
-     '">' +
-     entityIcon('trash') +
-     '</button></div>',
+     '</small></button>' +
+     roundControlButton({ icon: 'trash', label: '删除 ' + name, attrs: 'data-view-remove="' + i + '"' }) +
+     '</div>',
    )
    .join('');
   list.onclick = (event) => {
