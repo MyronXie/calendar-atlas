@@ -1,5 +1,7 @@
 // Report/PNG preview dialog: renders a canvas, shows it, then saves as PNG.
 // Extracted from app.js; createReportPreview() owns its own request state.
+import { encodePng, safeFilename, downloadPng } from './share-export.js';
+
 export function createReportPreview({ $, clearTripExportMap }) {
  const reportPreviewDialog = $('report-preview-dialog'),
   reportPreviewImage = $('report-preview-image');
@@ -269,30 +271,6 @@ export function createReportPreview({ $, clearTripExportMap }) {
  }
  let reportPreviewRequest = 0,
   preparedReport;
- async function encodePng(image) {
-  const png = await new Promise((resolve) => image.toBlob(resolve, 'image/png'));
-  if (!png) throw Error('PNG 编码失败');
-  return png;
- }
- function safeFilename(name) {
-  const base = String(name || '')
-   .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-')
-   .replace(/\s+/g, ' ')
-   .trim()
-   .slice(0, 120);
-  return base || 'atlas-export';
- }
- function downloadImage(png, filename, dialog) {
-  const url = URL.createObjectURL(png);
-  const link = document.createElement('a');
-  link.download = safeFilename(filename) + '.png';
-  link.href = url;
-  // A native modal makes the surrounding page inert.
-  dialog.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
- }
  function openReportPreview(title, trip, renderPreview) {
   $('report-preview-title').textContent = title;
   syncShareOptionVisibility(trip);
@@ -502,7 +480,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   try {
    const png = await encodePng(prepared.canvas);
    if (!current()) return;
-   downloadImage(png, prepared.filename, reportPreviewDialog);
+   downloadPng(png, prepared.filename, reportPreviewDialog);
    reportPreviewStatus.textContent = '已生成 PNG，请到浏览器下载列表查看。';
   } catch {
    if (current())

@@ -848,6 +848,49 @@ assert.ok(!emptyLabels.some((text) => text.includes('甲地')));
  for (const sensitive of ['甲地', '甲地别名', '秘密同伴']) {
   assert.ok(!privateFilename.includes(sensitive), 'filename hides: ' + sensitive);
  }
+
+ // A sample where the place alias and partner name are actually painted:
+ // hiding one category must mask only that name and keep the other text/counts.
+ const drawnNames = {
+  ...privacyReport,
+  custom: true,
+  heading: '秘密同伴的地点回顾',
+  dates: '',
+  top: [['甲地别名', 3], ['乙地', 2]],
+  farthestPlace: { name: '甲地别名', km: 12.3 },
+ };
+ const normalDrawn = drawAnnualCard({ ...drawnNames }, nationalMap, palette, 'card');
+ const normalDrawnText = joined(normalDrawn);
+ assert.ok(normalDrawnText.includes('秘密同伴'), 'normal drawable text contains the partner name');
+ assert.ok(normalDrawnText.includes('甲地别名'), 'normal drawable text contains the place alias');
+ assert.ok(normalDrawnText.includes('3次') && normalDrawnText.includes('时段回顾'), 'normal drawable text keeps counts and labels');
+
+ const drawnHidePartners = drawAnnualCard({ ...drawnNames }, nationalMap, palette, 'card', null, {
+  hidePartners: true,
+ });
+ const drawnHidePartnersText = joined(drawnHidePartners);
+ assert.ok(!drawnHidePartnersText.includes('秘密同伴'), 'partner-only hides the painted partner name');
+ assert.ok(!drawnHidePartnersText.includes('小秘'), 'partner-only hides the partner alias');
+ assert.ok(drawnHidePartnersText.includes('甲地别名'), 'partner-only keeps the painted place alias');
+ assert.ok(drawnHidePartnersText.includes('3次'), 'partner-only keeps counts');
+
+ const drawnHidePlaces = drawAnnualCard({ ...drawnNames }, nationalMap, palette, 'card', null, {
+  hidePlaces: true,
+ });
+ const drawnHidePlacesText = joined(drawnHidePlaces);
+ assert.ok(!drawnHidePlacesText.includes('甲地别名') && !drawnHidePlacesText.includes('甲地'), 'place-only hides the painted place alias');
+ assert.ok(drawnHidePlacesText.includes('秘密同伴'), 'place-only keeps the painted partner name');
+ assert.ok(drawnHidePlacesText.includes('时段回顾'), 'place-only keeps labels');
+ for (const count of ['9', '7', '5', '3']) assert.ok(labelsOf(drawnHidePlaces).includes(count), 'place-only keeps summary count ' + count);
+
+ const drawnHideBoth = drawAnnualCard({ ...drawnNames }, nationalMap, palette, 'card', null, {
+  hidePartners: true,
+  hidePlaces: true,
+ });
+ const drawnHideBothText = joined(drawnHideBoth);
+ assert.ok(!drawnHideBothText.includes('甲地别名') && !drawnHideBothText.includes('秘密同伴'), 'combined privacy hides both painted names');
+ assert.ok(drawnHideBothText.includes('时段回顾'), 'combined privacy keeps labels');
+ for (const count of ['9', '7', '5', '3']) assert.ok(labelsOf(drawnHideBoth).includes(count), 'combined privacy keeps summary count ' + count);
 }
 
 console.log('Share card V3 layouts: passed');

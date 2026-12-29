@@ -142,6 +142,7 @@ export async function runFootprintPreview(ctx) {
   const globalPoints=await page.locator('#annual-global-map').evaluate(points);
   await page.locator('#annual-export').click();
   await previewReady(page,1080,1080,'数据洞察');
+  const defaultCardUrl=await page.locator('#report-preview-image canvas').evaluate(node=>node.toDataURL());
   if(shotsEnabled){
    const pending=page.waitForEvent('download');
    await page.click('#report-preview-save');
@@ -157,6 +158,7 @@ export async function runFootprintPreview(ctx) {
   await page.locator('#report-preview-next').tap();
   await previewReady(page,1080,1080,'全国足迹');
   const canvas=page.locator('#report-preview-image canvas');
+  const defaultNationalUrl=await canvas.evaluate(node=>node.toDataURL());
   const previewPoints=await canvas.evaluate(points);
   assert.equal(globalPoints.length,2);
   assert.equal(previewPoints.length,2);
@@ -180,11 +182,38 @@ export async function runFootprintPreview(ctx) {
   };
   await page.click('#report-preview-next');
   await previewReady(page,1080,1080,'上海足迹');
+  const defaultShanghaiUrl=await page.locator('#report-preview-image canvas').evaluate(node=>node.toDataURL());
   await saveSlide('shanghai-visited');
   const previewImage=await canvas.evaluate(node=>node.toDataURL());
   await page.emulateMedia({colorScheme:'dark'});
   await page.waitForFunction(()=>document.body.dataset.colorMode==='night');
   assert.ok(await canvas.evaluate(node=>node.toDataURL())===previewImage,'theme changes keep the exported palette');
+  // Privacy toggles regenerate all three cards: old pixels must differ from the
+  // normal export, and the downloaded private PNGs match the regenerated canvas.
+  await page.locator('#report-hide-places').check();
+  await previewReady(page,1080,1080,'上海足迹');
+  await page.locator('#report-hide-partners').check();
+  await previewReady(page,1080,1080,'上海足迹');
+  const savePrivateSlide=async(name)=>{
+   const pngPending=page.waitForEvent('download');
+   await page.click('#report-preview-save');
+   const file=await pngPending;
+   const bytes=await fs.readFile(await file.path());
+   assert.ok(bytes.toString('base64')===await canvas.evaluate(node=>node.toDataURL().split(',')[1]));
+   if(shotsEnabled)await file.saveAs(path.join(shotsDir,name+'.png'));
+  };
+  assert.notEqual(await canvas.evaluate(node=>node.toDataURL()),defaultShanghaiUrl,'privacy changes Shanghai card pixels');
+  await savePrivateSlide('shanghai-private');
+  await page.click('#report-preview-prev');
+  await previewReady(page,1080,1080,'全国足迹');
+  const privateNationalUrl=await canvas.evaluate(node=>node.toDataURL());
+  assert.notEqual(privateNationalUrl,defaultNationalUrl,'privacy changes national card pixels');
+  await savePrivateSlide('national-private');
+  await page.click('#report-preview-prev');
+  await previewReady(page,1080,1080,'数据洞察');
+  const privateCardUrl=await canvas.evaluate(node=>node.toDataURL());
+  assert.notEqual(privateCardUrl,defaultCardUrl,'privacy changes insights card pixels');
+  await savePrivateSlide('data-insights-private');
   await page.click('#report-preview-close');
   await page.setViewportSize({width:390,height:844});
   await page.selectOption('#annual-year-select','2022');
