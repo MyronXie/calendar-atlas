@@ -9,7 +9,7 @@ import {
  shanghaiViewDistricts,
 } from './lib/map-shared.js';
 import { basemaps, darkBasemap } from './lib/basemaps.js';
-import { barHeights, timelineCountLayout, frequencyBuckets } from './lib/timeline.js';
+import { frequencyBuckets } from './lib/timeline.js';
 import { formatUtcFullDate, formatUtcShortStamp } from './lib/date-format.js';
 import {
  palettes,
@@ -92,6 +92,8 @@ import { createFocusReturn } from './ui/dialog.js';
 import { motionTiming, scrollBehavior, setPressed, setupSlidingTabs, slideView } from './ui/motion.js';
 import { createSearchFuzzy, placeSearchTerms } from './ui/search-match.js';
 import { createEventFilters, rankKinds } from './ui/event-filters.js';
+import { createTimelineView } from './ui/timeline-view.js';
+import { setupDialogDocking } from './ui/app-boot.js';
 import { createThemeOptions } from './ui/theme-options.js';
 import { setupShortcuts, shiftRangeMonth } from './ui/shortcuts.js';
 import { createSavedViews } from './ui/saved-views.js';
@@ -688,6 +690,8 @@ const {
  setFilterDockExpanded,
 } = eventFilters;
 const frequencyBars = $('day-frequency-bars');
+const timelineView = createTimelineView({ frequencyBars, getChartHeight: () => chartHeight });
+const { timelineHintRows, hintLabel, timelineHintAttributes, timelineBar } = timelineView;
 const focusChart = createFocusChart({
  $,
  getFilteredView: () => runtime.filteredView,
@@ -2504,87 +2508,6 @@ const syncMapHeight = heightPreference('map-height', {
  },
 });
 globalThis.addEventListener?.('resize', syncMapHeight, { passive: true });
-function timelineHintRows(total, matched, scoped) {
- return [
-  ['hit', '筛选命中', matched],
-  ['dates', '日期范围', scoped],
-  ['total', '全部', total],
- ].filter(([, , count]) => count !== null && count !== undefined);
-}
-function hintLabel(label, total, matched, scoped) {
- return (
-  label +
-  '，' +
-  timelineHintRows(total, matched, scoped)
-   .map(([, name, count]) => name + ' ' + count + '条')
-   .join('，')
- );
-}
-function timelineHintAttributes(label, total, matched, scoped) {
- return (
-  'data-timeline-hint="' +
-  E(label) +
-  '" data-hint-hit="' +
-  (matched ?? '') +
-  '" data-hint-dates="' +
-  (scoped ?? '') +
-  '" aria-label="' +
-  E(hintLabel(label, total, matched, scoped)) +
-  '"'
- );
-}
-function timelineBar({ total, inRange, scoped, matched, peak, label, shortLabel }) {
- // The filter chart reserves room for labels that can move above the tallest bar.
- const plot = Math.max(
-  1,
-  frequencyBars.clientHeight ? frequencyBars.clientHeight - 28 : chartHeight - (label ? 46 : 54),
- );
- const range = barHeights(total, inRange, peak, plot),
-  dates = barHeights(total, scoped ?? 0, peak, plot),
-  hit = barHeights(total, matched ?? 0, peak, plot);
- const distinctDate = scoped !== total && scoped !== matched;
- const layout = timelineCountLayout(range.total, distinctDate ? dates.matched : 0, hit.matched);
- const count = (value, className, position) =>
-  position
-   ? '<span class="bar-number ' +
-     className +
-     (position.inside ? ' inside' : '') +
-     '" style="--count-digits:' +
-     String(value).length +
-     ';bottom:' +
-     position.bottom +
-     'px" aria-hidden="true">' +
-     value +
-     '</span>'
-   : '';
- return (
-  '<span class="bar-stack" style="height:' +
-  range.total +
-  'px;--range-height:' +
-  range.matched +
-  'px;--scoped-height:' +
-  dates.matched +
-  'px;--matched-height:' +
-  hit.matched +
-  'px">' +
-  '<i class="bar-original"></i><i class="bar-range"></i>' +
-  (scoped === null ? '' : '<i class="bar-scoped"></i>') +
-  (matched === null ? '' : '<i class="bar-matched"></i>') +
-  (total
-   ? count(total, 'barcount', layout.total) +
-     count(scoped, 'bar-date-count', layout.dated) +
-     count(matched, 'bar-match-count', layout.hit)
-   : '') +
-  '</span>' +
-  (label
-   ? '<span class="bar-label"><span class="year-full">' +
-     label +
-     '</span><span class="year-short" aria-hidden="true">' +
-     shortLabel +
-     '</span></span>'
-   : '')
- );
-}
 const overviewBars = $('yearbars');
 const dayGrid = $('timeline-day-grid');
 const overviewPeriod = $('overview-period');
@@ -7255,141 +7178,7 @@ createCommandPalette({
  notify: (message) => toast.show(message),
 });
 
-function setupDialogDocking() {
- if (typeof document === 'undefined' || typeof MutationObserver !== 'function' || !document.body) return;
- const mainIds = new Set(['trip-dialog', 'annual-review']);
- const overlayIds = new Set(['report-preview-dialog']);
- const isDockable = (dialog) =>
-  Boolean(
-   dialog?.tagName === 'DIALOG' &&
-   dialog.classList?.contains('atlas-dialog') &&
-   !mainIds.has(dialog.id) &&
-   !overlayIds.has(dialog.id) &&
-   !dialog.classList.contains('report-preview-dialog'),
-  );
- const openOrder = dialogOpenOrder;
- const clearDialog = (dialog) => {
-  dialog.classList.remove('is-docked-right');
-  dialog.style.removeProperty('--dock-left');
-  dialog.style.removeProperty('--dock-top');
- };
- const clearAll = () => {
-  for (const dialog of document.querySelectorAll('dialog.atlas-dialog.is-docked-right')) clearDialog(dialog);
- };
- const mainDialog = () => {
-  const annual = $('annual-review');
-  if (annual?.open) return annual;
-  const trip = $('trip-dialog');
-  return trip?.open ? trip : null;
- };
- let frame = 0;
- const layout = () => {
-  frame = 0;
-  for (let index = openOrder.length - 1; index >= 0; index--) {
-   const dialog = openOrder[index];
-   if (!dialog?.open || !dialog.isConnected) {
-    openOrder.splice(index, 1);
-    if (dialog) clearDialog(dialog);
-   }
-  }
-  for (const dialog of document.querySelectorAll('dialog.atlas-dialog.is-docked-right')) {
-   if (!dialog.open || !isDockable(dialog)) clearDialog(dialog);
-  }
-  const main = mainDialog();
-  if (!main || mobileNavigation?.matches || !openOrder.length) {
-   clearAll();
-   return;
-  }
-  clearAll();
-  const mainRect = main.getBoundingClientRect();
-  const gap = 12;
-  const margin = 12;
-  const left = Math.round(mainRect.right + gap);
-  const availableWidth = window.innerWidth - left - margin;
-  const top = Math.max(margin, Math.round(mainRect.top));
-  const availableHeight = window.innerHeight - top - margin;
-  if (availableWidth <= 0 || availableHeight <= 0) return;
-  const measured = [];
-  let usedHeight = 0;
-  let fits = true;
-  for (const dialog of openOrder) {
-   if (!isDockable(dialog)) continue;
-   const rect = dialog.getBoundingClientRect();
-   if (!rect.width || !rect.height) continue;
-   if (rect.width > availableWidth) fits = false;
-   usedHeight += rect.height + (measured.length ? gap : 0);
-   measured.push({ dialog, height: rect.height });
-  }
-  if (!measured.length || !fits || usedHeight > availableHeight) return;
-  let y = top;
-  for (const { dialog, height } of measured) {
-   dialog.classList.add('is-docked-right');
-   dialog.style.setProperty('--dock-left', left + 'px');
-   dialog.style.setProperty('--dock-top', Math.round(y) + 'px');
-   y += height + gap;
-  }
- };
- const schedule = () => {
-  if (frame) return;
-  frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(layout) : setTimeout(layout, 0);
- };
- const syncOrder = (dialog) => {
-  if (!dialog || dialog.tagName !== 'DIALOG') return;
-  const index = openOrder.indexOf(dialog);
-  if (index >= 0) openOrder.splice(index, 1);
-  if (dialog.open) openOrder.push(dialog);
-  if (!dialog.open || !isDockable(dialog)) clearDialog(dialog);
-  schedule();
- };
- for (const dialog of document.querySelectorAll('dialog.atlas-dialog')) {
-  if (dialog.open) syncOrder(dialog);
- }
- const observer = new MutationObserver((mutations) => {
-  let changed = false;
-  for (const mutation of mutations) {
-   if (
-    mutation.type === 'attributes' &&
-    mutation.attributeName === 'open' &&
-    mutation.target?.tagName === 'DIALOG'
-   ) {
-    syncOrder(mutation.target);
-    changed = true;
-   } else if (mutation.type === 'childList') {
-    for (const node of mutation.addedNodes || []) {
-     if (node?.nodeType !== 1) continue;
-     if (node.tagName === 'DIALOG' && node.open) {
-      syncOrder(node);
-      changed = true;
-     } else if (node.querySelectorAll) {
-      for (const dialog of node.querySelectorAll('dialog.atlas-dialog')) {
-       if (dialog.open) {
-        syncOrder(dialog);
-        changed = true;
-       }
-      }
-     }
-    }
-   }
-  }
-  if (changed) schedule();
- });
- observer.observe(document.body, {
-  subtree: true,
-  attributes: true,
-  attributeFilter: ['open'],
-  childList: true,
- });
- globalThis.addEventListener?.('resize', schedule, { passive: true });
- globalThis.visualViewport?.addEventListener?.('resize', schedule, { passive: true });
- if (typeof ResizeObserver === 'function') {
-  const resizeObserver = new ResizeObserver(schedule);
-  for (const id of mainIds) {
-   const dialog = $(id);
-   if (dialog) resizeObserver.observe(dialog);
-  }
- }
-}
-setupDialogDocking();
+setupDialogDocking({ $, openOrder: dialogOpenOrder, isMobile: () => mobileNavigation?.matches });
 
 setupShortcuts();
 
