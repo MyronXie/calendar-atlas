@@ -1,0 +1,265 @@
+/* V17 annual review: compact two-column memories, desktop overview split,
+   clickable days/months, collapsed empty table and optional Shanghai panel. */
+.annual-overview-month {
+ display: inline-flex;
+ align-items: center;
+ gap: 4px;
+ padding: 0;
+ border: 0;
+ background: transparent;
+ color: inherit;
+ font: inherit;
+ text-align: left;
+ cursor: pointer;
+}
+.annual-overview-month:hover {
+ text-decoration: underline;
+}
+.annual-overview-collapse summary,
+.annual-map-summary {
+ cursor: pointer;
+ color: var(--deep);
+ font-weight: 600;
+ padding: 4px 0;
+}
+.annual-map-collapse {
+ padding: 8px 12px;
+}
+.annual-map-collapse[open] .annual-map-summary {
+ margin-bottom: 8px;
+}
+.annual-memory-item[role='button'],
+.annual-heatmap-cell[data-annual-day] {
+ cursor: pointer;
+}
+.annual-memory-item[role='button']:hover {
+ border-color: var(--accent);
+}
+.annual-memory-item[role='button']:focus-visible,
+.annual-heatmap-cell[data-annual-day]:focus-visible,
+.annual-overview-month:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
+}
+.annual-heatmap-cell[data-annual-day]:focus-visible {
+ outline-offset: -2px;
+}
+.annual-empty-period {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ gap: 8px;
+ margin: 0 0 10px;
+}
+.annual-empty-period .annual-note {
+ margin: 0;
+}
+.annual-empty-years {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 6px;
+}
+.annual-empty-year {
+ padding: 4px 10px;
+ border: 1px solid var(--line);
+ border-radius: var(--radius-pill);
+ background: var(--soft);
+ color: var(--deep);
+ font: inherit;
+ font-size: var(--annotation-font);
+ cursor: pointer;
+}
+@media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+ .annual-overview .annual-memory-panel .annual-memory-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+ }
+}
+@media (min-width: 1000px) {
+ .annual-overview {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+ }
+ .annual-overview .annual-overview-panel {
+  grid-column: 1;
+  grid-row: 1;
+ }
+ .annual-overview .annual-memory-panel {
+  grid-column: 2;
+  grid-row: 1;
+ }
+ .annual-overview .annual-memory-panel .annual-memory-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+ }
+ .annual-overview-table th,
+ .annual-overview-table td {
+  padding-top: 4px;
+  padding-bottom: 4px;
+ }
+ .annual-overview-table tbody th button {
+  min-height: 32px;
+ }
+ .annual-overview-bar {
+  height: 28.52px;
+ }
+}
+
+/* V18 annual review: complete partner list and year-over-year comparison. */
+.annual-partner-more {
+ display: inline-flex;
+ align-items: center;
+ gap: 2px;
+ margin: 6px 0 0;
+ padding: 4px 0;
+ border: 0;
+ background: transparent;
+ color: var(--accent);
+ font: inherit;
+ font-size: var(--annotation-font);
+ font-weight: 600;
+ cursor: pointer;
+}
+.annual-partner-more:hover {
+ text-decoration: underline;
+}
+.annual-partner-more:focus-visible,
+.annual-partner-search:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
+}
+.annual-partner-list-tools {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ justify-content: space-between;
+ gap: 8px;
+}
+.annual-partner-search {
+ flex: 1 1 160px;
+ min-width: 0;
+ max-width: 100%;
+ padding: 6px 10px;
+ border: 1px solid var(--line);
+ border-radius: var(--radius-pill);
+ background: var(--surface);
+ color: var(--deep);
+ font: inherit;
+ font-size: var(--annotation-font);
+}
+.annual-partner-list-summary {
+ margin: 0;
+}
+.annual-partner-row-name {
+ display: block;
+ min-width: 0;
+}
+.annual-middle-name {
+ display: flex;
+ min-width: 0;
+ white-space: pre;
+}
+.annual-middle-name .annual-name-prefix {
+ min-width: 0;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+}
+.annual-middle-name .annual-name-tail {
+ flex: none;
+}
+.annual-partner-row-meta {
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.annual-yoy {
+ grid-column: 1 / -1;
+ margin: 0;
+ padding: 4px 14px;
+ border: 1px solid var(--line);
+ border-radius: var(--panel-radius);
+ background: var(--surface);
+}
+.annual-yoy summary {
+ display: flex;
+ align-items: center;
+ justify-content: flex-start;
+ gap: 7px;
+ min-height: 30px;
+ padding: 8px 0;
+ color: var(--deep);
+ font-size: var(--heading-font);
+ font-weight: 600;
+ line-height: 1.5;
+ cursor: pointer;
+ list-style: none;
+ touch-action: manipulation;
+}
+.annual-yoy summary::-webkit-details-marker {
+ display: none;
+}
+.annual-yoy summary:hover {
+ color: var(--accent);
+}
+.annual-yoy summary:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+ .annual-yoy summary {
+  transition:
+   background-color var(--motion-feedback) var(--ease-out),
+   color var(--motion-feedback) var(--ease-out),
+   scale var(--motion-feedback) var(--ease-out);
+ }
+ .annual-yoy summary:active {
+  scale: 0.96;
+ }
+}
+.annual-yoy-basis {
+ margin-inline-start: auto;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ font-weight: 400;
+}
+.annual-yoy-chevron {
+ flex: none;
+ width: 16px;
+ height: 16px;
+ color: var(--accent);
+ transition: transform var(--motion-feedback) var(--ease-out);
+}
+.annual-yoy:not([open]) .annual-yoy-chevron {
+ transform: rotate(-90deg);
+}
+.annual-yoy-panel {
+ padding: 0 0 8px;
+ overflow-x: auto;
+}
+.annual-yoy-table {
+ width: 100%;
+ table-layout: fixed;
+ border-collapse: collapse;
+ color: var(--deep);
+ font-size: var(--annotation-font);
+}
+.annual-yoy-table th,
+.annual-yoy-table td {
+ padding: 5px 3px;
+ border-top: 1px solid var(--divider);
+ text-align: right;
+ overflow-wrap: anywhere;
+}
+.annual-yoy-table thead th {
+ color: var(--muted);
+ font-weight: 600;
+}
+.annual-yoy-table thead th:first-child,
+.annual-yoy-table th[scope='row'] {
+ text-align: left;
+}
+.annual-yoy-table td[data-yoy-change] {
+ font-weight: 600;
+ font-variant-numeric: tabular-nums;
+}
+.annual-yoy-table td[data-yoy-change='flat'] {
+ color: var(--muted);
+}

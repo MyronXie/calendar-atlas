@@ -1,0 +1,369 @@
+/* V16 annual review: static centered title selector, focus, performance icons
+   and compact week-column year heatmap. */
+.annual-head .annual-year {
+ display: flex;
+ align-items: center;
+ justify-content: center;
+ gap: var(--space-1);
+}
+.annual-title-choice {
+ position: relative;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ min-width: 0;
+ min-height: var(--control-height);
+ cursor: pointer;
+}
+#annual-title-display {
+ display: block;
+ min-width: 0;
+ max-width: 100%;
+ overflow: hidden;
+ color: var(--deep);
+ font-size: var(--heading-font);
+ font-weight: 650;
+ line-height: 1.3;
+ text-align: center;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+}
+#annual-year-select {
+ position: absolute;
+ inset: 0;
+ z-index: 1;
+ width: 100%;
+ max-width: none;
+ height: 100%;
+ min-height: 0;
+ margin: 0;
+ padding: 0;
+ border: 0;
+ opacity: 0;
+ appearance: none;
+ background: transparent;
+ cursor: pointer;
+ font-size: var(--app-font-size);
+}
+.annual-title-choice:has(select:focus-visible) {
+ outline: 2px solid var(--accent);
+ outline-offset: 2px;
+ border-radius: var(--radius);
+}
+.annual-title-choice select:focus-visible {
+ outline: none;
+}
+.annual-title-choice:has(select:active) #annual-title-display {
+ color: var(--accent);
+}
+.annual-title-choice:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 2px;
+ border-radius: var(--radius);
+}
+.annual-performance-panel .annual-performance-title {
+ display: inline-flex;
+ align-items: flex-start;
+ gap: 5px;
+ font-size: var(--app-font-size);
+ font-weight: 650;
+ line-height: 1.5;
+}
+.annual-performance-icon {
+ flex: none;
+ width: 14px;
+ height: 14px;
+ margin-top: calc((var(--app-font-size) * 1.5 - 14px) / 2);
+ color: var(--annual-metric, var(--accent));
+}
+.annual-performance-name {
+ min-width: 0;
+ overflow-wrap: anywhere;
+}
+.annual-performance-item time {
+ grid-row: auto;
+}
+.annual-year-heatmap {
+ display: grid;
+ grid-template-columns: minmax(0, 1fr);
+ gap: 10px;
+}
+.annual-year-bands {
+ display: grid;
+ grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+ gap: 10px 14px;
+ align-items: start;
+ min-width: 0;
+}
+.annual-year-band {
+ display: grid;
+ gap: 4px;
+ --year-gap: 2px;
+ --year-row-gap: 4px;
+ width: min(100%, calc(var(--year-weeks, 1) * 19px + 16px));
+ max-width: 100%;
+ min-width: 0;
+ overflow: hidden;
+}
+.annual-year-months {
+ display: grid;
+ grid-template-columns: repeat(var(--year-weeks, 1), minmax(0, 1fr));
+ gap: var(--year-gap, 2px);
+ margin-left: 14px;
+ min-height: 14px;
+ overflow: hidden;
+}
+.annual-year-week-numbers {
+ display: grid;
+ grid-template-columns: repeat(var(--year-weeks, 1), minmax(0, 1fr));
+ gap: var(--year-gap, 2px);
+ margin-left: 14px;
+ min-height: 12px;
+}
+.annual-year-week-number {
+ justify-self: center;
+ color: var(--muted);
+ font-size: 9px;
+ font-weight: 500;
+ font-variant-numeric: tabular-nums;
+ line-height: 1.15;
+ white-space: nowrap;
+}
+.annual-year-week-number.is-current-week {
+ color: var(--accent);
+ font-weight: 700;
+}
+.annual-year-week-number.is-week-hidden {
+ visibility: hidden;
+}
+.annual-year-week-number:first-child {
+ justify-self: start;
+}
+.annual-year-week-number:last-child {
+ justify-self: end;
+}
+.annual-year-month {
+ margin: 0;
+ min-width: 0;
+ justify-self: start;
+ color: var(--muted);
+ font-size: 10px;
+ font-weight: 600;
+ line-height: 1.2;
+ text-align: start;
+ white-space: nowrap;
+}
+.annual-year-grid {
+ display: grid;
+ grid-template-columns: 10px minmax(0, 1fr);
+ gap: 4px;
+ align-items: stretch;
+ min-width: 0;
+}
+.annual-year-weekdays {
+ display: grid;
+ grid-template-rows: repeat(7, minmax(0, 1fr));
+ gap: var(--year-row-gap, 4px);
+ align-items: center;
+ justify-items: center;
+ color: var(--muted);
+ font-size: 9px;
+ line-height: 1;
+}
+.annual-year-weeks {
+ display: grid;
+ grid-template-rows: repeat(7, auto);
+ grid-auto-flow: column;
+ grid-auto-columns: minmax(0, 1fr);
+ gap: var(--year-row-gap, 4px) var(--year-gap, 2px);
+ min-width: 0;
+}
+.annual-year-weeks .annual-heatmap-cell {
+ display: block;
+ position: relative;
+ width: 100%;
+ min-width: 0;
+ height: auto;
+ aspect-ratio: 1;
+ padding: 0;
+ border-width: 1px;
+ border-radius: 3px;
+}
+.annual-year-weeks .annual-heatmap-cell::before,
+.annual-year-weeks .annual-heatmap-cell::after {
+ content: '';
+ position: absolute;
+ z-index: 1;
+ pointer-events: none;
+}
+.annual-year-weeks .annual-heatmap-cell.is-month-top::before {
+ /* Offset from the padding edge by the cell border plus half the dashed stroke. */
+ top: calc((var(--year-row-gap, 4px) + 3px) * -0.5);
+ right: calc((var(--year-gap, 2px) + 2px) * -0.5);
+ left: calc((var(--year-gap, 2px) + 2px) * -0.5);
+ border-top: 1px dashed color-mix(in srgb, var(--muted) 72%, transparent);
+}
+.annual-year-weeks .annual-heatmap-cell.is-month-left::after {
+ top: calc((var(--year-row-gap, 4px) + 2px) * -0.5);
+ bottom: calc((var(--year-row-gap, 4px) + 2px) * -0.5);
+ left: calc((var(--year-gap, 2px) + 3px) * -0.5);
+ border-left: 1px dashed color-mix(in srgb, var(--muted) 72%, transparent);
+}
+.annual-year-weeks .annual-heatmap-cell.is-blank {
+ border: 0;
+ background: transparent;
+}
+.annual-month-events {
+ align-content: start;
+ grid-auto-rows: max-content;
+}
+.annual-month-events .annual-month-row time {
+ display: block;
+ flex: 0 0 5em;
+ width: 5em;
+}
+.annual-month-events.is-cross-year .annual-month-row time {
+ flex-basis: 5.5em;
+ width: 5.5em;
+}
+.annual-month-events .annual-month-row .annual-month-event-title {
+ flex: 1 1 auto;
+ width: auto;
+ min-width: 0;
+ line-height: calc(var(--app-font-size) * 1.5);
+}
+
+/* Annual round: distinct metric hues, equal two-column detail cards, centered
+   month spans and crowded week-number labels. */
+button.annual-stat b {
+ color: var(--stat-color, var(--deep));
+}
+.annual-detail .annual-featured-icon {
+ color: var(--annual-metric);
+}
+.annual-detail .annual-mini-switch:is(.is-active, [aria-pressed='true']) {
+ color: var(--annual-metric);
+}
+.annual-detail .annual-mini-switch:focus-visible {
+ outline-color: var(--annual-metric);
+}
+.annual-overview-corner {
+ padding: 0;
+}
+@media (min-width: 720px) {
+ .annual-detail-body {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 20px;
+ }
+ .annual-detail-body > .annual-metric-side:not(.annual-module) {
+  display: contents;
+ }
+ .annual-detail[data-metric='events']
+  .annual-detail-body
+  > .annual-metric-side:not(.annual-module)
+  > .annual-performance-panel {
+  grid-column: 1 / -1;
+ }
+ .annual-detail[data-metric='places']
+  .annual-detail-body
+  > .annual-metric-side:not(.annual-module)
+  > .annual-side-module {
+  grid-column: auto;
+  grid-row: 1;
+ }
+ .annual-detail[data-metric='places']
+  .annual-detail-body
+  > .annual-metric-side:not(.annual-module)
+  > .annual-first-places {
+  grid-column: auto;
+  grid-row: 2;
+ }
+ .annual-detail[data-metric='places'] .annual-detail-body > .annual-metric-side:not(.annual-module) {
+  display: grid;
+  grid-column: 2;
+  grid-row: 1;
+  align-content: start;
+  gap: 10px;
+ }
+}
+.annual-year-band {
+ container-type: inline-size;
+}
+.annual-year-month {
+ justify-self: center;
+ text-align: center;
+ grid-row: 1;
+}
+.annual-year-week-parts {
+ display: inline-flex;
+ flex-direction: column;
+ align-items: center;
+ line-height: 1;
+}
+.annual-year-week-slash {
+ display: none;
+}
+/* Custom review periods: yearly distribution reuses the shared bar chart
+   height, value, stem, label and metric colour rules above the monthly chart. */
+.annual-year-distribution {
+ --annual-plot-height: 104px;
+ --annual-metric: var(--metric-events);
+ margin-bottom: 12px;
+}
+@media (max-width: 650px), (max-height: 540px) and (pointer: coarse) {
+ .annual-year-distribution {
+  --annual-plot-height: 82px;
+ }
+}
+.annual-year-bars {
+ display: flex;
+ flex-wrap: nowrap;
+ align-items: flex-end;
+ gap: 2px;
+}
+.annual-year-bar {
+ display: flex;
+ flex: 1 1 34px;
+ flex-direction: column;
+ justify-content: flex-end;
+ align-items: center;
+ gap: 2px;
+ max-width: 92px;
+ min-width: 0;
+ height: calc(var(--annual-plot-height) + 2.7em + 10px);
+ padding: 2px 0;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ line-height: 1.35;
+ font-variant-numeric: tabular-nums;
+ container-type: inline-size;
+}
+.annual-year-bar strong {
+ flex: none;
+ color: var(--deep);
+ font-size: min(1em, calc(100cqi / var(--month-count-digits) / 0.66));
+ white-space: nowrap;
+}
+.annual-year-bar i {
+ display: block;
+ flex: none;
+ width: 70%;
+ height: calc(var(--annual-plot-height) * var(--month-ratio));
+ border-radius: 4px 4px 0 0;
+ background: color-mix(in srgb, var(--annual-metric) 52%, var(--surface));
+}
+.annual-year-bar .annual-year-label {
+ flex: none;
+ max-width: 100%;
+ overflow: hidden;
+ color: var(--muted);
+ font-size: min(1em, calc(100cqi / 2.1));
+ text-overflow: ellipsis;
+ white-space: nowrap;
+}
+
+dialog button.round-control.dialog-action:has(use[href='#icon-dialog-close']) svg {
+ width: 18px;
+ height: 18px;
+}

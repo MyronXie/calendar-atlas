@@ -69,7 +69,11 @@ export const styleFiles = [
  'styles/events.css',
  'styles/places.css',
  'styles/responsive.css',
- 'styles/annual-review.css',
+ 'styles/annual-review-workspace.css',
+ 'styles/annual-review-detail.css',
+ 'styles/annual-review-overview.css',
+ 'styles/annual-review-inline.css',
+ 'styles/annual-review-responsive.css',
 ];
 export const runtimeStaticFiles = new Set([
  'app.js',

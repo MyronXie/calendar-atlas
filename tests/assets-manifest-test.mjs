@@ -39,6 +39,8 @@ for(const m of html.matchAll(/href="(assets\/[a-z0-9./-]+\.png)"/g)){
 // Stylesheets loaded by the page shell must match the declared cascade order.
 const linkedStyles=[...html.matchAll(/<link rel="stylesheet" href="(styles\/[a-z0-9-]+\.css)">/g)].map(m=>m[1]);
 assert.deepEqual(linkedStyles,styleFiles,'index.html stylesheet order matches styleFiles');
+const fixtureStyles=[...fs.readFileSync('tests/fixtures/ui-controls.html','utf8').matchAll(/<link rel="stylesheet" href="\.\.\/\.\.\/(styles\/[a-z0-9-]+\.css)">/g)].map(m=>m[1]);
+assert.deepEqual(fixtureStyles,styleFiles,'ui-controls fixture stylesheet order matches styleFiles');
 for(const file of styleFiles)assert.ok(runtimeStaticFiles.has(file),'runtimeStaticFiles missing stylesheet: '+file);
 
 // The runtime static set must include every declared lib/vendor/data/icon asset.

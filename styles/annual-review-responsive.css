@@ -1,0 +1,206 @@
+/* Custom review: year-by-year month summaries and month-by-year heatmap */
+.annual-months {
+ grid-template-columns: repeat(var(--month-columns, 12), minmax(0, 1fr));
+}
+.annual-months.is-custom {
+ grid-template-columns: repeat(var(--month-columns, 12), minmax(32px, 1fr));
+ overflow-x: auto;
+ scrollbar-width: thin;
+}
+.annual-months.is-custom .annual-month-bar {
+ min-width: 32px;
+}
+.annual-year-bar {
+ border: 0;
+ background: none;
+ color: inherit;
+ font: inherit;
+ cursor: pointer;
+ touch-action: manipulation;
+ border-radius: var(--radius);
+}
+.annual-year-bar:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: -2px;
+}
+.annual-year-bar[aria-expanded='true'] {
+ background: color-mix(in srgb, var(--annual-metric) 12%, var(--surface));
+}
+.annual-year-detail {
+ margin-top: 8px;
+ padding: 10px 12px;
+ border: 0;
+ border-radius: var(--radius-md);
+ background: var(--soft);
+ overflow-x: auto;
+}
+.annual-year-detail[hidden] {
+ display: none !important;
+}
+.annual-year-detail-head {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 8px;
+ margin-bottom: 6px;
+}
+.annual-year-detail-head h4 {
+ margin: 0;
+ color: var(--deep);
+ font-size: var(--annual-module-title-size);
+ font-weight: 600;
+}
+.annual-year-detail-close {
+ min-height: var(--control-compact);
+ padding: 4px 10px;
+ border: 1px solid var(--line);
+ border-radius: var(--radius-pill);
+ background: var(--surface);
+ color: var(--accent);
+ font: inherit;
+ font-size: var(--annotation-font);
+ font-weight: 600;
+ cursor: pointer;
+}
+.annual-year-month-table {
+ width: 100%;
+ border-collapse: collapse;
+ font-size: var(--annotation-font);
+ font-variant-numeric: tabular-nums;
+}
+.annual-year-month-table th,
+.annual-year-month-table td {
+ padding: 4px 6px;
+ border-bottom: 1px solid var(--line);
+ text-align: end;
+ white-space: nowrap;
+}
+.annual-year-month-table thead th {
+ color: var(--muted);
+ font-weight: 600;
+}
+.annual-year-month-table tbody th {
+ text-align: start;
+}
+.annual-year-month-table tr.is-outside {
+ color: var(--muted);
+}
+.annual-year-month-table tr.is-outside td {
+ color: var(--muted);
+}
+.annual-year-month-table tr.is-zero td:not(:first-of-type) {
+ color: var(--muted);
+}
+.annual-year-month-link {
+ min-height: var(--control-compact);
+ padding: 2px 4px;
+ border: 0;
+ background: none;
+ color: var(--accent);
+ font: inherit;
+ font-weight: 600;
+ cursor: pointer;
+ text-decoration: underline;
+ text-underline-offset: 2px;
+}
+.annual-month-year-heatmap {
+ overflow: visible;
+}
+.annual-month-year-grid {
+ display: grid;
+ gap: 3px;
+ min-width: 0;
+}
+.annual-month-year-row {
+ display: grid;
+ grid-template-columns: 2.4em repeat(12, minmax(0, 1fr));
+ gap: clamp(1px, 0.4vw, 3px);
+ font-size: var(--annotation-font);
+ align-items: stretch;
+}
+.annual-month-year-head span {
+ white-space: nowrap;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ text-align: center;
+}
+.annual-month-year-label {
+ display: flex;
+ align-items: center;
+ color: var(--deep);
+ font-size: var(--annotation-font);
+ font-weight: 600;
+ white-space: nowrap;
+}
+.annual-month-heatmap-cell {
+ min-width: 0;
+ min-height: 30px;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ padding: 0;
+ border: 1px solid transparent;
+ border-radius: var(--radius);
+ font-size: var(--annotation-font);
+ font-weight: 600;
+ font-variant-numeric: tabular-nums;
+}
+.annual-month-heatmap-cell.is-level-active {
+ background: color-mix(in srgb, var(--annual-metric) var(--heat-strength, 30%), var(--surface));
+ color: var(--deep);
+}
+.annual-month-heatmap-cell.is-level-0 {
+ background: var(--soft);
+ color: var(--muted);
+}
+.annual-month-heatmap-cell.is-outside {
+ background: transparent;
+ border: 1px dashed var(--line);
+ color: var(--muted);
+}
+.annual-month-heatmap-cell.is-clipped {
+ outline: 1px dotted color-mix(in srgb, var(--accent) 45%, transparent);
+ outline-offset: -2px;
+}
+button.annual-month-heatmap-cell {
+ font: inherit;
+ font-size: var(--annotation-font);
+ font-weight: 600;
+ cursor: pointer;
+}
+@media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+ #annual-review .annual-head .report-page-heading {
+  display: grid;
+  grid-template-columns: var(--touch-target) minmax(0, 1fr) var(--touch-target);
+ }
+ #annual-review .annual-head .report-actions {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+ }
+ #annual-review .annual-head .annual-year {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  margin-inline: 0;
+  min-width: 0;
+ }
+ #annual-review #annual-settings {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  display: inline-grid;
+  place-items: center;
+  width: var(--touch-target);
+  min-width: var(--touch-target);
+  height: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0;
+  border-radius: 50%;
+  overflow: hidden;
+ }
+ #annual-review #annual-settings svg {
+  width: 18px;
+  height: 18px;
+ }
+}
