@@ -14,7 +14,7 @@ if (args.includes('--help') || args.includes('-h')) {
 }
 const mode = readMode({argv: args, env: process.env, envVar: 'ATLAS_DOM_MODE', suite: 'dom'});
 const full = mode === 'full';
-const coreFiles = ['calendar-import.test.mjs', 'command-palette.test.mjs', 'count-up.test.mjs', 'partner-place.test.mjs', 'share-privacy.test.mjs', 'shared-ui.test.mjs', 'trips-empty.test.mjs'];
+const coreFiles = ['calendar-import.test.mjs', 'command-palette.test.mjs', 'count-up.test.mjs', 'event-filters.test.mjs', 'partner-place.test.mjs', 'share-privacy.test.mjs', 'shared-ui.test.mjs', 'trips-empty.test.mjs'];
 const extendedFiles = ['report-preview.test.mjs'];
 const files = full ? [...coreFiles, ...extendedFiles] : coreFiles;
 const paths = files.map((name) => fileURLToPath(new URL('./' + name, import.meta.url)));
