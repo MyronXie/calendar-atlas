@@ -21,16 +21,22 @@ export function createToast({ $ }) {
   }
   if (!undo && message === last) return;
   clear();
-  const modal = document.querySelector?.('dialog[open]:modal');
-  if (modal?.append && el.nodeType) {
-   modal.append(el);
-   modal.addEventListener(
-    'close',
-    () => {
-     if (el.parentElement === modal) clear();
-    },
-    { once: true },
-   );
+  const dialogs = [...(document.querySelectorAll?.('dialog[open]') || [])].filter((dialog) => dialog.open);
+  const modal = dialogs[dialogs.length - 1];
+  // The alias dialog closes immediately after saving, so its undo toast must
+  // stay in the underlying persistent dialog instead of being removed with it.
+  const host = modal?.id === 'partner-alias-dialog' ? dialogs[dialogs.length - 2] || document.body : modal;
+  if (host?.append && el.nodeType) {
+   host.append(el);
+   if (host.tagName === 'DIALOG') {
+    host.addEventListener(
+     'close',
+     () => {
+      if (el.parentElement === host) clear();
+     },
+     { once: true },
+    );
+   }
   }
   last = message;
   el.textContent = message;

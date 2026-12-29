@@ -152,5 +152,14 @@ export function createEventDetail({
   if (!restoreFocus) trigger = null;
   dialog.close();
  }
- return { show, close };
+ return {
+  show,
+  close,
+  get trigger() {
+   return trigger;
+  },
+  set trigger(value) {
+   trigger = value;
+  },
+ };
 }

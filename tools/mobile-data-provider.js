@@ -134,8 +134,16 @@ window.fetch=async (input,init)=>{
   }
   const {name,parse}=sources[route];
   if(importing&&method==='PUT'){
-   const text=await new Request(input instanceof Request?input:url,init).text();
-   await writeFiles({[name]:text});
+   const request=new Request(input instanceof Request?input:url,init);
+   const text=await request.text();
+   if(route==='calendar'){
+    const snapshot=await getStoredData();
+    const expectedVersion=request.headers.get('X-Atlas-Version');
+    if(expectedVersion&&(snapshot[dateKey(name)]??'')!==expectedVersion){
+     throw Object.assign(Error('本地日历已更改，请重新选择文件并核对'),{status:409});
+    }
+    await writeFiles({[name]:text},{expected:snapshot});
+   }else await writeFiles({[name]:text});
    return new Response(null,{status:204});
   }
   if(method!=='GET')return new Response(null,{status:405});
@@ -147,10 +155,17 @@ window.fetch=async (input,init)=>{
    text=await response.text();
   }
   if(text==null)return jsonResponse({error:name+' 尚未导入'},404);
-  if(route==='calendar')return new Response(text,{headers:{'Content-Type':'text/calendar; charset=utf-8'}});
+  if(route==='calendar'){
+   const headers={'Content-Type':'text/calendar; charset=utf-8'};
+   if(importing){
+    const saved=(await getStoredData())[dateKey(name)];
+    if(saved)headers.ETag=saved;
+   }
+   return new Response(text,{headers});
+  }
   return jsonResponse({...parse(text),file:name,version:'mobile'});
  }catch(error){
-  return jsonResponse({error:error.message},400);
+  return jsonResponse({error:error.message},error.status||(error.name==='VersionError'?409:400));
  }
 };
 

@@ -6,6 +6,7 @@ import {containsPoint,gcjToWgs} from '../lib/geo.js';
 import {palettes} from '../lib/appearance.js';
 import {createMapGeometry} from '../ui/map-geometry.js';
 import {annualCompactCalendarHeatmap,annualCompactHeatmap,annualDayHeatmap,annualExtraMemories,annualHeatLevel,annualHeatRange,annualHeatScaleStrength,annualHeatStrength,annualMonthDetail,annualMonthDetails,annualMonthHeatmaps,annualMonthLabel,annualMonthYearHeatmap,annualOverviewRows,annualPeriodHeatmaps,annualPerformanceEvents,annualWeekdayCounts,annualYearMetricValues,annualYearMonthSummary,annualYearSummaries} from '../ui/annual-insights.js';
+import {createAnnualCards} from '../ui/annual-cards.js';
 import {resolveVisitScopeOptions} from '../ui/place-insights.js';
 
 {
@@ -1612,8 +1613,10 @@ function annualHarness(events,{
  assert.equal(report.comparison,null,'insufficient history hides the comparison');
 }
 
-// Split-by-day: a cross-year trip is counted once from its valid in-range rows,
-// anchored to its first valid month, while a cross-boundary non-trip is ignored.
+// Split-by-day: a cross-year trip and an overlapping ordinary multi-day event
+// are each counted once from their valid in-range rows, anchored to their first
+// in-range day/month. An ordinary event still counts once per occurrence while
+// every covered in-range day is an active day.
 const crossYearTrip={
  title:'跨年之旅',start:day(2025,12,31),end:day(2026,1,3),
  places:['丙地','甲地','乙地'],partners:['同伴'],
@@ -1626,23 +1629,23 @@ const crossYearStray={
  const now=day(2026,6,15);
  const data=annualHarness([crossYearTrip,crossYearStray],{yearMin:2025,yearMax:2026,now,split:true});
  const report=data.annualStats(data.reviewPeriod('2026-01-01','2026-12-31',false),false);
- assert.equal(
-  report.stats.find(([label])=>label==='事件')[1],
-  1,
-  'the cross-year trip counts as one event and the non-trip is ignored',
- );
- assert.deepEqual(report.details.categories,[['旅行',1]],'the cross-in trip still ranks under its category');
- assert.deepEqual(report.months.slice(0,3),[1,0,0],'the cross-in event is anchored to January');
- assert.equal(report.stats.find(([label])=>label==='天数')[1],2,'only the two January days count');
- assert.equal(report.stats.find(([label])=>label==='地点')[1],2,'the two January places count');
- assert.equal(report.stats.find(([label])=>label==='同伴')[1],1);
- const custom=data.annualStats(data.reviewPeriod('2026-01-01','2026-03-31',true),false);
- assert.equal(custom.stats.find(([label])=>label==='事件')[1],1,'custom ranges use the same口径');
- assert.deepEqual(custom.months.slice(0,3),[1,0,0]);
- // Without splitting, the trip follows its start date and belongs to 2025.
- const off=annualHarness([crossYearTrip,crossYearStray],{yearMin:2025,yearMax:2026,now,split:false});
- const offReport=off.annualStats(off.reviewPeriod('2026-01-01','2026-12-31',false),false);
- assert.equal(offReport.stats.find(([label])=>label==='事件')[1],0,'without splitting the trip is filed under its start year');
+  assert.equal(
+   report.stats.find(([label])=>label==='事件')[1],
+   2,
+   'the cross-year trip and overlapping non-trip each count once',
+  );
+  assert.deepEqual(report.details.categories,[['旅行',1]],'the cross-in trip still ranks under its category');
+  assert.deepEqual(report.months.slice(0,3),[2,0,0],'both events are anchored to their first January day');
+  assert.equal(report.stats.find(([label])=>label==='天数')[1],2,'only the two January days count');
+  assert.equal(report.stats.find(([label])=>label==='地点')[1],3,'places count once per occurrence and stay anchored in January');
+  assert.equal(report.stats.find(([label])=>label==='同伴')[1],2);
+  const custom=data.annualStats(data.reviewPeriod('2026-01-01','2026-03-31',true),false);
+  assert.equal(custom.stats.find(([label])=>label==='事件')[1],2,'custom ranges use the same口径');
+  assert.deepEqual(custom.months.slice(0,3),[2,0,0]);
+  // Without splitting, the trip follows its start date and belongs to 2025.
+  const off=annualHarness([crossYearTrip,crossYearStray],{yearMin:2025,yearMax:2026,now,split:false});
+  const offReport=off.annualStats(off.reviewPeriod('2026-01-01','2026-12-31',false),false);
+  assert.equal(offReport.stats.find(([label])=>label==='事件')[1],1,'without splitting the trip stays under its start year while the ordinary event still overlaps into 2026');
 }
 
 // Year-over-year uses the same rows-based口径, so a trip crossing into the
@@ -2084,4 +2087,152 @@ assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-0
  assert.deepEqual(single.places,all.places[0]);
  assert.deepEqual(single.partners,all.partners[0]);
  assert.deepEqual(single.days,all.days[0]);
+}
+
+// ---------- YoY details: historical first vs only-new-vs-previous, revisits, activities ----------
+{
+ const now=day(2026,6,15);
+ const events=[
+  mkEvent(2022,5,1,['旧游']), // history makes 旧游 not historically first
+  withNote(mkEvent(2024,1,10,['常去','甲'],['常去']),'活动：桌游'),
+  withNote(mkEvent(2024,2,10,['常去','上期重访'],['常去','上期重访']),'活动：桌游'),
+  withNote(mkEvent(2024,3,10,['常去','上期重访'],['常去']),'活动：看电影'),
+  withNote(mkEvent(2024,4,10,['常去'],[]),'活动：桌游'), // solo: never part of shared activity changes
+  withNote(mkEvent(2025,1,10,['常去','今年重访','甲'],['Alice']),'活动：桌游'),
+  // Multiple/alias partner names on one event count once for the activity.
+  withNote(mkEvent(2025,2,10,['常去','今年重访','今年新地'],['Alice','alice','常去']),'活动：桌游'),
+  withNote(mkEvent(2025,3,10,['常去','旧游'],['常去','旧游']),'活动：桌游'),
+  withNote(mkEvent(2025,4,10,['常去'],[]),'活动：看电影'), // solo: excluded even though the label decreased
+ ];
+ const data=annualHarness(events,{yearMin:2022,yearMax:2025,now});
+ const result=data.annualReport(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ const report=result.report;
+ const changes=report.yoyChanges;
+ assert.ok(changes,'Yoy detail changes accompany the existing comparison');
+ assert.equal(report.comparison.basis,'year');
+ assert.equal(report.comparison.previous.events,4);
+ assert.equal(report.comparison.current.events,4);
+ assert.deepEqual(new Set(changes.places.comparedNew),new Set(['今年重访','今年新地','旧游']),'comparedNew is only absent from the previous period');
+ assert.deepEqual(new Set(changes.places.historicalFirst),new Set(['今年重访','今年新地']),'historicalFirst excludes 旧游 seen years earlier');
+ assert.deepEqual(changes.places.historicalFirst.filter(name=>!changes.places.comparedNew.includes(name)),[],'historical first is a subset of compared-new');
+ assert.deepEqual(new Set(changes.revisits.current),new Set(['常去','今年重访']));
+ assert.deepEqual(new Set(changes.revisits.previous),new Set(['常去','上期重访']));
+ assert.deepEqual(changes.revisits.added,['今年重访']);
+ assert.deepEqual(changes.revisits.removed,['上期重访']);
+ assert.equal(changes.revisits.delta,0,'equal revisit counts have zero change');
+ assert.deepEqual(changes.activities.map(item=>[item.label,item.previous,item.current,item.delta]),[
+  ['桌游',2,3,1],['电影',1,0,-1],
+ ]);
+ assert.ok(
+  result.previousRows.some((row)=>row.event.note==='活动：看电影'),
+  'decreased activity keeps previous-period rows available for the drilldown',
+ );
+ const cards=createAnnualCards({
+  $:()=>({value:'15'}),entityIcon:()=>'',getAnnualReviewMetric:()=>null,
+  formatMemoryDay:()=>'',formatMemoryDistance:()=>'',annualDetailSource:()=>null,
+  openAnnualEventList(){},openAnnualDay(){},openAnnualRowList(){},openPartnerDetails(){},showAnnualPlace(){},
+ });
+ const html=cards.annualYoyHtml(report);
+ assert.match(html,/data-yoy-detail="places"/);
+ assert.match(html,/新增地点 3（历史首次 2）/);
+ assert.match(html,/重访地点 2（上期 2）/);
+ assert.match(html,/共同活动变化 2项/);
+ assert.doesNotMatch(html,/%|NaN|Infinity|undefined/,'no meaningless ratios or invalid numbers');
+ assert.equal(report.custom,false);
+}
+
+// Zero previous base: show absolute changes only, never divide by zero.
+{
+ const now=day(2026,6,15);
+ const events=[
+  mkEvent(2023,1,1,['历史地']),
+  mkEvent(2025,2,1,['新地']),
+  mkEvent(2025,2,2,['新地']),
+ ];
+ const data=annualHarness(events,{yearMin:2023,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ assert.equal(report.comparison.previous.events,0,'previous period may have a zero base');
+ assert.equal(report.comparison.current.events,2);
+ assert.deepEqual(report.yoyChanges.places.historicalFirst,['新地']);
+ assert.deepEqual(report.yoyChanges.places.comparedNew,['新地']);
+ const cards=createAnnualCards({
+  $:()=>({value:'15'}),entityIcon:()=>'',getAnnualReviewMetric:()=>null,
+  formatMemoryDay:()=>'',formatMemoryDistance:()=>'',annualDetailSource:()=>null,
+  openAnnualEventList(){},openAnnualDay(){},openAnnualRowList(){},openPartnerDetails(){},showAnnualPlace(){},
+ });
+ const html=cards.annualYoyHtml(report);
+ assert.doesNotMatch(html,/%|NaN|Infinity|undefined/,'zero baseline never prints percentages or NaN');
+ assert.match(html,/新增地点/);
+}
+
+// Same-period rule across a leap day compares Jan 1-Feb 29 with Jan 1-Feb 28.
+{
+ const events=[
+  mkEvent(2022,12,1,['史地']),
+  mkEvent(2023,2,28,['旧地']),
+  mkEvent(2023,3,1,['旧地']),
+  mkEvent(2024,2,29,['新地']),
+ ];
+ const data=annualHarness(events,{yearMin:2023,yearMax:2024,now:day(2024,2,29)});
+ const report=data.annualStats(data.reviewPeriod('2024-01-01','2024-12-31',false),false);
+ assert.equal(report.comparison.basis,'same-period');
+ assert.equal(report.comparison.previous.events,1,'Feb 28 prior year is included and Mar 1 is excluded');
+ assert.equal(report.comparison.current.events,1,'leap day counts in the current period');
+ assert.deepEqual(report.yoyChanges.places.comparedNew,['新地']);
+ assert.deepEqual(report.yoyChanges.places.comparedMissing,['旧地']);
+}
+
+// Custom ranges keep the existing rule: no YoY comparison or detail chips.
+{
+ const now=day(2025,12,31);
+ const data=annualHarness([
+  mkEvent(2024,1,1,['甲']),
+  mkEvent(2025,1,1,['甲']),
+ ],{yearMin:2024,yearMax:2025,now});
+ const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-03-31',true),false);
+ assert.equal(report.comparison,null,'custom period has no comparison');
+ assert.equal(report.yoyChanges,null,'custom period has no YoY detail changes');
+ const cards=createAnnualCards({
+  $:()=>({value:'15'}),entityIcon:()=>'',getAnnualReviewMetric:()=>null,
+  formatMemoryDay:()=>'',formatMemoryDistance:()=>'',annualDetailSource:()=>null,
+  openAnnualEventList(){},openAnnualDay(){},openAnnualRowList(){},openPartnerDetails(){},showAnnualPlace(){},
+ });
+ assert.equal(cards.annualYoyHtml(report),'','custom period renders no comparison block');
+}
+
+// Map staging boundary: domestic-only periods do not need the world layer,
+// while a period containing an overseas place does.
+{
+ const domesticBase=new Map([['甲',{location:'甲',country:'中国'}]]);
+ const domesticData=annualHarness([mkEvent(2025,1,1,['甲'])],{
+  yearMin:2025,yearMax:2025,now:day(2025,12,25),baseCoords:domesticBase,
+ });
+ const domestic=domesticData.annualStats(domesticData.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ assert.equal(domestic.needsWorld,false,'domestic-only periods can skip the world map layer');
+ const overseasBase=new Map([
+  ['甲',{location:'甲',country:'中国'}],
+  ['海外点',{location:'海外点',country:'日本'}],
+ ]);
+ const overseasData=annualHarness([
+  mkEvent(2025,1,1,['甲']),
+  mkEvent(2025,2,1,['海外点']),
+ ],{yearMin:2025,yearMax:2025,now:day(2025,12,25),baseCoords:overseasBase});
+ const overseas=overseasData.annualStats(overseasData.reviewPeriod('2025-01-01','2025-12-31',false),false);
+ assert.equal(overseas.needsWorld,true,'periods with overseas places still request the world layer');
+ const coordinateBase=new Map([
+  ['坐标海外点',{location:'坐标海外点',lat:'35.68',lon:'139.69',datum:'wgs84'}],
+ ]);
+ const coordinateData=annualHarness([mkEvent(2025,3,1,['坐标海外点'])],{
+  yearMin:2025,yearMax:2025,now:day(2025,12,25),baseCoords:coordinateBase,
+  positions:new Map([['坐标海外点',{lat:35.68,lon:139.69,precision:'exact'}]]),
+ });
+ const coordinateReport=coordinateData.annualStats(
+  coordinateData.reviewPeriod('2025-01-01','2025-12-31',false),
+  false,
+ );
+ assert.equal(
+  coordinateReport.needsWorld,
+  true,
+  'coordinate-only overseas points still request the world layer before world inference',
+ );
 }

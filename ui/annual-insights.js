@@ -2,7 +2,7 @@
 // They derive month details, the weekday breakdown and extra memories from the
 // same occurrence rows as the shared report, keeping the interactive additions
 // out of the report object and the PNG renderers.
-import { occurrenceCounts } from '../lib/travel.js';
+import { occurrenceCounts, rowPartners } from '../lib/travel.js';
 import { classifyActivity } from '../lib/activity.js';
 
 export const annualWeekdayLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -86,7 +86,7 @@ export function annualMonthDetails(rows, mergeSameDay = false) {
  for (let month = 0; month < 12; month++) {
   events[month].sort((a, b) => a.day - b.day || a.title.localeCompare(b.title, 'zh-CN'));
   places.push(order(occurrenceCounts(monthRows[month], (row) => row.places || [], mergeSameDay)));
-  partners.push(order(occurrenceCounts(monthRows[month], (row) => row.event?.partners || [], mergeSameDay)));
+  partners.push(order(occurrenceCounts(monthRows[month], (row) => rowPartners(row), mergeSameDay)));
  }
  return {
   events,
@@ -102,6 +102,13 @@ export function annualMonthDetail(rows, month, mergeSameDay = false, year = null
   days = new Set(),
   monthRows = [],
   anchors = new Map();
+ // Anchor every occurrence once across the whole period before selecting the
+ // month, so a multi-day event spanning months is never counted in two months.
+ for (const row of rows || []) {
+  if (!Number.isFinite(row.day)) continue;
+  const previous = anchors.get(row.event);
+  if (previous === undefined || row.day < previous) anchors.set(row.event, row.day);
+ }
  for (const row of rows || []) {
   if (!Number.isFinite(row.day)) continue;
   const date = new Date(row.day);
@@ -109,10 +116,10 @@ export function annualMonthDetail(rows, month, mergeSameDay = false, year = null
   if (year != null && date.getUTCFullYear() !== year) continue;
   monthRows.push(row);
   days.add(row.day);
-  const previous = anchors.get(row.event);
-  if (previous === undefined || row.day < previous) anchors.set(row.event, row.day);
  }
  for (const [event, day] of anchors) {
+  const date = new Date(day);
+  if (date.getUTCMonth() !== month || (year != null && date.getUTCFullYear() !== year)) continue;
   monthEvents.push({ day, title: event?.title || '事件', event });
  }
  const order = (map) =>
@@ -122,7 +129,7 @@ export function annualMonthDetail(rows, month, mergeSameDay = false, year = null
   events: monthEvents,
   days: [...days].sort((a, b) => a - b),
   places: order(occurrenceCounts(monthRows, (row) => row.places || [], mergeSameDay)),
-  partners: order(occurrenceCounts(monthRows, (row) => row.event?.partners || [], mergeSameDay)),
+  partners: order(occurrenceCounts(monthRows, (row) => rowPartners(row), mergeSameDay)),
  };
 }
 
@@ -168,7 +175,7 @@ export function annualOverviewRows(rows, period, mergeSameDay = false) {
   const { rows: monthRows } = bucket;
   bucket.days = new Set(monthRows.map((row) => row.day)).size;
   bucket.places = occurrenceCounts(monthRows, (row) => row.places || [], mergeSameDay).size;
-  bucket.partners = occurrenceCounts(monthRows, (row) => row.event?.partners || [], mergeSameDay).size;
+  bucket.partners = occurrenceCounts(monthRows, (row) => rowPartners(row), mergeSameDay).size;
   delete bucket.rows;
  }
  return list;
@@ -193,7 +200,7 @@ export function annualYearMetricValues(rows, period, mergeSameDay = false) {
   bucket.days.add(row.day);
   const previous = anchors.get(row.event);
   if (previous === undefined || row.day < previous) anchors.set(row.event, row.day);
-  for (const name of new Set(row.event?.partners || [])) bucket.partners.add(name);
+  for (const name of new Set(rowPartners(row))) bucket.partners.add(name);
  }
  const eventCounts = new Map(years.map((year) => [year, 0]));
  for (const day of anchors.values()) {
@@ -305,9 +312,7 @@ export function annualYearMonthSummary(rows, period, mergeSameDay = false) {
    const events = inRange ? eventCounts.get(year + '-' + month) || 0 : 0;
    const days = inRange ? bucket.days[month].size : 0;
    const places = inRange ? occurrenceCounts(monthRows, (row) => row.places || [], mergeSameDay).size : 0;
-   const partners = inRange
-    ? occurrenceCounts(monthRows, (row) => row.event?.partners || [], mergeSameDay).size
-    : 0;
+   const partners = inRange ? occurrenceCounts(monthRows, (row) => rowPartners(row), mergeSameDay).size : 0;
    const clipped = inRange && (monthStart < startDay || monthEnd > endDay);
    return {
     year,
@@ -330,9 +335,7 @@ export function annualYearMonthSummary(rows, period, mergeSameDay = false) {
     events: months.reduce((sum, month) => sum + month.events, 0),
     days: months.reduce((sum, month) => sum + month.days, 0),
     places: new Set(bucket.rows.flatMap((monthRows) => monthRows.flatMap((row) => row.places || []))).size,
-    partners: new Set(
-     bucket.rows.flatMap((monthRows) => monthRows.flatMap((row) => row.event?.partners || [])),
-    ).size,
+    partners: new Set(bucket.rows.flatMap((monthRows) => monthRows.flatMap((row) => rowPartners(row)))).size,
    },
   };
  });
@@ -648,17 +651,18 @@ export function annualExtraMemories(rows, includeYear = false) {
   activeDays.add(row.day);
   if (!dayEvents.has(row.day)) dayEvents.set(row.day, new Set());
   dayEvents.get(row.day).add(row.event);
-  const partners = new Set(row.event?.partners || []);
-  if (!partners.size) continue;
+  const partnerList = rowPartners(row);
+  if (!partnerList.length) continue;
+  const partnerCount = partnerList.length === 1 ? 1 : new Set(partnerList).size;
   const title = row.event?.title || '事件';
   if (
    !companions ||
-   partners.size > companions.count ||
-   (partners.size === companions.count &&
+   partnerCount > companions.count ||
+   (partnerCount === companions.count &&
     (row.day < companions.day ||
      (row.day === companions.day && title.localeCompare(companions.title, 'zh-CN') < 0)))
   )
-   companions = { count: partners.size, day: row.day, title };
+   companions = { count: partnerCount, day: row.day, title };
  }
  const items = [];
  const days = [...activeDays].sort((a, b) => a - b);
@@ -740,7 +744,7 @@ export function annualExtraMemories(rows, includeYear = false) {
  const companionDays = new Map();
  for (const row of rows || []) {
   if (!Number.isFinite(row.day)) continue;
-  for (const name of new Set(row.event?.partners || [])) {
+  for (const name of new Set(rowPartners(row))) {
    if (!companionDays.has(name)) companionDays.set(name, new Set());
    companionDays.get(name).add(row.day);
   }

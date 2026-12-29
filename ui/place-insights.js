@@ -114,6 +114,7 @@ export function createPlaceInsights({
  locatePlace,
  locateRegion,
  filterPlace,
+ filterPartnerPlace,
  editPlace,
  filterRegion,
  filterType,
@@ -567,7 +568,8 @@ export function createPlaceInsights({
   const geo = pos(name);
   const lat = row.lat === '' || row.lat == null ? geo?.lat : row.lat;
   const lon = row.lon === '' || row.lon == null ? geo?.lon : row.lon;
-  const all = getHistory(name);
+  const all =
+   detailSource?.allRows && historyFromRows ? historyFromRows(name, detailSource.allRows) : getHistory(name);
   const currentHistory = detailSource
    ? historyFromRows
      ? historyFromRows(name, detailSource.rows || [])
@@ -611,6 +613,7 @@ export function createPlaceInsights({
   const metadata = [
    ['类型', typeText],
    ['地址', row.address || (geo?.precision === 'exact' ? '—' : '')],
+   ['别名', row.aliases || ''],
    ['坐标', geo?.precision === 'exact' ? coords : ''],
    ['状态', isClosed(row.valid) ? '已停业' : ''],
    ['商圈', String(row.business_area || '').trim()],
@@ -623,6 +626,14 @@ export function createPlaceInsights({
   $('place-detail-actions').innerHTML =
    iconButton('filter', name, 'filter', '筛选') + (canEdit() ? iconButton('edit', name, 'edit', '编辑') : '');
   bindActions($('place-detail-actions'));
+  if (detailSource?.partner && filterPartnerPlace)
+   $('place-detail-actions')
+    .querySelectorAll('[data-insight-filter]')
+    .forEach(
+     (button) =>
+      (button.onclick = (event) =>
+       filterPartnerPlace(button.dataset.insightFilter, detailSource.partner, event)),
+    );
   target.innerHTML =
    '<div class="places-scroll">' +
    '<dl class="event-detail-data place-detail-data">' +
@@ -1318,6 +1329,12 @@ export function createPlaceInsights({
   invalidate,
   clearDetail,
   showPlace,
+  get trigger() {
+   return detailTrigger;
+  },
+  set trigger(value) {
+   detailTrigger = value;
+  },
   placeRow: buildRow,
   placeRowHtml,
  };

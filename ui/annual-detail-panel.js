@@ -4,7 +4,7 @@ import { escape as E } from '../lib/core.js';
 import { formatUtcShortStamp } from '../lib/date-format.js';
 import { activityIcon } from '../lib/activity.js';
 import { normalizePlace } from '../lib/organize.js';
-import { occurrenceDays } from '../lib/travel.js';
+import { occurrenceDays, rowPartners } from '../lib/travel.js';
 import { emptyState } from './empty.js';
 import { detailChipButton, detailEventRow } from './event-rows.js';
 import {
@@ -71,7 +71,7 @@ export function createAnnualDetailPanel({
    const months = Array.from({ length: 12 }, () => new Set());
    for (const row of occurrenceRows) {
     const month = new Date(row.day).getUTCMonth();
-    for (const name of new Set(row.event.partners)) months[month].add(name);
+    for (const name of new Set(rowPartners(row))) months[month].add(name);
    }
    return months.map((set) => set.size);
   }
@@ -400,9 +400,10 @@ export function createAnnualDetailPanel({
   let activeDetailKey = null;
   function renderDetail() {
    if (!detailEl) return;
+   const entry = selectedIndex == null ? null : entries[selectedIndex];
+   if (!entry && detailEl.hidden && !detailEl.innerHTML && activeDetailKey == null) return;
    const overlayRoot = $('annual-review');
    const outerTop = overlayRoot?.scrollTop ?? null;
-   const entry = selectedIndex == null ? null : entries[selectedIndex];
    const nextKey = entry ? rangeKey + '|' + metric + '|' + entry.key : null;
    if (nextKey && nextKey === activeDetailKey && detailEl.innerHTML) {
     detailEl.hidden = false;

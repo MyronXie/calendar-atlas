@@ -1163,3 +1163,49 @@ const indexHtml = await fs.readFile(new URL('../index.html', import.meta.url), '
  assert.equal(el('annual-range-from').min,'','annual control also ignores future-only data');
  console.log(JSON.stringify({calendarDateBounds:'passed',testDataOnly:true}));
 }
+
+// --- Range, calendar and option changes invalidate cached occurrence/list-day data ---
+{
+ const cacheCalendar = events => ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas cache regression//EN',
+  ...events.flatMap(([uid,start,end,summary,location,description])=>[
+   'BEGIN:VEVENT','UID:'+uid,'DTSTAMP:20260101T000000Z','DTSTART:'+start,
+   ...(end?['DTEND:'+end]:[]),'SUMMARY:'+summary,'LOCATION:'+location,'DESCRIPTION:'+description,'END:VEVENT',
+ ]),'END:VCALENDAR',''].join('\r\n');
+ el('search').value='';el('search').oninput();el('unselect').onclick();
+ for(const chip of el('timeline-date-conditions').querySelectorAll('[data-remove-date]')||[]) chip.onclick();
+ for(const chip of el('activefilters').querySelectorAll('[data-remove-filter]')||[]) chip.onclick();
+ el('exclude').checked=false;el('merge-same-day').checked=true;el('split-trip-days').checked=true;
+ calendarContent=cacheCalendar([
+  ['cache-trip','20230201T100000Z','20230204T100000Z','缓存之旅（合成）','缓存地点','Partner: 缓存同伴\nPlace: 缓存地点'],
+  ['cache-normal','20230201T090000Z','20230201T110000Z','缓存日常','缓存地点','Partner: 缓存同伴'],
+  ['cache-march','20230301T100000Z','20230301T120000Z','缓存三月','缓存地点','Partner: 缓存同伴'],
+ ]);
+ await reloadCalendarButton.onclick();
+ editTimeRange('2023-01-01','2023-12-31');
+ assert.equal(el('event-count').textContent,'3件');
+ assert.equal(el('timeline-day-count').textContent,'5天','split trips count every covered day');
+ el('search').value='缓存';el('search').oninput();
+ assert.match(el('filter-status').textContent,/共3件事件，涉及5天/);
+ editTimeRange('2023-02-01','2023-02-03');
+ assert.match(el('filter-status').textContent,/共2件事件，涉及3天/);
+ el('search').value='';el('search').oninput();
+ assert.equal(el('event-count').textContent,'2件','range change invalidates the cached full-range rows');
+ el('split-trip-days').checked=false;el('split-trip-days').onchange();
+ assert.equal(el('timeline-day-count').textContent,'1天','split toggle uses its own occurrence cache');
+ assert.equal(el('event-count').textContent,'2件');
+ el('split-trip-days').checked=true;el('split-trip-days').onchange();
+ assert.equal(el('timeline-day-count').textContent,'3天','turning split back on restores covered days');
+ el('search').value='缓存三月';el('search').oninput();
+ assert.match(el('filter-status').textContent,/共0件事件，涉及0天/,'condition changes refresh cached matches');
+ el('search').value='';el('search').oninput();el('unselect').onclick();
+ calendarContent=cacheCalendar([
+  ['cache-new','20230202T090000Z','20230202T110000Z','缓存新事件','缓存地点','Partner: 缓存同伴'],
+ ]);
+ await reloadCalendarButton.onclick();
+ assert.equal(el('event-count').textContent,'1件','calendar reload invalidates cached rows and stats');
+ assert.match(el('events').innerHTML,/缓存新事件/);
+ el('search').value='缓存新事件';el('search').oninput();
+ assert.match(el('filter-status').textContent,/共1件事件，涉及1天/);
+ el('search').value='';el('search').oninput();el('unselect').onclick();
+ console.log(JSON.stringify({cacheInvalidation:'passed',testDataOnly:true}));
+}

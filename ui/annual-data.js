@@ -3,7 +3,7 @@
 import { normalizePlace } from '../lib/organize.js';
 import { shortRegionName, containsPoint } from '../lib/geo.js';
 import { cityKey, shanghaiName, shanghaiMapPlaces, polygons, wgsPoint } from '../lib/map-shared.js';
-import { occurrenceCounts, occurrenceDays } from '../lib/travel.js';
+import { occurrenceCounts, occurrenceDays, rowPartners } from '../lib/travel.js';
 import { reviewMapOptions } from './state.js';
 import { canonCountry } from '../lib/country-names.js';
 import { classifyActivity } from '../lib/activity.js';
@@ -49,11 +49,12 @@ export function createAnnualData({
     .join('');
   select.value = custom ? 'range' : String(year);
  }
- function reviewEvents(from, to, includeOverlapping = false) {
+ function reviewEvents(from, to) {
   ensureTimelineYears();
   const { yearMin, yearMax } = getYearBounds();
-  const inRange = (event) =>
-   event.start <= to && (event.start >= from || (includeOverlapping && event.end > from));
+  // Any event that overlaps the selected window is listed in both the home
+  // page and the review; the occurrence rows clip it to in-range days.
+  const inRange = (event) => event.start <= to && (event.start >= from || event.end > from);
   if (from >= new Date(yearMin, 0, 1) && to < new Date(yearMax + 1, 0, 1)) {
    ensureTimeline();
    return getTimelineEvents().filter(inRange);
@@ -610,6 +611,7 @@ export function createAnnualData({
    return {
     report: withMaps ? attachAnnualMaps(cached, period) : cached.summary,
     rows: cached.rows,
+    previousRows: cached.yoyPreviousRows || [],
    };
   const { start, end, custom } = period;
   const splitTrips = inputs.splitTrips;
@@ -636,7 +638,7 @@ export function createAnnualData({
    return {
     days: new Set(monthRows.map((row) => row.day)).size,
     places: monthPlaces.size,
-    partners: new Set(monthRows.flatMap((row) => row.event?.partners || [])).size,
+    partners: new Set(monthRows.flatMap((row) => rowPartners(row))).size,
    };
   });
   const monthYears = custom
@@ -674,7 +676,7 @@ export function createAnnualData({
         monthDetails: bucket.rows.map((monthRows, month) => ({
          days: bucket.days[month].size,
          places: occurrenceCounts(monthRows, (row) => row.places, mergeSameDay).size,
-         partners: new Set(monthRows.flatMap((row) => row.event?.partners || [])).size,
+         partners: new Set(monthRows.flatMap((row) => rowPartners(row))).size,
         })),
        };
       });
@@ -730,6 +732,8 @@ export function createAnnualData({
   let delta = null,
    deltaBasis = null,
    yearComparison = null,
+   yoyChanges = null,
+   yoyPreviousRows = null,
    newPlaces = [],
    newRevisits = null,
    newPlaceFirst = new Map(),
@@ -787,28 +791,92 @@ export function createAnnualData({
     delta = evs.length - previous.events;
     deltaBasis = comparisonRange.basis;
     const previousRows = previous.rows;
+    yoyPreviousRows = previousRows;
     yearComparison = {
      basis: deltaBasis,
      previous: {
       events: previous.events,
       days: new Set(previousRows.map((row) => row.day)).size,
       places: previous.places.size,
-      partners: new Set(previousRows.flatMap((row) => row.event.partners || [])).size,
+      partners: new Set(previousRows.flatMap((row) => rowPartners(row))).size,
      },
      current: {
       events: evs.length,
       days: new Set(rows.map((row) => row.day)).size,
       places: places.size,
-      partners: new Set(rows.flatMap((row) => row.event.partners || [])).size,
+      partners: new Set(rows.flatMap((row) => rowPartners(row))).size,
      },
+    };
+    const previousRevisits = reviewRevisits(previousRows);
+    const companionEvents = (events) =>
+     events.filter((event) => Array.isArray(event?.partners) && event.partners.length > 0);
+    const previousCategories = reviewCategories(
+     companionEvents([...new Set(previousRows.map((row) => row.event))]),
+    );
+    const currentCategoryMap = new Map(reviewCategories(companionEvents(evs)));
+    const previousCategoryMap = new Map(previousCategories);
+    const activityChanges = [...new Set([...currentCategoryMap.keys(), ...previousCategoryMap.keys()])]
+     .map((label) => {
+      const current = currentCategoryMap.get(label) || 0;
+      const prior = previousCategoryMap.get(label) || 0;
+      return { label, current, previous: prior, delta: current - prior };
+     })
+     .sort(
+      (a, b) => b.current - a.current || b.previous - a.previous || a.label.localeCompare(b.label, 'zh-CN'),
+     );
+    const previousRevisitSet = new Set(previousRevisits);
+    const currentRevisitSet = new Set(revisits);
+    const previousPlaceSet = new Set(previous.places.keys());
+    yoyChanges = {
+     places: {
+      historicalFirst: [...newPlaces],
+      comparedNew: [...places.keys()]
+       .filter((name) => !previousPlaceSet.has(name))
+       .sort((a, b) => a.localeCompare(b, 'zh-CN')),
+      comparedMissing: [...previous.places.keys()]
+       .filter((name) => !places.has(name))
+       .sort((a, b) => a.localeCompare(b, 'zh-CN')),
+     },
+     revisits: {
+      current: [...revisits].sort((a, b) => a.localeCompare(b, 'zh-CN')),
+      previous: [...previousRevisits].sort((a, b) => a.localeCompare(b, 'zh-CN')),
+      added: [...currentRevisitSet]
+       .filter((name) => !previousRevisitSet.has(name))
+       .sort((a, b) => a.localeCompare(b, 'zh-CN')),
+      removed: [...previousRevisitSet]
+       .filter((name) => !currentRevisitSet.has(name))
+       .sort((a, b) => a.localeCompare(b, 'zh-CN')),
+      delta: currentRevisitSet.size - previousRevisitSet.size,
+     },
+     activities: activityChanges,
     };
    }
   }
+  const needsWorldProvinces = (getChina()?.features || [])
+   .map((feature) => feature.properties?.name)
+   .filter(Boolean);
+  const placeNeedsWorld = (name) => {
+   const info = placeInfo(name, needsWorldProvinces, getBaseCoords());
+   if (info.foreign) return true;
+   if (info.country || !info.position || info.position.precision !== 'exact') return false;
+   const row = info.row || {};
+   if (row.province || row.city || row.adcode) return false;
+   const china = getChina();
+   if (china?.features?.length) {
+    const { lon, lat } = info.position;
+    return !china.features.some((feature) => containsPoint(polygons(feature), lon, lat));
+   }
+   // Without the domestic boundary, exact coordinates that lack any domestic
+   // administrative metadata may be an overseas point (for example Tokyo).
+   return true;
+  };
   const summary = {
    ...period,
+   needsWorld: [...places.keys()].some(placeNeedsWorld),
    delta,
    deltaBasis,
    comparison: yearComparison,
+   yoyChanges,
    newPlaces,
    newPlaceFirst,
    months,
@@ -829,9 +897,13 @@ export function createAnnualData({
    monthTitle: custom ? '年度汇总' : '月度分布',
    top: reviewTopPlaces(places),
   };
-  const entry = { inputs, summary, rows, places, report: null, mapInputs: null };
+  const entry = { inputs, summary, rows, places, yoyPreviousRows, report: null, mapInputs: null };
   annualEntries = [entry, ...annualEntries].slice(0, 2);
-  return { report: withMaps ? attachAnnualMaps(entry, period) : summary, rows };
+  return {
+   report: withMaps ? attachAnnualMaps(entry, period) : summary,
+   rows,
+   previousRows: yoyPreviousRows || [],
+  };
  }
  function annualStats(period, withMaps = true) {
   return annualResult(period, withMaps).report;
@@ -856,7 +928,7 @@ export function createAnnualData({
  // Partner tally reuses occurrence rows so multi-day/overlapping counting matches
  // the shared place tally, including the merge-same-day option.
  function reviewPartners(rows, mergeSameDay) {
-  return [...occurrenceCounts(rows, (row) => row.event.partners, mergeSameDay)].sort((a, b) => b[1] - a[1]);
+  return [...occurrenceCounts(rows, (row) => rowPartners(row), mergeSameDay)].sort((a, b) => b[1] - a[1]);
  }
  // A revisit is the same main place name seen on at least two distinct days by
  // at least two distinct events. Requiring both conditions keeps a multi-day
@@ -895,7 +967,7 @@ export function createAnnualData({
   for (const row of rows) {
    const date = new Date(row.day);
    const monthKey = date.getUTCFullYear() * 12 + date.getUTCMonth();
-   for (const name of new Set(row.event.partners)) {
+   for (const name of new Set(rowPartners(row))) {
     if (!monthsByName.has(name)) monthsByName.set(name, new Set());
     monthsByName.get(name).add(monthKey);
    }

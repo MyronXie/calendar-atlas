@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { ANNUAL_V3, mapAttribution, v3DrawMapIcon, v3DrawTitleIcon, v3DrawShanghaiTopLabels } from '../lib/map-shared.js';
+import {
+ ANNUAL_V3,
+ mapAttribution,
+ v3DrawMapIcon,
+ v3DrawTitleIcon,
+ v3DrawShanghaiTopLabels,
+ measureAutospaceText,
+ drawAutospaceText,
+} from '../lib/map-shared.js';
 
 // share-card.js draws onto a canvas at runtime. Node has no canvas, so install
 // a minimal recording canvas and inspect the labels, rectangles and images.
@@ -89,14 +97,118 @@ function recorderCanvas() {
 }
 
 globalThis.document = { createElement: () => recorderCanvas() };
-const { drawAnnualCard } = await import('../lib/share-card.js');
+const { drawAnnualCard, redactAnnualShareReport, redactShareFilename, normalizeSharePrivacy } =
+ await import('../lib/share-card.js');
 
 const palette = { deep: '#103e33', soft: '#e8efe9', accent: '#2f7d6d', canvas: '#f3f6f0', highlight: '#d16b3f' };
 const nationalMap = { width: 976, height: 850 };
 const shanghaiMain = { width: 1104, height: 1094 };
 const shanghaiLocator = { width: 1104, height: 1094 };
-const labelsOf = (canvas) => canvas.texts.map((entry) => entry.text);
+const textWidth = (entry) => Array.from(entry.text).length * 12;
+const fontSizeOf = (entry) => parseFloat(/(\d+(?:\.\d+)?)px/.exec(entry.font)?.[1] || '0');
+// Autospace draws each Han/Latin boundary as adjacent left-aligned runs.
+// Merge those runs back into the logical text lines for the assertions below.
+const textEntriesOf = (canvas) => {
+ const merged = [];
+ for (const entry of canvas.texts) {
+  const prev = merged[merged.length - 1];
+  const size = fontSizeOf(entry);
+  const delta = prev ? entry.x - prev._end : Infinity;
+  if (
+   prev &&
+   entry.align === 'left' &&
+   prev.align === 'left' &&
+   entry.font === prev.font &&
+   entry.color === prev.color &&
+   entry.y === prev.y &&
+   (Math.abs(delta) < 0.001 || Math.abs(delta - 0.125 * size) < 0.001)
+  ) {
+   prev.text += entry.text;
+   prev._end = entry.x + textWidth(entry);
+   prev.width = prev._end - prev.x;
+   continue;
+  }
+  merged.push({
+   ...entry,
+   width: textWidth(entry),
+   _end: entry.align === 'left' ? entry.x + textWidth(entry) : entry.x,
+  });
+ }
+ return merged;
+};
+const labelsOf = (canvas) => textEntriesOf(canvas).map((entry) => entry.text);
 const joined = (canvas) => labelsOf(canvas).join('\n');
+
+// Canvas autospace mirrors the page's 0.125em Han <-> Latin/digit spacing.
+{
+ const runCtx = recorderCanvas().getContext('2d');
+ runCtx.font = '500 34px sans-serif';
+ const gapCount = (text) =>
+  +(
+   (measureAutospaceText(runCtx, text, 34) - Array.from(text).length * 12) /
+   (0.125 * 34)
+  ).toFixed(4);
+ for (const [text, expected] of [
+  ['2026年1月1日 – 2026年12月31日', 10],
+  ['2026年1月1日', 5],
+  ['2026年12月', 3],
+  ['2026年度回顾', 1],
+  ['Atlas · 2026年度回顾', 1],
+  ['12次', 1],
+  ['4个地点', 1],
+  ['3月6日 · 4个地点', 4],
+  ['9', 0],
+  ['数据洞察', 0],
+ ]) {
+  assert.equal(gapCount(text), expected, 'autospace boundary count: ' + text);
+ }
+ const left = recorderCanvas();
+ const lctx = left.getContext('2d');
+ lctx.font = '500 34px sans-serif';
+ lctx.textBaseline = 'top';
+ lctx.textAlign = 'left';
+ drawAutospaceText(lctx, '12次', 100, 50, 34);
+ assert.deepEqual(
+  left.texts.map(({ text, x }) => [text, x]),
+  [
+   ['12', 100],
+   ['次', 100 + 24 + 4.25],
+  ],
+  'left-aligned autospace runs advance by run width plus 0.125em',
+ );
+ assert.equal(left.texts.map((entry) => entry.text).join(''), '12次', 'autospace never changes the string');
+ const right = recorderCanvas();
+ const rctx = right.getContext('2d');
+ rctx.font = '500 34px sans-serif';
+ rctx.textBaseline = 'top';
+ rctx.textAlign = 'right';
+ drawAutospaceText(rctx, '4个地点', 200, 50, 34);
+ const rightWidth = measureAutospaceText(rctx, '4个地点', 34);
+ const rightEnd =
+  right.texts.at(-1).x + Array.from(right.texts.at(-1).text).length * 12;
+ assert.ok(Math.abs(rightEnd - 200) < 0.001, 'right-aligned autospace ends at the anchor');
+ assert.ok(
+  Math.abs(right.texts[0].x - (200 - rightWidth)) < 0.001,
+  'right-aligned autospace starts at anchor minus spaced width',
+ );
+ const center = recorderCanvas();
+ const cctx = center.getContext('2d');
+ cctx.font = '500 34px sans-serif';
+ cctx.textBaseline = 'top';
+ cctx.textAlign = 'center';
+ drawAutospaceText(cctx, '12次', 300, 50, 34);
+ const centerWidth = measureAutospaceText(cctx, '12次', 34);
+ const centerEnd =
+  center.texts.at(-1).x + Array.from(center.texts.at(-1).text).length * 12;
+ assert.ok(
+  Math.abs((center.texts[0].x + centerEnd) / 2 - 300) < 0.001,
+  'center-aligned autospace is centred on its spaced width',
+ );
+ assert.ok(
+  Math.abs(centerEnd - center.texts[0].x - centerWidth) < 0.001,
+  'centred autospace keeps the full spaced width',
+ );
+}
 const base = {
  heading: '2026 年度回顾',
  start: new Date(2026, 0, 1),
@@ -140,7 +252,7 @@ assert.ok(
  'featured card uses the deep sea blue background',
 );
 let labels = labelsOf(featured);
-assert.match(featured.texts.find(t=>t.text==='9').font,/90px/);
+assert.match(textEntriesOf(featured).find(t=>t.text==='9').font,/90px/);
 assert.ok(!featured.texts.some(t=>t.y<330 && ['件','天','位','座','个'].includes(t.text)));
 
 for (const expected of [
@@ -157,6 +269,24 @@ for (const expected of ['9', '7', '5', '3']) {
  assert.ok(labels.includes(expected), 'featured value: ' + expected);
 }
 assert.equal(labels.filter((text) => text === '2026').length, 0, 'year lives in the V3 header, not a separate hero number');
+{
+ const brandRuns = featured.texts.filter(
+  (entry) => entry.y === 52 && /^600 39px/.test(entry.font),
+ );
+ assert.equal(
+  brandRuns.map((entry) => entry.text).join(''),
+  'Atlas · 2026年度回顾',
+  'header brand is split into adjacent autospace runs without inserting spaces',
+ );
+ const before = brandRuns.find((entry) => entry.text === '2026');
+ const after = brandRuns.find((entry) => entry.text === '年度回顾');
+ assert.ok(
+  before &&
+   after &&
+   Math.abs(after.x - (before.x + textWidth(before) + 0.125 * 39)) < 0.001,
+  'header brand adds 0.125em between the year digits and Chinese characters',
+ );
+}
 assert.ok(featured.strokes > 20, 'linear icons and chart lines are drawn');
 assert.ok(!joined(featured).includes('首次记录'), 'first-visit ratio ring is removed');
 assert.ok(!joined(featured).includes('重访'), 'revisit block is removed');
@@ -210,13 +340,15 @@ const statLabel = featured.texts.find(entry => entry.text === '事件' && /^650 
 assert.ok(statLabel && statLabel.y === 116, 'stats row shifts down to increase header spacing');
 const monthlyLegend = featured.texts.filter(entry=>entry.y===304);
 assert.deepEqual(monthlyLegend.map(({text,x,align})=>[text,x,align]),[
- ['事件',139,'left'],['天数',284,'left'],['地点·右轴',996,'right'],
+ ['事件',139,'left'],['天数',284,'left'],['地点',996,'right'],
 ],'line legends start at the left axis and the bar legend ends at the right axis');
 for (const entry of monthlyLegend) assert.match(entry.font,/^600 30px/,'legend text uses 30px');
-for (const entry of featured.texts.filter(t=>t.text==='1月'||t.text==='12月')) {
+const monthLabels=textEntriesOf(featured).filter(t=>t.text==='1月'||t.text==='12月');
+assert.equal(monthLabels.length,2,'first and last month labels are drawn');
+for (const entry of monthLabels) {
  assert.match(entry.font,/^600 28px/,'month labels use 28px');
 }
-const axisTicks=featured.texts.filter(t=>/^600 28px/.test(t.font)&&['20','15','10','5','8','6','4','2'].includes(t.text));
+const axisTicks=textEntriesOf(featured).filter(t=>/^600 28px/.test(t.font)&&['20','15','10','5','8','6','4','2'].includes(t.text));
 const leftTicks=axisTicks.filter(t=>['20','15','10','5'].includes(t.text));
 const rightTicks=axisTicks.filter(t=>['8','6','4','2'].includes(t.text));
 assert.ok(leftTicks.length>=4&&rightTicks.length>=4,'both axes expose tick labels');
@@ -224,7 +356,7 @@ assert.ok(leftTicks.every(t=>t.color!=='#4F93D1'),'left axis keeps neutral ink')
 assert.ok(rightTicks.every(t=>t.color==='#4F93D1'),'right places axis uses the bar light blue at 28px');
  for (const expected of [
   '事件',
-  '地点·右轴',
+  '地点',
   '天数',
   '1月',
  '12月',
@@ -252,6 +384,7 @@ assert.ok(labelsOf(busyDays).includes('4'),'right axis remains independent');
 assert.ok(labels.indexOf('现场音乐') < labels.indexOf('餐饮'));
 // Labels and values are derived from distinct dates and month details.
 for(const hidden of ['左轴','右轴','事件同比','周末活跃','新地点','城市','地点最多月份','最长连续活跃']) assert.ok(!labels.includes(hidden));
+assert.ok(labelsOf(featured).every((text) => !text.includes('右轴')), 'right-axis legend hint is removed');
 assert.ok(!labels.includes('活跃热力图'));
  for (const expected of [
   '餐饮',
@@ -311,7 +444,7 @@ for (const kind of ['insights', 'national', 'shanghai']) {
  assert.ok(!title, 'memory panel title is removed');
  assert.ok(label && fontSize(label) >= 36, 'memory item labels are enlarged');
  assert.ok(far && fontSize(far) >= 36, 'farthest footprint label is enlarged');
- assert.ok(texts.some((entry) => entry.text === '1235公里'), 'farthest footprint distance is kept');
+ assert.ok(labelsOf(memoryCard).includes('1235公里'), 'farthest footprint distance is kept');
  const farIndex = texts.indexOf(far);
  const farLines = texts
   .slice(farIndex + 1)
@@ -340,8 +473,9 @@ for (const kind of ['insights', 'national', 'shanghai']) {
   );
  }
  const dayLabel = texts.find((entry) => entry.text === '单日足迹之最');
- const dayValue = texts.find((entry) => entry.text === '3月6日 · 4个地点');
- assert.ok(dayLabel && dayValue && dayValue.x - dayValue.text.length * 12 > dayLabel.x + dayLabel.text.length * 12 + 8,
+ const dayLabelEntry = textEntriesOf(memoryCard).find((entry) => entry.text === '单日足迹之最');
+ const dayValue = textEntriesOf(memoryCard).find((entry) => entry.text === '3月6日 · 4个地点');
+ assert.ok(dayLabel && dayValue && dayValue.x - (dayLabelEntry.x + dayLabelEntry.width) > 8,
   'memory day label and value keep a readable gap');
  const leftFirstRowCenter = bottomY + categoryTop + 0.5 * categoryRow;
  const rightFirstRowTop = dayLabel.y;
@@ -357,7 +491,7 @@ assert.ok(farLines.every((entry) => fontSize(entry) <= 34), 'memory place names 
 {
  const branchName='上海市黄浦区外滩滨江步道超长名称合成观景平台分馆7（东门店）'.repeat(4);
  const branchCard=drawAnnualCard({...base,top:[[branchName,2]],mostPlacesDay:null,details:{categories:[]}},nationalMap,palette,'card');
- const lines=branchCard.texts.filter(entry=>entry.x===416+10&&entry.align==='left'&&/^500 /.test(entry.font)&&entry.text.includes('滨江步道'));
+ const lines=textEntriesOf(branchCard).filter(entry=>entry.x===416+10&&entry.align==='left'&&/^500 /.test(entry.font)&&entry.text.includes('滨江步道'));
  assert.equal(lines.length,2,'overlong memory name uses at most two lines');
  assert.ok(lines.map(entry=>entry.text).join('').includes('…'),'overlong memory name uses a middle ellipsis');
  assert.ok(lines.map(entry=>entry.text).join('').endsWith('分馆7（东门店）'),'middle ellipsis preserves branch number and suffix');
@@ -542,7 +676,7 @@ const empty = drawAnnualCard({ ...emptyReport }, null, palette, 'card');
 assert.equal(empty.width, 1080);
 assert.equal(empty.height, 1080);
 const emptyLabels = labelsOf(empty);
- for (const expected of ['数据洞察', '事件', '地点·右轴', '暂无地点记录']) {
+ for (const expected of ['数据洞察', '事件', '地点', '暂无地点记录']) {
  assert.ok(emptyLabels.includes(expected), 'empty card label: ' + expected);
 }
 for (const removed of ['月度统计', '同月合计', '特色活动', '年度记忆', '时段记忆']) {
@@ -552,6 +686,169 @@ assert.ok(emptyLabels.includes('暂无月度记录'));
 assert.ok(emptyLabels.includes('暂无类别记录'));
 assert.ok(!joined(empty).includes('NaN') && !joined(empty).includes('undefined'));
 assert.ok(!emptyLabels.some((text) => text.includes('甲地')));
+
+// ---- Export privacy: opt-in copy redaction, safe summaries, aliases and maps ----
+{
+ const privacyReport = {
+  ...base,
+  heading: '2026 甲地别名 年度回顾',
+  filename: '甲地别名-秘密同伴-年度回顾',
+  top: [['甲地', 3], ['乙地', 2]],
+  farthestPlace: { name: '甲地', km: 12.3 },
+  details: {
+   ...base.details,
+   partners: [['秘密同伴', 2]],
+   categories: [['甲地秘密活动', 2], ['餐饮', 4]],
+  },
+  insights: { ...base.insights, sharedMonths: [['秘密同伴', 3]] },
+  footprints: {
+   cities: [{ name: '甲地', label: '甲地', lon: 1, lat: 2, months: [{ year: 2026, month: 1 }] }],
+   unlocatedCities: [{ name: '乙地', label: '乙地', months: [{ year: 2026, month: 2 }] }],
+   overseas: [
+    {
+     country: '日本',
+     name: '东京都',
+     label: '日本·东京都',
+     months: [{ year: 2026, month: 7 }],
+     days: 1,
+    },
+   ],
+  },
+  visits: {
+   countries: new Set(['日本']),
+   provinces: new Set(['甲省']),
+   cities: new Set(['甲地']),
+   cityPoints: new Map([['甲地', { lon: 1, lat: 2 }]]),
+   shanghaiPoints: ['甲地'],
+  },
+  shanghaiPoints: [{ name: '甲地', count: 2 }],
+  shanghaiNote: '甲地别名自由文本',
+  placeAliases: { 甲地: ['甲地别名'] },
+  partnerAliases: { 秘密同伴: ['小秘'] },
+ };
+ assert.equal(normalizeSharePrivacy({ index: [] }).hidePlaces, false);
+ assert.deepEqual(normalizeSharePrivacy({ hidePartners: true, hidePlaces: true }), {
+  hidePartners: true,
+  hidePlaces: true,
+ });
+ const normal = drawAnnualCard({ ...privacyReport }, nationalMap, palette, 'card');
+ assert.ok(joined(normal).includes('甲地'), 'normal export keeps places by default');
+ assert.ok(joined(normal).includes('甲地秘密活动'), 'normal export keeps activity names by default');
+ assert.equal(redactAnnualShareReport(privacyReport, {}), privacyReport, 'default returns the original report');
+ assert.equal(
+  redactShareFilename(privacyReport.filename, privacyReport, {}),
+  privacyReport.filename,
+  'default filename is unchanged',
+ );
+
+ const hidePartners = drawAnnualCard(
+  { ...privacyReport },
+  nationalMap,
+  palette,
+  'card',
+  null,
+  { hidePartners: true },
+ );
+ const hidePartnerText = joined(hidePartners);
+ assert.ok(!hidePartnerText.includes('秘密同伴'), 'partner name hidden');
+ assert.ok(!hidePartnerText.includes('小秘'), 'partner alias hidden');
+ assert.ok(hidePartnerText.includes('甲地'), 'hiding partners alone keeps places');
+ for (const count of ['9', '7', '5', '3']) {
+  assert.ok(labelsOf(hidePartners).includes(count), 'safe summary count retained: ' + count);
+ }
+ assert.ok(
+  !redactShareFilename(privacyReport.filename, privacyReport, { hidePartners: true }).includes(
+   '秘密同伴',
+  ),
+ );
+
+ const hidePlaces = drawAnnualCard(
+  { ...privacyReport },
+  nationalMap,
+  palette,
+  'card',
+  null,
+  { hidePlaces: true },
+ );
+ const hidePlaceText = joined(hidePlaces);
+ for (const sensitive of ['甲地', '乙地', '甲地别名', '甲地秘密活动']) {
+  assert.ok(!hidePlaceText.includes(sensitive), 'place/alias/category hidden: ' + sensitive);
+ }
+ for (const omitted of ['年度据点', '最远足迹']) {
+  assert.ok(!hidePlaceText.includes(omitted), 'unmaskable exact-place block omitted: ' + omitted);
+ }
+ for (const count of ['9', '7', '5', '3']) {
+  assert.ok(labelsOf(hidePlaces).includes(count), 'safe summary count stays: ' + count);
+ }
+ const safeOnly = redactAnnualShareReport(
+  {
+   ...privacyReport,
+   shanghaiPoints: [],
+   shanghaiNote: '甲地别名自由文本',
+  },
+  { hidePlaces: true },
+ );
+ assert.equal(safeOnly.shanghaiNote, '', 'unrecognized free text is omitted');
+ const safeCountNote = redactAnnualShareReport(
+  { ...privacyReport, shanghaiNote: '2个地点缺少精确坐标' },
+  { hidePlaces: true },
+ );
+ assert.equal(safeCountNote.shanghaiNote, '2个地点缺少精确坐标', 'safe location-count note remains');
+ assert.equal(privacyReport.top[0][0], '甲地', 'source report is never mutated');
+ assert.equal(privacyReport.details.categories[0][0], '甲地秘密活动');
+ assert.equal(privacyReport.footprints.overseas[0].name, '东京都');
+ assert.ok(privacyReport.visits.cities.has('甲地'));
+
+ const both = drawAnnualCard(
+  { ...privacyReport },
+  nationalMap,
+  palette,
+  'card',
+  null,
+  { hidePartners: true, hidePlaces: true },
+ );
+ const bothText = joined(both);
+ for (const sensitive of ['甲地', '乙地', '甲地别名', '秘密同伴', '小秘']) {
+  assert.ok(!bothText.includes(sensitive), 'combined privacy hides: ' + sensitive);
+ }
+ assert.ok(labelsOf(both).includes('同伴') && labelsOf(both).includes('9'));
+
+ const nationalPrivate = drawAnnualCard(
+  { ...privacyReport },
+  nationalMap,
+  palette,
+  'national',
+  null,
+  { hidePlaces: true },
+ );
+ assert.ok(!joined(nationalPrivate).includes('东京都'), 'national overseas key hides exact city');
+ assert.ok(!joined(nationalPrivate).includes('甲地别名'));
+
+ const shanghaiPrivate = drawAnnualCard(
+  { ...privacyReport },
+  nationalMap,
+  palette,
+  'shanghai',
+  {
+   main: shanghaiMain,
+   locator: shanghaiLocator,
+   markers: [{ name: '甲地', x: 300, y: 300, radius: 6 }],
+   logicalWidth: 552,
+   logicalHeight: 547,
+  },
+  { hidePlaces: true },
+ );
+ assert.ok(!joined(shanghaiPrivate).includes('甲地'), 'Shanghai top labels hide exact place');
+ assert.deepEqual(shanghaiPrivate._topLabels || [], [], 'Shanghai privacy export emits no marker labels');
+
+ const privateFilename = redactShareFilename(privacyReport.filename, privacyReport, {
+  hidePlaces: true,
+  hidePartners: true,
+ });
+ for (const sensitive of ['甲地', '甲地别名', '秘密同伴']) {
+  assert.ok(!privateFilename.includes(sensitive), 'filename hides: ' + sensitive);
+ }
+}
 
 console.log('Share card V3 layouts: passed');
 

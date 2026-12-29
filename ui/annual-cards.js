@@ -361,6 +361,58 @@ export function createAnnualCards({
      items.map(rowHtml).join('') +
      '</tbody></table>'
    : '';
+  const changes = report.yoyChanges;
+  let breakdownHtml = '';
+  if (comparison && changes) {
+   const added = changes.places?.comparedNew || [];
+   const historical = changes.places?.historicalFirst || [];
+   const revisit = changes.revisits || {};
+   const changedActivities = (changes.activities || []).filter((item) => item.delta !== 0);
+   const activityNames = changedActivities
+    .slice(0, 3)
+    .map((item) => item.label + ' ' + (item.delta > 0 ? '+' : '') + item.delta)
+    .join('、');
+   const placeLabel = '新增地点 ' + added.length + '（历史首次 ' + historical.length + '）';
+   const placeTitle =
+    '较上一期新增 ' +
+    added.length +
+    ' 个地点，其中历史首次 ' +
+    historical.length +
+    ' 个' +
+    (changes.places?.comparedMissing?.length
+     ? '；较上一期减少 ' + changes.places.comparedMissing.length + ' 个'
+     : '');
+   const revisitLabel =
+    '重访地点 ' + (revisit.current?.length || 0) + '（上期 ' + (revisit.previous?.length || 0) + '）';
+   const revisitTitle =
+    '本期重访 ' +
+    (revisit.current?.length || 0) +
+    ' 个，上期 ' +
+    (revisit.previous?.length || 0) +
+    ' 个，变化 ' +
+    (revisit.delta === 0 ? '持平' : (revisit.delta > 0 ? '+' : '') + revisit.delta);
+   const activityLabel = '共同活动变化 ' + changedActivities.length + '项';
+   const activityTitle = changedActivities.length
+    ? changedActivities.map((item) => item.label + ' ' + (item.delta > 0 ? '+' : '') + item.delta).join('、')
+    : '共同活动与上一期持平';
+   const chip = (kind, label, title) =>
+    '<button type="button" class="annual-month-chip" data-yoy-detail="' +
+    kind +
+    '" aria-controls="annual-drilldown" aria-expanded="false" aria-label="' +
+    E(title) +
+    '" title="' +
+    E(title) +
+    '">' +
+    E(label) +
+    '</button>';
+   breakdownHtml =
+    '<div class="annual-yoy-breakdown" role="group" aria-label="年度变化明细">' +
+    chip('places', placeLabel, placeTitle) +
+    chip('revisits', revisitLabel, revisitTitle) +
+    chip('activities', activityLabel, activityTitle) +
+    (activityNames ? '<span class="annual-yoy-note">' + E(activityNames) + '</span>' : '') +
+    '</div>';
+  }
   return (
    '<details id="annual-yoy" class="annual-yoy"' +
    (hidden ? ' hidden' : '') +
@@ -370,6 +422,7 @@ export function createAnnualCards({
    entityIcon('chevron', 'annual-yoy-chevron') +
    '</summary><div class="annual-yoy-panel">' +
    tableHtml +
+   breakdownHtml +
    '</div></details>'
   );
  }

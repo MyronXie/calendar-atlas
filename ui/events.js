@@ -68,7 +68,8 @@ export function createEventsView(deps) {
    expandedEventPlaces = getExpandedEventPlaces();
   const statusEl = $('filter-status');
   if (statusEl) {
-   const dayCount = new Set(rows.map((row) => dateInputValue(row.day))).size;
+   const dayCount = new Set(rows.map((row) => (row.day instanceof Date ? +row.day : dateInputValue(row.day))))
+    .size;
    statusEl.textContent = '共' + filtered.length + '件事件，涉及' + dayCount + '天';
   }
   const forcePlaces = appliedCriteria.some(

@@ -74,3 +74,24 @@ const region=criterion('placeGroup','cn:130100',{scope:'city',label:'同名市�
 assert.ok(matchesFilters(e,[region]));
 assert.ok(!matchesFilters({...e,places:['A']},[region]));
 assert.equal(criterionDisplay(region).value,'同名市（甲省）');
+
+// Exact partner identity keeps case variants separate until an alias merge is
+// confirmed; free search still folds case/width and matches both people.
+const aliceEvent={...e,title:'Alice 事件',partners:['Alice']};
+const lowerEvent={...e,title:'alice 事件',partners:['alice']};
+const exactAlice=criterion('person','Alice');
+assert.notEqual(exactAlice.id,criterion('person','alice').id,'exact partner criteria keep distinct identities');
+assert.ok(matchesFilters(aliceEvent,[exactAlice]));
+assert.ok(!matchesFilters(lowerEvent,[exactAlice]),'clicking Alice does not include alice');
+assert.ok(matchesFilters(lowerEvent,[criterion('person','alice')]));
+const looseAlice=searchCriterion('person','Alice',[aliceEvent,lowerEvent]);
+assert.equal(looseAlice.kind,'person');
+assert.equal(looseAlice.folded,true,'free search for a case variant matches both people');
+assert.ok(matchesFilters(aliceEvent,[looseAlice])&&matchesFilters(lowerEvent,[looseAlice]));
+const uniqueAlice=searchCriterion('person','ALICE',[aliceEvent]);
+assert.equal(uniqueAlice.folded,undefined);
+assert.ok(matchesFilters(aliceEvent,[uniqueAlice]),'a unique case-folded match resolves to the original name');
+assert.ok(!matchesFilters({...aliceEvent,partners:['alice']},[uniqueAlice]));
+assert.equal(looseAlice.value,'Alice','the queried original name is preserved');
+assert.ok(!matchesFilters({...aliceEvent,partners:['Aliceanne']},[searchCriterion('person','Alice',[aliceEvent])]));
+assert.ok(matchesFilters({...aliceEvent,partners:['Alicia']},[searchCriterion('person','ali',[aliceEvent,lowerEvent])]));

@@ -59,13 +59,15 @@ export function createPlaceEditor({
    'city',
    'lat',
    'lon',
+   'aliases',
    'type',
    'labels',
    'business_area',
   ])
-   form.elements[key].value = place[key] || (key === 'type' ? 'other' : '');
+   if (form.elements[key]) form.elements[key].value = place[key] || (key === 'type' ? 'other' : '');
   form.elements.location.value = original?.location || name;
-  form.elements.location.readOnly = Boolean(name);
+  form.elements.location.readOnly = false;
+  form.dataset.originalLocation = original?.location || '';
   form.elements.valid.value = isClosed(place.valid) ? 'no' : '';
   form.dataset.origValid = place.valid || '';
   form.elements.datum.value =

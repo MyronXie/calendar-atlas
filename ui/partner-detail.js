@@ -2,7 +2,8 @@
 import { escape as E } from '../lib/core.js';
 import { formatUtcFullDate, formatUtcShortStamp } from '../lib/date-format.js';
 import { criterion, matchesCriterionText } from '../lib/filters.js';
-import { occurrenceCounts } from '../lib/travel.js';
+import { occurrenceCounts, rowPartners } from '../lib/travel.js';
+import { mergePartnerAliases, removePartnerAlias } from '../lib/aliases.js';
 import { emptyState } from './empty.js';
 import { detailEventRow, detailPlaceRow } from './event-rows.js';
 import { detailScopeSummaryHtml, focusVisitScope, visitScopeSwitcherHtml } from './place-insights.js';
@@ -16,13 +17,17 @@ export function createPartnerDetail({
  eventDetail,
  filterFromEventDetail,
  setEntityFilter,
+ canEdit = () => false,
+ getPartnerAliases = () => ({}),
+ savePartnerAliases = async () => {},
 }) {
+ const PARTNER_EVENT_PAGE = 50;
  function partnerDetailModel(name, rows, mergeSameDay = false) {
   const matched = [];
   const match = criterion('person', name);
   for (const row of rows || []) {
    if (!row || !Number.isFinite(row.day)) continue;
-   const partners = row.event?.partners;
+   const partners = rowPartners(row);
    if (
     !Array.isArray(partners) ||
     !partners.some((partner) => matchesCriterionText(match, 'person', partner))
@@ -58,6 +63,7 @@ export function createPartnerDetail({
    count: counts.get(name) || 0,
    places,
    events: events.sort((a, b) => b.day - a.day || eventStart(b.event) - eventStart(a.event)),
+   rows: matched,
    first: orderedDays[0] ?? null,
    last: orderedDays[orderedDays.length - 1] ?? null,
   };
@@ -84,6 +90,20 @@ export function createPartnerDetail({
    escape: E,
   });
  }
+ function partnerEventRowsHtml(model, start, end) {
+  return model.events
+   .slice(start, end)
+   .map((item, offset) => partnerEventRowHtml(item, start + offset))
+   .join('');
+ }
+ function partnerMoreHtml(model) {
+  if (model.events.length <= partnerEventLimit) return '';
+  return (
+   '<button type="button" class="partner-more" data-partner-more aria-controls="partner-events-list">加载更多事件（剩余 ' +
+   E(model.events.length - partnerEventLimit) +
+   '）</button>'
+  );
+ }
  function partnerDetailHtml(model, scopeHtml = '') {
   const rangeStart = model.first != null ? formatUtcFullDate(model.first) : '';
   const rangeEnd = model.last != null ? formatUtcFullDate(model.last) : '';
@@ -93,7 +113,7 @@ export function createPartnerDetail({
    ? model.places.map((place, index) => partnerPlaceRowHtml(place, index)).join('')
    : emptyState({ icon: 'place', text: '没有共同地点' });
   const eventsHtml = model.events.length
-   ? model.events.map((item, index) => partnerEventRowHtml(item, index)).join('')
+   ? partnerEventRowsHtml(model, 0, Math.min(partnerEventLimit, model.events.length))
    : emptyState({ icon: 'event', text: '没有共同事件' });
   return (
    '<div class="places-scroll">' +
@@ -105,7 +125,9 @@ export function createPartnerDetail({
    '</h4></div>' +
    '<div class="places-events" id="partner-events-list" data-partner-list="events">' +
    eventsHtml +
-   '</div></section>' +
+   '</div>' +
+   partnerMoreHtml(model) +
+   '</section>' +
    '<section class="places-detail-events partner-detail-section" aria-labelledby="partner-places-title">' +
    '<div class="partner-detail-section-head"><h4 class="places-related-heading" id="partner-places-title">' +
    '<strong>相关地点：</strong>' +
@@ -120,15 +142,25 @@ export function createPartnerDetail({
  let partnerDetailName = '';
  let partnerDetailScope = null;
  let partnerDetailScopeKey = 'current';
+ let partnerEventLimit = PARTNER_EVENT_PAGE;
  function partnerScopeSource() {
   if (partnerDetailScopeKey === 'all') return { rows: allCountedRows() };
   return partnerDetailScope ? { rows: partnerDetailScope.rows || [] } : null;
  }
  function partnerDetailModels(name, mergeSameDay) {
   const currentRows = partnerDetailScope ? partnerDetailScope.rows || [] : currentCountedRows();
+  const current = partnerDetailModel(name, currentRows, mergeSameDay);
+  let all = null;
   return {
-   current: partnerDetailModel(name, currentRows, mergeSameDay),
-   all: partnerDetailModel(name, allCountedRows(), mergeSameDay),
+   current,
+   get all() {
+    if (!all) {
+     all = partnerDetailModel(name, allCountedRows(), mergeSameDay);
+     all.allPartnerRows = all.rows;
+     current.allPartnerRows = all.rows;
+    }
+    return all;
+   },
   };
  }
  function partnerScopeSwitcherHtml(activeKey) {
@@ -154,26 +186,65 @@ export function createPartnerDetail({
     const key = button.dataset.partnerScope;
     if (!key || key === partnerDetailScopeKey) return;
     partnerDetailScopeKey = key;
+    partnerEventLimit = PARTNER_EVENT_PAGE;
     const models = partnerDetailModels(partnerDetailName, Boolean($('merge-same-day')?.checked));
-    renderPartnerDetailBody(models[key] || models.current, { preserveScroll: true });
+    renderPartnerDetailBody(key === 'all' ? models.all : models.current, { preserveScroll: true });
     focusVisitScope(body, 'data-partner-scope');
    };
   }
-  for (const button of body.querySelectorAll?.('[data-partner-place]') || []) {
+  const bindPlaceButton = (button, model) => {
    button.onclick = () => {
     const place = model.places[Number(button.dataset.partnerPlace)];
     if (!place) return;
-    const source = partnerScopeSource();
-    if (source) showAnnualPlace(place.name, { trigger: button, source });
-    else showAnnualPlace(place.name, { trigger: button });
+    const mergeSameDay = Boolean($('merge-same-day')?.checked);
+    let allRows = model.allPartnerRows;
+    if (!allRows) {
+     allRows = partnerDetailModel(partnerDetailName, allCountedRows(), mergeSameDay).rows;
+     model.allPartnerRows = allRows;
+    }
+    showAnnualPlace(place.name, {
+     trigger: button,
+     source: { rows: model.rows || [], allRows, partner: partnerDetailName },
+    });
    };
-  }
-  for (const button of body.querySelectorAll?.('[data-partner-event]') || []) {
+  };
+  const bindEventButton = (button, model) => {
    button.onclick = () => {
     const item = model.events[Number(button.dataset.partnerEvent)];
     if (!item?.event) return;
     const source = partnerScopeSource();
     showEventDetails(item.event, button, { day: item.day, ...(source ? { source } : {}) });
+   };
+  };
+  for (const button of body.querySelectorAll?.('[data-partner-place]') || []) {
+   bindPlaceButton(button, model);
+  }
+  for (const button of body.querySelectorAll?.('[data-partner-event]') || []) {
+   bindEventButton(button, model);
+  }
+  const more = body.querySelector?.('[data-partner-more]');
+  if (more) {
+   more.onclick = () => {
+    const list = body.querySelector?.('[data-partner-list="events"]');
+    if (!list) return;
+    const hadFocus = document.activeElement === more;
+    const previousLimit = partnerEventLimit;
+    const nextLimit = Math.min(model.events.length, previousLimit + PARTNER_EVENT_PAGE);
+    const scrollTop = list.scrollTop;
+    list.insertAdjacentHTML('beforeend', partnerEventRowsHtml(model, previousLimit, nextLimit));
+    const fresh = [...list.querySelectorAll('[data-partner-event]')].filter(
+     (button) => Number(button.dataset.partnerEvent) >= previousLimit,
+    );
+    for (const button of fresh) bindEventButton(button, model);
+    partnerEventLimit = nextLimit;
+    list.scrollTop = scrollTop;
+    if (model.events.length > partnerEventLimit) {
+     more.textContent = '加载更多事件（剩余 ' + (model.events.length - partnerEventLimit) + '）';
+     if (hadFocus) more.focus?.({ preventScroll: true });
+    } else {
+     more.remove();
+     if (hadFocus) fresh[0]?.focus?.({ preventScroll: true });
+    }
    };
   }
   const restoreScroll = () => {
@@ -193,6 +264,9 @@ export function createPartnerDetail({
   if (nested) eventDetail.close({ restoreFocus: false });
   const wasOpen = Boolean(dialog.open);
   const samePartner = wasOpen && partnerDetailName === name;
+  const previousName = partnerDetailName;
+  const previousScopeKey = partnerDetailScopeKey;
+  const previousScope = partnerDetailScope;
   if (source) {
    const rows = Array.isArray(source.rows) ? source.rows : source.ranges?.[0]?.rows || [];
    partnerDetailScope = { rows };
@@ -200,16 +274,28 @@ export function createPartnerDetail({
    partnerDetailScope = null;
   }
   partnerDetailScopeKey = 'current';
+  if (
+   !wasOpen ||
+   name !== previousName ||
+   partnerDetailScopeKey !== previousScopeKey ||
+   partnerDetailScope !== previousScope ||
+   Boolean(source)
+  ) {
+   partnerEventLimit = PARTNER_EVENT_PAGE;
+  }
   const mergeSameDay = Boolean($('merge-same-day')?.checked);
   const models = partnerDetailModels(name, mergeSameDay);
   partnerDetailName = name;
   if (!nested) partnerDetailTrigger = trigger;
   $('partner-detail-title').textContent = name;
+  if (mergeButton) mergeButton.hidden = !canEdit();
   renderPartnerDetailBody(models.current, { preserveScroll: samePartner });
   if (!wasOpen) dialog.showModal();
   else if (nested) $('partner-detail-filter')?.focus?.({ preventScroll: true });
  }
  $('partner-detail-close').onclick = () => $('partner-detail-dialog').close();
+ const mergeButton = $('partner-detail-merge');
+ if (mergeButton) mergeButton.onclick = () => openPartnerAliasDialog();
  $('partner-detail-filter').onclick = () => {
   if (!partnerDetailName) return;
   filterFromEventDetail(() => setEntityFilter('partners', partnerDetailName));
@@ -219,11 +305,133 @@ export function createPartnerDetail({
   partnerDetailName = '';
   partnerDetailScope = null;
   partnerDetailScopeKey = 'current';
+  partnerEventLimit = PARTNER_EVENT_PAGE;
   if (partnerDetailTrigger?.isConnected) partnerDetailTrigger.focus({ preventScroll: true });
   partnerDetailTrigger = null;
  };
+ function openPartnerAliasDialog() {
+  const name = partnerDetailName;
+  if (!name || !canEdit()) return;
+  const doc = document;
+  const dialog = doc.createElement('dialog');
+  dialog.id = 'partner-alias-dialog';
+  dialog.className = 'atlas-dialog';
+  dialog.setAttribute('aria-labelledby', 'partner-alias-title');
+  const form = doc.createElement('form');
+  const header = doc.createElement('header');
+  header.className = 'atlas-dialog-head';
+  const title = doc.createElement('h2');
+  title.id = 'partner-alias-title';
+  title.textContent = '同伴合并与别名 · ' + name;
+  header.append(title);
+  const description = doc.createElement('p');
+  description.textContent = '已确认的别名会合并到当前同伴；保留原始日历内容，可移除别名或撤销最近一次更改。';
+  const status = doc.createElement('p');
+  status.setAttribute('role', 'status');
+  const aliasLabel = doc.createElement('label');
+  aliasLabel.textContent = '当前别名';
+  const aliasList = doc.createElement('div');
+  aliasList.className = 'partner-alias-list';
+  const mergeLabel = doc.createElement('label');
+  mergeLabel.textContent = '把其他同伴合并到「' + name + '」';
+  const mergeSelect = doc.createElement('select');
+  mergeSelect.name = 'partner-alias-source';
+  const sourceNames = new Set();
+  for (const row of allCountedRows() || []) {
+   if (!row || !Number.isFinite(row.day)) continue;
+   for (const partner of rowPartners(row)) if (partner && partner !== name) sourceNames.add(partner);
+  }
+  for (const partner of [...sourceNames].sort((a, b) => a.localeCompare(b, 'zh-CN'))) {
+   const option = doc.createElement('option');
+   option.value = partner;
+   option.textContent = partner;
+   mergeSelect.append(option);
+  }
+  const actions = doc.createElement('div');
+  actions.className = 'dialog-actions';
+  const close = doc.createElement('button');
+  close.type = 'button';
+  close.textContent = '关闭';
+  const confirm = doc.createElement('button');
+  confirm.type = 'submit';
+  confirm.className = 'primary';
+  confirm.textContent = '确认合并';
+  confirm.disabled = !sourceNames.size;
+  actions.append(close, confirm);
+  form.append(header, description, status, aliasLabel, aliasList, mergeLabel, mergeSelect, actions);
+  dialog.append(form);
+  doc.body.append(dialog);
+  const renderAliases = () => {
+   const aliases = getPartnerAliases()[name] || [];
+   aliasList.replaceChildren();
+   if (!aliases.length) {
+    const empty = doc.createElement('span');
+    empty.textContent = '暂无已确认别名';
+    aliasList.append(empty);
+    return;
+   }
+   for (const alias of aliases) {
+    const row = doc.createElement('div');
+    const text = doc.createElement('span');
+    text.textContent = alias;
+    const remove = doc.createElement('button');
+    remove.type = 'button';
+    remove.dataset.partnerAliasRemove = alias;
+    remove.textContent = '移除';
+    remove.onclick = async () => {
+     status.textContent = '正在移除别名…';
+     const previous = getPartnerAliases();
+     try {
+      const next = removePartnerAlias(previous, name, alias);
+      await savePartnerAliases(next, { message: '已移除同伴别名', undo: previous });
+      renderAliases();
+      status.textContent = '已移除别名：' + alias;
+     } catch (error) {
+      status.textContent = error.message;
+     }
+    };
+    row.append(text, remove);
+    aliasList.append(row);
+   }
+  };
+  const finish = () => {
+   if (dialog.open) dialog.close();
+   dialog.remove?.();
+  };
+  close.onclick = finish;
+  dialog.onclose = () => dialog.remove?.();
+  form.onsubmit = async (event) => {
+   event.preventDefault();
+   const source = mergeSelect.value;
+   if (!source) {
+    status.textContent = '请选择要合并的同伴';
+    return;
+   }
+   status.textContent = '正在合并同伴别名…';
+   const previous = getPartnerAliases();
+   try {
+    const next = mergePartnerAliases(previous, name, source);
+    await savePartnerAliases(next, {
+     message: '已将「' + source + '」合并到「' + name + '」',
+     undo: previous,
+    });
+    finish();
+   } catch (error) {
+    status.textContent = error.message;
+   }
+  };
+  renderAliases();
+  dialog.showModal?.();
+ }
  return {
   openPartnerDetails,
+  refresh() {
+   if (!$('partner-detail-dialog')?.open || !partnerDetailName) return;
+   partnerEventLimit = PARTNER_EVENT_PAGE;
+   const mergeSameDay = Boolean($('merge-same-day')?.checked);
+   const models = partnerDetailModels(partnerDetailName, mergeSameDay);
+   renderPartnerDetailBody(partnerDetailScopeKey === 'all' ? models.all : models.current);
+  },
   get trigger() {
    return partnerDetailTrigger;
   },

@@ -9,6 +9,29 @@ export function createReportPreview({ $, clearTripExportMap }) {
  const share = $('report-share');
  const position = $('report-preview-position');
  const navigation = $('report-preview-nav');
+ const hidePartners = $('report-hide-partners'),
+  hidePlaces = $('report-hide-places'),
+  hidePartnersOption = $('report-hide-partners-option'),
+  hidePlacesOption = $('report-hide-places-option');
+ const privacyOptions = () => ({
+  hidePartners: Boolean(hidePartners?.checked),
+  hidePlaces: Boolean(hidePlaces?.checked),
+ });
+ function resetPrivacyOptions() {
+  if (hidePartners) hidePartners.checked = false;
+  if (hidePlaces) hidePlaces.checked = false;
+ }
+ function syncShareOptionVisibility(trip) {
+  const fieldset = $('trip-share-options');
+  const hasPrivacy = Boolean(hidePartners && hidePlaces);
+  if (fieldset) fieldset.hidden = !trip && !hasPrivacy;
+  for (const id of ['trip-share-people', 'trip-share-places', 'trip-share-lines', 'trip-share-map']) {
+   const label = $(id)?.closest?.('label');
+   if (label) label.hidden = !trip;
+  }
+  if (hidePartnersOption) hidePartnersOption.hidden = trip;
+  if (hidePlacesOption) hidePlacesOption.hidden = trip;
+ }
  $('report-preview-prev').onclick = () => step(-1);
  $('report-preview-next').onclick = () => step(1);
  navigation.addEventListener('keydown', (event) => {
@@ -272,7 +295,8 @@ export function createReportPreview({ $, clearTripExportMap }) {
  }
  function openReportPreview(title, trip, renderPreview) {
   $('report-preview-title').textContent = title;
-  $('trip-share-options').hidden = !trip;
+  syncShareOptionVisibility(trip);
+  resetPrivacyOptions();
   annualPreview = !trip;
   tripPreview = trip;
   previewRender = renderPreview;
@@ -338,7 +362,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
     for (const [key] of ANNUAL_LAYOUTS) {
      let result;
      try {
-      result = await render(current, key);
+      result = await render(current, key, privacyOptions());
      } catch (error) {
       result = failedSlide(key, error);
      }
@@ -385,7 +409,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
     const selected = tripPreview ? layout.value : ANNUAL_LAYOUTS[annualIndex][0];
     let result;
     try {
-     result = await render(current, selected);
+     result = await render(current, selected, privacyOptions());
     } catch (error) {
      result = failedSlide(selected, error);
     }
@@ -487,6 +511,21 @@ export function createReportPreview({ $, clearTripExportMap }) {
    if (current()) reportPreviewSave.disabled = false;
   }
  };
+ async function rerenderForPrivacy() {
+  if (!annualPreview || !reportPreviewDialog.open || !previewRender) return;
+  ++reportPreviewRequest;
+  preparedReport = null;
+  preparedSlides = [];
+  resetShare();
+  reportPreviewSave.disabled = true;
+  reportPreviewStatus.textContent = '正在重新生成预览…';
+  reportPreviewImage.setAttribute('aria-busy', 'true');
+  reportPreviewImage.replaceChildren();
+  reportPreviewImage.hidden = false;
+  await previewRender();
+ }
+ for (const input of [hidePartners, hidePlaces])
+  if (input) input.addEventListener?.('change', () => void rerenderForPrivacy());
  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('resize', () => {
    if (!annualPreview || !reportPreviewDialog.open) return;

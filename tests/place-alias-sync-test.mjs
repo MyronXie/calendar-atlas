@@ -11,6 +11,12 @@ import {placeDateRanges} from '../lib/place-dates.js';
 import {buildLookup, classifyToken} from '../tools/place-sync.mjs';
 import {screenDecisions} from '../tools/place-screen.mjs';
 import {mergeInto, writeMergedPlace} from '../tools/place-merge.mjs';
+import {normalizePartnerAliases, partnerResolveMap, mergePartnerAliases, removePartnerAlias, normalizePlaceUpdate} from '../lib/aliases.js';
+import {readConfig, saveConfig} from '../server/config-store.mjs';
+import {readPlaces, updatePlaces} from '../server/csv-store.mjs';
+import {parseCalendarData, expand, setPartnerResolver} from '../lib/core.js';
+import {criterion, matchesCriterionText, matchesFilters, searchCriterion} from '../lib/filters.js';
+import {occurrenceCounts} from '../lib/travel.js';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 
@@ -194,6 +200,136 @@ const repoRoot = fileURLToPath(new URL('../', import.meta.url));
   } finally {
     await fs.rm(dir, {recursive: true, force: true});
   }
+}
+
+// 8) 同伴别名校验：拒绝歧义、一名多主、循环、静默覆盖；未确认时 Alice/alice 独立。
+{
+ assert.deepEqual(normalizePartnerAliases({}), {});
+ assert.throws(() => normalizePartnerAliases({A: ['A']}), /自身别名/, 'self alias is rejected');
+ assert.throws(() => normalizePartnerAliases({A: ['shared'], B: ['shared']}), /同时指向/, 'one alias to many primaries is rejected');
+ assert.throws(() => normalizePartnerAliases({A: ['B'], B: ['C']}), /同时是独立主名|循环/, 'alias colliding with a primary is rejected');
+ assert.throws(() => normalizePartnerAliases({A: ['B'], B: ['A']}), /同时是独立主名|循环/, 'alias cycle is rejected');
+ const merged = mergePartnerAliases({}, 'Alice', 'alice');
+ assert.deepEqual(merged, {Alice: ['alice']});
+ const resolved = partnerResolveMap(merged);
+ assert.equal(resolved.get('Alice'), 'Alice');
+ assert.equal(resolved.get('alice'), 'Alice');
+ assert.throws(() => mergePartnerAliases(merged, 'alice', 'Alice'), /循环|冲突/, 'reverse merge cycle is rejected');
+ assert.throws(() => mergePartnerAliases({Alice: ['x']}, 'Bob', 'x'), /已指向/, 'alias owned by another primary is rejected');
+ assert.deepEqual(removePartnerAlias(merged, 'Alice', 'alice'), {}, 'removing alias restores independent names');
+ assert.throws(() => removePartnerAlias(merged, 'Alice', 'missing'), /不存在/);
+}
+
+// 9) 配置持久化往返：保留黑名单、照片排除和其他配置；版本冲突不静默覆盖。
+{
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-partner-config-'));
+ try {
+  const file = path.join(dir, 'config.json');
+  const original = {
+   version: 2,
+   filters: {blacklist: [{type: 'event', enabled: '1', match_type: 'contains', value: '合成规则', reason: '测试'}]},
+   photos: {exclusions: [{latMin: 31, latMax: 32, lonMin: 121, lonMax: 122, name: '合成区域'}]},
+  };
+  await fs.writeFile(file, JSON.stringify(original, null, 2) + '\n');
+  const loaded = await readConfig(dir);
+  assert.deepEqual(loaded.partnerAliases, {}, 'old config without partners aliases remains compatible');
+  const saved = await saveConfig(dir, {
+   version: loaded.version,
+   blacklist: loaded.blacklist,
+   partnerAliases: {Alice: ['alice', 'Alicia']},
+  });
+  assert.deepEqual(saved.partnerAliases, {Alice: ['alice', 'Alicia']});
+  assert.deepEqual(saved.photoExclusions, original.photos.exclusions, 'photo exclusions are preserved');
+  assert.equal(saved.blacklist.length, 1, 'blacklist is preserved');
+  const raw = await fs.readFile(file, 'utf8');
+  assert.match(raw, /"partners":\s*\{\s*"aliases"/, 'partner aliases persisted in config');
+  const reloaded = await readConfig(dir);
+  assert.deepEqual(reloaded.partnerAliases, {Alice: ['alice', 'Alicia']});
+  await assert.rejects(() => saveConfig(dir, {version: loaded.version, blacklist: loaded.blacklist, partnerAliases: {}}), error => error.status === 409, 'stale config version is rejected');
+  assert.deepEqual((await readConfig(dir)).partnerAliases, {Alice: ['alice', 'Alicia']}, 'conflict leaves persisted aliases untouched');
+  await assert.rejects(() => saveConfig(dir, {version: reloaded.version, blacklist: loaded.blacklist, partnerAliases: {A: ['x'], B: ['x']}}), /同时指向/, 'conflicting aliases are rejected before writing');
+  assert.deepEqual((await readConfig(dir)).partnerAliases, {Alice: ['alice', 'Alicia']}, 'rejected save leaves file unchanged');
+  const removed = await saveConfig(dir, {version: reloaded.version, blacklist: loaded.blacklist, partnerAliases: {}});
+  assert.deepEqual(removed.partnerAliases, {}, 'removing all aliases persists and restores independence');
+  assert.deepEqual(removed.photoExclusions, original.photos.exclusions);
+ } finally {
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+}
+
+// 10) 地点主名更正与别名增删：保留坐标和旧主名，冲突可见，版本失效不改写。
+{
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-place-rename-'));
+ try {
+  const file = path.join(dir, 'place.csv');
+  await fs.writeFile(file, 'location,address,lat,lon,valid,aliases\r\n旧店名,合成路,31.2,121.4,,旧别名\r\n别处,另一路,31.3,121.5,,共同别名\r\n');
+  const initial = await readPlaces(file);
+  const beforeBytes = await fs.readFile(file, 'utf8');
+  await assert.rejects(() => updatePlaces(file, initial.version, [{location: '新店名', original_location: '旧店名', aliases: '共同别名'}]), /同时指向/, 'alias already owned by another place is rejected');
+  await assert.rejects(() => updatePlaces(file, initial.version, [{location: '新店名', original_location: '旧店名', aliases: '别处'}]), /主名相同/, 'alias equal to another primary is rejected');
+  await assert.rejects(() => updatePlaces(file, initial.version, [{location: '旧店名', original_location: '旧店名', aliases: '旧店名'}]), /别名不能与地点主名相同/, 'self alias is rejected');
+  await assert.rejects(() => updatePlaces(file, initial.version, [{location: '别处', original_location: '旧店名'}]), /主名冲突/, 'rename onto another primary is rejected');
+  assert.equal(await fs.readFile(file, 'utf8'), beforeBytes, 'rejected place changes do not touch the CSV');
+  const renamed = await updatePlaces(file, initial.version, [{location: '新店名', original_location: '旧店名', aliases: '旧别名', lat: '31.2', lon: '121.4', address: '合成路'}]);
+  const row = renamed.places.find(place => place.location === '新店名');
+  assert.ok(row, 'place primary name changed');
+  assert.equal(row.lat, '31.2');
+  assert.equal(row.lon, '121.4');
+  assert.equal(row.address, '合成路');
+  assert.ok(row.aliases.split(/[;；]/).includes('旧店名'), 'old primary name is preserved as alias');
+  assert.ok(row.aliases.split(/[;；]/).includes('旧别名'), 'existing alias remains');
+  assert.ok(!renamed.places.some(place => place.location === '旧店名'), 'old primary row is gone');
+  const edited = await updatePlaces(file, renamed.version, [{location: '新店名', original_location: '新店名', aliases: ''}]);
+  const noAlias = edited.places.find(place => place.location === '新店名');
+  assert.equal(noAlias.aliases, '', 'aliases can be removed');
+  assert.equal(noAlias.lat, '31.2', 'coordinates remain after alias edits');
+  assert.equal(noAlias.lon, '121.4');
+  await assert.rejects(() => updatePlaces(file, renamed.version, [{location: '新店名', original_location: '新店名', aliases: '旧店名'}]), error => error.status === 409, 'stale CSV version is rejected');
+  const finalRow = (await readPlaces(file)).places.find(place => place.location === '新店名');
+  assert.equal(finalRow.lat, '31.2');
+  assert.equal(finalRow.lon, '121.4');
+ } finally {
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+}
+
+// 11) 同伴合并后计数、筛选和搜索同口径；撤销后恢复独立，未确认不合并。
+{
+ const calendar = [
+  'BEGIN:VCALENDAR', 'VERSION:2.0',
+  'BEGIN:VEVENT', 'UID:p-alice', 'DTSTART:20260101T100000Z', 'DTEND:20260101T110000Z', 'SUMMARY:记录一', 'DESCRIPTION:Partner: Alice', 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:p-lower', 'DTSTART:20260102T100000Z', 'DTEND:20260102T110000Z', 'SUMMARY:记录二', 'DESCRIPTION:Partner: alice', 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:p-other', 'DTSTART:20260103T100000Z', 'DTEND:20260103T110000Z', 'SUMMARY:记录三', 'DESCRIPTION:Partner: 小明', 'END:VEVENT',
+  'END:VCALENDAR',
+ ].join('\r\n');
+ const parsed = parseCalendarData(calendar);
+ const range = [new Date(2026, 0, 1), new Date(2026, 0, 5)];
+ let events = expand(parsed.events, ...range).events;
+ const countPartners = list => Object.fromEntries(occurrenceCounts(list, event => event.partners, false));
+ assert.deepEqual(countPartners(events), {Alice: 1, alice: 1, 小明: 1}, 'unconfirmed Alice/alice stay independent');
+ const unconfirmedSearch = searchCriterion('person', 'Alice', events);
+ assert.equal(unconfirmedSearch.folded, true, 'free search still folds unconfirmed case variants');
+ assert.ok(events.filter(event => matchesFilters(event, [unconfirmedSearch])).length === 2);
+ try {
+  const aliases = {Alice: ['alice'], Alicia: ['小明']};
+  const resolve = partnerResolveMap(aliases);
+  setPartnerResolver(name => resolve.get(name) || name);
+  events = expand(parsed.events, ...range).events;
+  assert.deepEqual(countPartners(events), {Alice: 2, Alicia: 1}, 'confirmed alias combines counts in one instance');
+  const lower = events.find(event => event.uid === 'p-lower');
+  assert.deepEqual(lower.partners, ['Alice']);
+  assert.deepEqual(lower.partnerOrigins, ['alice'], 'original names are retained for search');
+  const filtered = events.filter(event => matchesFilters(event, [criterion('person', 'Alice')]));
+  assert.equal(filtered.length, 2, 'partner ranking/detail/filter use the same merged identity');
+  const nicknameSearch = searchCriterion('person', 'alice', events);
+  assert.equal(nicknameSearch.value, 'Alice');
+  assert.equal(events.filter(event => matchesFilters(event, [nicknameSearch])).length, 2, 'search by original alias finds the merged partner');
+  assert.ok(matchesCriterionText(searchCriterion('person', 'alice', events), 'person', 'Alice'));
+ } finally {
+  setPartnerResolver(null);
+ }
+ events = expand(parsed.events, ...range).events;
+ assert.deepEqual(countPartners(events), {Alice: 1, alice: 1, 小明: 1}, 'unmerging restores independent counts on next expansion');
 }
 
 console.log('Place alias sync/merge offline test: passed');

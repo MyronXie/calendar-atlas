@@ -84,7 +84,8 @@ export function syntheticReviewIcs(){
  const rows=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Synthetic tests//EN'];
  events.forEach(([title,partner],index)=>{
   const month=index+1;
-  const next=new Date(Date.UTC(2024,month,11));
+  // Each synthetic month event is a single all-day occurrence on the 10th.
+  const next=new Date(Date.UTC(2024,month-1,11));
   rows.push('BEGIN:VEVENT','UID:review-'+index,
    'DTSTART;VALUE=DATE:2024'+pad(month)+'10',
    'DTEND;VALUE=DATE:'+next.getUTCFullYear()+pad(next.getUTCMonth()+1)+pad(next.getUTCDate()),

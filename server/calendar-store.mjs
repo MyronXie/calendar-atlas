@@ -30,11 +30,13 @@ export async function replaceCalendar(file,{version,text},{complete=false}={}){
  }
  const conflict=()=>Object.assign(Error('本地日历已更改，请重新选择文件并核对'),{status:409});
  const current=await readCalendarText(file);
- if(calendarVersion(current)!==version)throw conflict();
+ const versionMatches=(value,candidate)=>
+  !candidate?value==='':calendarVersion(value)===candidate;
+ if(!versionMatches(current,version))throw conflict();
  if(current===text)return false;
  if(current)await backupText(file,current);
  const latest=await readCalendarText(file);
- if(calendarVersion(latest)!==version)throw conflict();
+ if(!versionMatches(latest,version))throw conflict();
  await atomicWrite(file,text);
  return true;
 }
