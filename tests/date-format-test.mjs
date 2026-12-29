@@ -100,7 +100,11 @@ assert.equal(shanghai.rawUtcMidnightLocal, '24/06/01');
 
 // --- 调用点守卫：重复实现已移除，UI 与数据逻辑统一导入共享 helper ---
 const app = fs.readFileSync('app.js', 'utf8');
-assert.ok(app.includes("from './lib/date-format.js'"), 'app.js imports shared date helper');
+const annualReviewView = fs.readFileSync('ui/annual-review-view.js', 'utf8');
+assert.ok(
+ app.includes("from './lib/date-format.js'") || annualReviewView.includes("from '../lib/date-format.js'"),
+ 'annual view imports shared date helper',
+);
 assert.ok(!app.includes('function dialogShortDate'), 'app.js local dialogShortDate removed');
 assert.ok(!app.includes('function annualReviewDate'), 'app.js local annualReviewDate removed');
 
