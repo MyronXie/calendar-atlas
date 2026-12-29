@@ -94,6 +94,7 @@ import { createSearchFuzzy, placeSearchTerms } from './ui/search-match.js';
 import { createEventFilters, rankKinds } from './ui/event-filters.js';
 import { createTimelineView } from './ui/timeline-view.js';
 import { createMapPanelInteractions } from './ui/map-panel.js';
+import { createTripHost } from './ui/trip-host.js';
 import { setupDialogDocking } from './ui/app-boot.js';
 import { createThemeOptions } from './ui/theme-options.js';
 import { setupShortcuts, shiftRangeMonth } from './ui/shortcuts.js';
@@ -1003,7 +1004,14 @@ function displayEventNote(note) {
   .replace(/\n{3,}/g, '\n\n')
   .trim();
 }
-let tripReturnSource = null;
+const tripHost = createTripHost({
+ $,
+ history: globalThis.history,
+ isMobile: () => Boolean(mobileNavigation?.matches),
+ getOpenOrder: () => dialogOpenOrder,
+ hasAnnualDrilldown: () => Boolean(annualDrilldownState),
+ annualDrilldownBack,
+});
 const eventDetail = createEventDetail({
  $,
  E,
@@ -1014,10 +1022,10 @@ const eventDetail = createEventDetail({
  eventClock,
  isTrip,
  openTrips: (...args) => {
-  tripReturnSource = {
+  tripHost.setTripReturnSource({
    type: $('place-detail-dialog')?.open ? 'place' : $('event-detail-dialog')?.open ? 'event' : 'page',
    pane: document.body.dataset.mobilePane || 'home',
-  };
+  });
   for (const id of ['place-detail-dialog', 'partner-detail-dialog', 'annual-review'])
    if ($(id)?.open) $(id).close();
   return openTrips(...args);
@@ -4482,10 +4490,10 @@ async function setupTrips() {
   toast,
   openPlace: (name, trigger) => placeInsights.showPlace(name, { trigger, history: true }),
   openPartner: (name, trigger) => openPartnerDetails(name, { trigger }),
-  onDialogOpen: () => ensureTripHistory(),
+  onDialogOpen: () => tripHost.ensureTripHistory(),
   onDialogClose: () => {
-   syncTripHistoryOnClose();
-   tripReturnSource = null;
+   tripHost.syncTripHistoryOnClose();
+   tripHost.clearTripReturnSource();
   },
   $,
   E,
@@ -6412,106 +6420,7 @@ const reportPreview = createReportPreview({ $, clearTripExportMap });
 const { openReportPreview, prepareReportPreview } = reportPreview;
 
 let annualOpenRequest = 0;
-let annualHistoryPushed = false;
-let tripHistoryPushed = false;
-let overlayHistoryClosing = null;
-let overlayHistorySwitching = false;
-const historyBase = () => (history.state && typeof history.state === 'object' ? { ...history.state } : {});
-function pushAnnualHistory() {
- if (annualHistoryPushed || !mobileNavigation?.matches) return;
- ensureAnnualHistory();
-}
-function ensureAnnualHistory() {
- if (!mobileNavigation?.matches) return;
- if (history.state?.atlasAnnual) {
-  annualHistoryPushed = true;
-  return;
- }
- if (history.state?.atlasTrip) {
-  const rest = { ...history.state };
-  delete rest.atlasTrip;
-  delete rest.atlasTripSource;
-  delete rest.atlasTripPane;
-  history.replaceState({ ...rest, atlasAnnual: true }, '');
-  tripHistoryPushed = false;
-  annualHistoryPushed = true;
-  return;
- }
- history.pushState({ ...historyBase(), atlasAnnual: true }, '');
- annualHistoryPushed = true;
-}
-function ensureTripHistory() {
- if (!mobileNavigation?.matches) return;
- if (history.state?.atlasTrip) {
-  tripHistoryPushed = true;
-  return;
- }
- const source = tripReturnSource?.type || 'page';
- const pane = tripReturnSource?.pane || document.body.dataset.mobilePane || 'home';
- if (history.state?.atlasAnnual) {
-  const rest = { ...history.state };
-  delete rest.atlasAnnual;
-  history.replaceState({ ...rest, atlasTrip: true, atlasTripSource: source, atlasTripPane: pane }, '');
-  annualHistoryPushed = false;
-  tripHistoryPushed = true;
-  return;
- }
- history.pushState({ ...historyBase(), atlasTrip: true, atlasTripSource: source, atlasTripPane: pane }, '');
- tripHistoryPushed = true;
-}
-function syncAnnualHistoryOnClose() {
- if (overlayHistorySwitching || !annualHistoryPushed) return;
- annualHistoryPushed = false;
- if (history.state?.atlasAnnual) {
-  overlayHistoryClosing = 'annual';
-  history.back();
- }
-}
-function syncTripHistoryOnClose() {
- if (overlayHistorySwitching || !tripHistoryPushed) return;
- tripHistoryPushed = false;
- if (history.state?.atlasTrip) {
-  overlayHistoryClosing = 'trip';
-  history.back();
- }
-}
 const dialogOpenOrder = [];
-function closeTripChildDialog() {
- const parent = dialogOpenOrder.indexOf($('trip-dialog'));
- if (parent >= 0) {
-  for (let i = dialogOpenOrder.length - 1; i > parent; i--) {
-   const dialog = dialogOpenOrder[i];
-   if (!dialog.open || !dialog.isConnected) continue;
-   dialog.close();
-   return true;
-  }
- }
- for (const id of [
-  'report-preview-dialog',
-  'event-detail-dialog',
-  'partner-detail-dialog',
-  'place-detail-dialog',
-  'editor',
- ]) {
-  const dialog = $(id);
-  if (dialog?.open) {
-   dialog.close();
-   return true;
-  }
- }
- return false;
-}
-function closeAnnualChildDialog() {
- const parent = dialogOpenOrder.indexOf($('annual-review'));
- if (parent < 0) return false;
- for (let i = dialogOpenOrder.length - 1; i > parent; i--) {
-  const dialog = dialogOpenOrder[i];
-  if (!dialog.open || !dialog.isConnected) continue;
-  dialog.close();
-  return true;
- }
- return false;
-}
 function refreshAnnualData() {
  if (!$('annual-review').open || !annualView) return;
  const active = document.activeElement;
@@ -6685,7 +6594,7 @@ async function openAnnualReview() {
   $('annual-export').disabled = false;
   $('annual-body').setAttribute('aria-busy', 'false');
   overlay.showModal();
-  pushAnnualHistory();
+  tripHost.pushAnnualHistory();
   overlay.scrollTop = 0;
   $('annual').setAttribute('aria-pressed', 'true');
   annualView.observeMaps?.();
@@ -6714,7 +6623,7 @@ async function openAnnualReview() {
  $('annual-map-retry').hidden = true;
  rememberFootprintPosition();
  overlay.showModal();
- pushAnnualHistory();
+ tripHost.pushAnnualHistory();
  overlay.scrollTop = 0;
  $('annual').setAttribute('aria-pressed', 'true');
  const mapLoad = loadAnnualMaps(request);
@@ -6750,58 +6659,7 @@ $('annual-review').addEventListener('cancel', (event) => {
  event.preventDefault();
  annualDrilldownBack();
 });
-window.addEventListener('popstate', () => {
- if (overlayHistoryClosing) {
-  overlayHistoryClosing = null;
-  if ($('trip-dialog').open) {
-   if (!history.state?.atlasTrip) {
-    tripHistoryPushed = false;
-    ensureTripHistory();
-   }
-  } else if ($('annual-review').open) {
-   if (!history.state?.atlasAnnual) {
-    annualHistoryPushed = false;
-    ensureAnnualHistory();
-   }
-  }
-  return;
- }
- const trip = $('trip-dialog');
- if (trip?.open) {
-  if (!tripHistoryPushed) {
-   if (history.state?.atlasTrip) tripHistoryPushed = true;
-   else return;
-  }
-  if (history.state?.atlasTrip) return;
-  const hadChild = closeTripChildDialog();
-  if (hadChild) {
-   tripHistoryPushed = false;
-   ensureTripHistory();
-   return;
-  }
-  tripHistoryPushed = false;
-  trip.close();
-  return;
- }
- const overlay = $('annual-review');
- if (!overlay?.open) {
-  annualHistoryPushed = false;
-  return;
- }
- if (!annualHistoryPushed) return;
- if (history.state?.atlasAnnual) return;
- let handled = closeAnnualChildDialog();
- if (!handled && annualDrilldownState) {
-  annualDrilldownBack();
-  handled = true;
- }
- if (handled) {
-  ensureAnnualHistory();
-  return;
- }
- annualHistoryPushed = false;
- overlay.close();
-});
+window.addEventListener('popstate', () => tripHost.handlePopState());
 $('annual-close').onclick = () => $('annual-review').close();
 $('annual-review').onclose = () => {
  if ($('annual-review').open) return;
@@ -6810,15 +6668,15 @@ $('annual-review').onclose = () => {
  restoreFootprintPosition();
  $('annual').setAttribute('aria-pressed', 'false');
  annualMapResize?.disconnect();
- syncAnnualHistoryOnClose();
+ tripHost.syncAnnualHistoryOnClose();
 };
 const mobileNavigation = globalThis.matchMedia?.(
  '(max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse)',
 );
 // Keep a mobile entry until dismissal even if the viewport widens.
 mobileNavigation?.addEventListener?.('change', () => {
- if ($('annual-review').open) pushAnnualHistory();
- if ($('trip-dialog').open) ensureTripHistory();
+ if ($('annual-review').open) tripHost.pushAnnualHistory();
+ if ($('trip-dialog').open) tripHost.ensureTripHistory();
 });
 let placePageScroll = 0;
 function focusPaneResult(pane) {
@@ -6921,16 +6779,8 @@ for (const nav of document.querySelectorAll('[data-mobile-view]')) {
    return;
   }
   if (target === current) return;
-  if (current === 'trips') {
-   overlayHistorySwitching = true;
-   $('trip-dialog').close();
-   overlayHistorySwitching = false;
-  }
-  if (current === 'annual') {
-   overlayHistorySwitching = true;
-   $('annual-review').close();
-   overlayHistorySwitching = false;
-  }
+  if (current === 'trips') tripHost.withoutHistorySync(() => $('trip-dialog').close());
+  if (current === 'annual') tripHost.withoutHistorySync(() => $('annual-review').close());
   if (target === 'trips')
    void openTrips(undefined, { resume: true }).then(() => keyboard && focusPaneResult('trips'));
   else void openAnnualReview().then(() => keyboard && focusPaneResult('annual'));
