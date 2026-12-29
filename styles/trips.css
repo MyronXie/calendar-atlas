@@ -1,0 +1,101 @@
+/* Trip groups, responsive mobile rules, night overrides, place insights and home panels. */
+/* 多日行程：每天标题贴住 #trip-locations 这个真实滚动容器顶部；滚进下一天时
+   下个日期把它顶走，不依赖窗口滚动，也不会被对话框顶栏遮住。 */
+.trip-group {
+ margin: 0 0 6px;
+ padding: 0;
+}
+.trip-group > summary {
+ position: sticky;
+ top: 0;
+ z-index: 2;
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 8px;
+ padding: 8px 4px;
+ background: var(--surface, #fff);
+ box-shadow: inset 0 -1px 0 var(--line);
+ font-size: calc(var(--app-font-size) + 1px);
+ font-weight: 600;
+ line-height: 1.5;
+ cursor: pointer;
+}
+.trip-group summary i {
+ display: inline-block;
+ flex: none;
+ width: 9px;
+ height: 9px;
+ border-radius: 50%;
+ margin-right: 5px;
+}
+.trip-group-label {
+ display: inline-flex;
+ align-items: center;
+ min-width: 0;
+}
+.trip-group-count {
+ flex: none;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ font-weight: 500;
+ white-space: nowrap;
+}
+#trip-locations .trip-stop {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 8px;
+ min-height: 42px;
+ padding: 0 4px;
+}
+#trip-locations ol {
+ margin: 0;
+ padding: 0;
+}
+#trip-locations .trip-stop + .trip-stop {
+ border-top: 1px solid var(--divider);
+}
+.trip-stop .detail-text-action {
+ flex: 1;
+ min-width: 0;
+ min-height: var(--touch-target);
+ padding: 10px 0;
+ color: var(--deep);
+ font-weight: 400;
+ line-height: 1.55;
+ overflow-wrap: anywhere;
+}
+.trip-place-toggle {
+ flex: none;
+ width: var(--touch-target);
+ min-width: var(--touch-target);
+ height: var(--touch-target);
+ min-height: var(--touch-target);
+}
+.trip-place-toggle {
+ border-color: transparent;
+}
+.trip-place-toggle:hover {
+ border-color: transparent;
+}
+.trip-place-toggle:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 2px;
+}
+.trip-place-toggle[aria-pressed='false'] {
+ color: var(--muted);
+ background: var(--soft);
+}
+.trip-stop small {
+ white-space: nowrap;
+}
+.trip-content small {
+ display: inline;
+}
+#trip-status {
+ margin: 4px 0 0;
+}
+#trip-status:empty {
+ display: none;
+}

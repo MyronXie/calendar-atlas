@@ -55,12 +55,20 @@ export const iconAssets = [
 ];
 // Stylesheet files in cascade order; keep index.html link order, mobile build and precache in sync.
 export const styleFiles = [
+ 'styles/tokens.css',
  'styles/base.css',
  'styles/controls.css',
- 'styles/map-timeline.css',
- 'styles/annual.css',
+ 'styles/filters.css',
+ 'styles/map.css',
+ 'styles/timeline.css',
+ 'styles/annual-overview.css',
+ 'styles/annual-maps.css',
  'styles/dialogs.css',
- 'styles/views.css',
+ 'styles/report-share.css',
+ 'styles/trips.css',
+ 'styles/events.css',
+ 'styles/places.css',
+ 'styles/responsive.css',
  'styles/annual-review.css',
 ];
 export const runtimeStaticFiles = new Set([

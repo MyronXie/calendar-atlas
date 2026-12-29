@@ -1,0 +1,582 @@
+/* Place insights */
+#timeline-mode {
+ background: var(--selection-track);
+ box-shadow: none;
+}
+@media (min-width: 900px) {
+ .timeline-mode button {
+  min-width: 48px;
+ }
+}
+.places-icon-btn .entity-icon {
+ width: 16px;
+ height: 16px;
+ display: block;
+}
+.places-region-title {
+ display: flex;
+ align-items: baseline;
+ gap: 4px;
+ white-space: nowrap;
+ overflow: hidden;
+}
+.places-region-parent {
+ color: var(--muted);
+ font-weight: 400;
+ font-size: var(--annotation-font);
+}
+.region-highlight-label {
+ background: transparent;
+ border: 0;
+ box-shadow: none;
+ color: var(--deep);
+ font-weight: 700;
+ font-size: var(--app-font-size);
+ padding: 0;
+}
+.region-highlight-label::before {
+ display: none;
+}
+.places {
+ width: auto;
+ max-height: none;
+ margin: 0;
+ flex: 1 1 auto;
+ min-height: 0;
+ display: flex;
+ flex-direction: column;
+ overflow: hidden;
+ background: var(--surface);
+ border-radius: var(--panel-radius);
+ font: var(--app-font-size) / 1.5 var(--app-font);
+ font-variant-numeric: tabular-nums;
+}
+.places-head {
+ display: flex;
+ flex: none;
+ flex-wrap: nowrap;
+ gap: var(--space-2);
+ position: relative;
+}
+.places-head .event-heading {
+ flex: 0 0 auto;
+}
+.places-header-controls {
+ display: flex;
+ align-items: center;
+ flex: none;
+ gap: var(--space-1);
+ margin-inline-start: auto;
+}
+/* 地点标题右侧工具：范围 / 排序 / 视图 / 搜索。复用事件区无边框文字按钮样式，
+   默认透明；范围切到全部、视图切到聚焦或搜索展开时为主题实色 + 反色图标。 */
+.places-header-controls > :is(#places-scope, #places-view, #places-search) {
+ flex: none;
+ width: calc(var(--control-height) + 2 * var(--control-font));
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ gap: 4px;
+ min-height: var(--control-compact);
+ height: var(--control-compact);
+ padding: 0 8px;
+ margin: 0;
+ border: 0;
+ border-radius: var(--control-radius);
+ background: transparent;
+ color: var(--muted);
+ font: inherit;
+ font-size: var(--annotation-font);
+ font-variant-numeric: tabular-nums;
+ line-height: 1;
+ white-space: nowrap;
+ cursor: pointer;
+}
+.places-header-controls > :is(#places-scope, #places-view, #places-search) .entity-icon {
+ display: block;
+ flex: none;
+ width: 16px;
+ height: 16px;
+}
+.places-header-controls > :is(#places-scope, #places-view, #places-search):enabled:hover {
+ background: var(--soft);
+ color: var(--deep);
+}
+.places-header-controls > #places-scope[aria-pressed='true'],
+.places-header-controls > #places-view[aria-pressed='true'],
+.places-header-controls > #places-search[aria-expanded='true'] {
+ background: var(--accent);
+ color: var(--selected-ink, #fff);
+ font-weight: 600;
+}
+.places-header-controls > #places-scope[aria-pressed='true']:enabled:hover,
+.places-header-controls > #places-view[aria-pressed='true']:enabled:hover,
+.places-header-controls > #places-search[aria-expanded='true']:enabled:hover {
+ background: var(--accent);
+ color: var(--selected-ink, #fff);
+}
+.places-header-controls > :is(#places-scope, #places-view, #places-search):focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 2px;
+}
+/* 独立搜索框：脚本展开时渲染进 .places-toolbar，跨范围查全库，关闭即恢复原视图。 */
+#insight-search {
+ width: 100%;
+ min-height: var(--control-height);
+ padding: 0 var(--space-2);
+ border: 1px solid var(--line);
+ border-radius: var(--control-radius);
+ background: var(--surface, #fff);
+ color: var(--deep);
+ font: inherit;
+ font-size: var(--annotation-font);
+}
+#insight-search:focus-visible {
+ outline: 2px solid var(--accent);
+ outline-offset: 1px;
+}
+/* 搜索栏：#insight-search 与右侧单一清除 X 同处一行，隐藏原生取消按钮，避免出现第二个 X。 */
+.places-search-bar {
+ position: relative;
+ display: flex;
+ align-items: center;
+ width: 100%;
+ min-width: 0;
+}
+.places-search-bar #insight-search {
+ flex: 1 1 auto;
+ padding-inline-end: calc(var(--control-compact) + var(--space-2));
+}
+#insight-search::-webkit-search-cancel-button,
+#insight-search::-webkit-search-decoration {
+ -webkit-appearance: none;
+ appearance: none;
+}
+/* 窄屏时地点标题始终单行 44px，并保留「地点」二字：筛选按钮移到右侧后标题仍需可读，
+   数量沿用原字号，范围/视图/搜索保持图标按钮，排序沿用图标选择器。 */
+@media (max-width: 650px) {
+ .places-head {
+  align-items: center;
+  height: 44px;
+  min-height: 44px;
+  padding: var(--space-1) var(--space-3);
+  gap: var(--space-2);
+ }
+ .places-head .event-heading {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+ }
+ .places-head .section-heading {
+  gap: 7px;
+  min-width: 0;
+  min-height: 30px;
+ }
+ .places-head .heading-summary {
+  min-width: 0;
+ }
+ /* 移动端也保留「地点」与分隔点，避免筛选移动后标题消失。 */
+ .places-head :is(#places-title, .heading-summary > span[aria-hidden='true']) {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: nowrap;
+ }
+ .places-head .header-count {
+  white-space: nowrap;
+ }
+ .places-header-controls {
+  flex: none;
+  flex-wrap: nowrap;
+  margin-inline-start: auto;
+  gap: var(--space-1);
+ }
+ /* 移动端范围 / 视图 / 搜索只保留线绘图标，文字留给桌面。 */
+ .places-header-controls > :is(#places-scope, #places-view, #places-search) {
+  width: var(--control-compact);
+  padding: 0;
+ }
+ .places-header-controls > :is(#places-scope, #places-view, #places-search) .control-text {
+  display: none;
+ }
+}
+@media (max-width: 374px) {
+ /* 320px：四位数数量优先保住原字号和「·」「/」分隔符，用紧凑间距与更窄的图标按钮换空间，始终单行不重叠。 */
+ .places-head .places-sort-picker,
+ .compact-paired-actions #event-display-options #showsearch,
+ .places-header-controls > :is(#places-scope, #places-view, #places-search) {
+  width: 24px;
+ }
+ .places-head:has(.count-hit) :is(.places-sort-picker, #places-scope, #places-view, #places-search) {
+  width: 20px;
+ }
+ .places-head:has(.count-hit),
+ .places-head:has(.count-hit) .places-header-controls {
+  gap: 0;
+ }
+ .places-head:has(.count-hit) .event-heading,
+ .places-head:has(.count-hit) .heading-summary {
+  gap: 1px;
+ }
+}
+.map-title-group {
+ display: flex;
+ align-items: center;
+ gap: 7px;
+}
+.map-title-picker,
+.places-sort-picker {
+ position: relative;
+ display: inline-flex;
+ align-items: center;
+ gap: var(--space-1);
+ min-height: var(--control-compact);
+ margin: 0;
+ cursor: pointer;
+}
+.map-title-picker {
+ font-size: var(--heading-font);
+ font-weight: 600;
+ color: var(--deep);
+ min-height: var(--control-height);
+}
+.places-sort-picker.is-unavailable {
+ visibility: hidden;
+}
+.places-sort-picker {
+ width: var(--control-compact);
+ justify-content: center;
+ color: var(--muted);
+}
+:is(.map-title-picker, .places-sort-picker):has(select:focus-visible) {
+ outline: 2px solid var(--accent);
+ outline-offset: 2px;
+ border-radius: var(--radius);
+}
+:is(.map-title-picker, .places-sort-picker) select {
+ position: absolute;
+ inset: 0;
+ width: 100%;
+ height: 100%;
+ min-height: 0;
+ margin: 0;
+ opacity: 0.001;
+ z-index: 2;
+ appearance: none;
+ cursor: pointer;
+ touch-action: manipulation;
+}
+.places.is-collapsed {
+ flex: none;
+ height: auto;
+ background: var(--surface);
+ border-radius: var(--panel-radius);
+ box-shadow: var(--shadow-1);
+}
+.places.is-collapsed .places-body {
+ display: none;
+}
+.home-panels > .places-pane .places.is-collapsed,
+.places-pane .places.is-collapsed {
+ flex: none;
+ min-height: 0;
+}
+.places-back-top {
+ position: fixed;
+ right: 18px;
+ bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+ z-index: 20;
+ width: 38px;
+ height: 38px;
+ min-width: 38px;
+ min-height: 38px;
+ padding: 0;
+ border-radius: var(--radius-pill);
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ line-height: 0;
+ background: var(--surface);
+ box-shadow: var(--shadow-float);
+}
+@media (min-width: 651px) {
+ .places-back-top {
+  bottom: 22px;
+ }
+}
+.places .places-main b {
+ font-variant-numeric: tabular-nums;
+}
+.places-body {
+ padding: 0 var(--space-3) var(--space-1);
+ overflow: hidden;
+ display: flex;
+ flex-direction: column;
+ gap: var(--space-1);
+ min-height: 0;
+}
+.places-toolbar {
+ flex: none;
+ display: grid;
+ gap: var(--space-1);
+}
+.places-breadcrumb {
+ display: flex;
+ align-items: center;
+ gap: 2px;
+ min-height: 0;
+ padding: 0 var(--space-1);
+ color: var(--muted);
+ font-size: var(--annotation-font);
+ white-space: nowrap;
+ overflow-x: auto;
+}
+.places-category-bar {
+ display: flex;
+ align-items: center;
+ gap: 2px;
+ font-size: var(--annotation-font);
+}
+.places-category-picker {
+ position: relative;
+ display: grid;
+ place-items: center;
+ flex: none;
+ width: var(--control-compact);
+ min-height: var(--control-compact);
+ border-radius: var(--control-radius);
+ color: var(--deep);
+}
+.places-category-picker .entity-icon {
+ width: 14px;
+ height: 14px;
+}
+.places-category-picker:has(select:focus-visible) {
+ outline: 2px solid var(--accent);
+}
+.places-category {
+ position: absolute;
+ inset: 0;
+ width: 100%;
+ height: 100%;
+ min-height: 0;
+ padding: 0;
+ opacity: 0;
+ cursor: pointer;
+}
+.places-breadcrumb :is(button, .places-crumb-current) {
+ border: 0;
+ padding: 2px 4px;
+ background: transparent;
+ color: var(--accent);
+ font: inherit;
+}
+.places-breadcrumb :is(button:last-child, .places-category-root, .places-crumb-current) {
+ color: var(--deep);
+ font-weight: 600;
+}
+.places-scroll {
+ flex: 1 1 auto;
+ min-height: 0;
+ overflow: auto;
+ display: grid;
+ align-content: start;
+ padding-bottom: var(--space-3);
+}
+.places-list {
+ display: grid;
+ grid-template-columns: minmax(0, 1fr);
+ container: place-list / inline-size;
+}
+.places-item {
+ display: flex;
+ gap: var(--space-2);
+ align-items: center;
+ justify-content: space-between;
+ padding: 9px 4px;
+ border-bottom: 1px solid var(--divider);
+}
+.places-item:last-child {
+ border-bottom: 0;
+}
+.place-search-scope {
+ font-size: var(--annotation-font);
+ padding: 4px;
+}
+.place-meta {
+ display: block;
+ margin-inline-start: 24px;
+ min-width: 0;
+}
+.place-meta-line {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ column-gap: 3px;
+ row-gap: 1px;
+ min-width: 0;
+}
+.place-meta-city,
+.place-meta-count,
+.place-meta-none {
+ white-space: nowrap;
+}
+.place-meta-date {
+ display: inline-flex;
+ align-items: center;
+ gap: 2px;
+ white-space: nowrap;
+ font-variant-numeric: tabular-nums;
+}
+.place-meta-icon {
+ flex: none;
+ width: 12px;
+ height: 12px;
+ color: var(--muted);
+}
+.place-meta-sep {
+ flex: none;
+ color: var(--muted);
+}
+.place-meta .is-active {
+ color: var(--deep);
+ font-weight: 700;
+}
+.place-meta-none {
+ color: var(--muted);
+}
+@container place-list (max-width:439px) {
+ .place-meta {
+  margin-inline-start: 0;
+ }
+ .place-meta-line {
+  column-gap: 1px;
+ }
+}
+.places-events {
+ display: grid;
+ gap: 6px;
+}
+.places-event {
+ display: flex;
+ align-items: baseline;
+ gap: var(--space-2);
+ line-height: 1.45;
+}
+.places-event time {
+ flex: none;
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.places-main {
+ min-width: 0;
+ display: flex;
+ align-items: center;
+ gap: 8px;
+}
+button.places-main {
+ flex: 1;
+ justify-content: space-between;
+ min-height: 40px;
+ color: inherit;
+ padding: 0;
+ border: 0;
+ border-radius: var(--radius);
+ background: transparent;
+ text-align: start;
+}
+button.places-main:hover {
+ background: transparent;
+}
+button.places-main:hover b {
+ text-decoration: underline;
+}
+.places-text {
+ grid-template-columns: minmax(0, 1fr);
+ min-width: 0;
+ display: grid;
+ gap: 2px;
+}
+.places-glyph {
+ display: inline-flex;
+ align-items: center;
+ margin-right: 8px;
+ vertical-align: -3px;
+ color: var(--accent);
+}
+.places-glyph .entity-icon {
+ width: 16px;
+ height: 16px;
+}
+.places-main b {
+ color: var(--deep);
+ font-size: var(--app-font-size);
+ overflow-wrap: anywhere;
+}
+.places-main small {
+ color: var(--muted);
+ font-size: var(--annotation-font);
+}
+.places-actions {
+ display: flex;
+ gap: 4px;
+ flex: none;
+}
+.places-toolbar input {
+ width: 100%;
+}
+.places-lock {
+ display: inline-flex;
+ align-items: center;
+ margin-left: 4px;
+ color: #a44836;
+}
+.places-lock .entity-icon {
+ width: 14px;
+ height: 14px;
+}
+.places-more {
+ width: 100%;
+ min-height: 36px;
+ padding: 4px 10px;
+ margin-top: var(--space-1);
+}
+@media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+ .places-pane {
+  display: none;
+ }
+ body[data-mobile-pane='places'] .home-overview {
+  display: none;
+ }
+ body[data-mobile-pane='places'] .places-pane {
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  gap: 14px;
+  height: auto;
+  overflow: visible;
+ }
+ .places-pane .map-card {
+  margin: 0;
+  flex: none;
+ }
+ .places-pane .places {
+  margin: 0;
+  flex: none;
+  overflow: visible;
+ }
+ .places-pane .places-body,
+ .places-pane .places-scroll {
+  overflow: visible;
+  flex: none;
+ }
+}
+
+@media (max-width: 650px), (pointer: coarse) {
+ input:is([type='search'], #blacklist-search, .cp-input) {
+  font-size: max(16px, var(--app-font-size));
+ }
+}
