@@ -96,6 +96,7 @@ import { createMapPanelInteractions } from './ui/map-panel.js';
 import { createTripHost } from './ui/trip-host.js';
 import { createDataSources, openDataPackageDialog } from './ui/data-sources.js';
 import { createAnnualMapController } from './ui/annual-map.js';
+import { createAnnualDrilldown } from './ui/annual-drilldown.js';
 import { setupDialogDocking } from './ui/app-boot.js';
 import { createThemeOptions } from './ui/theme-options.js';
 import { setupShortcuts, shiftRangeMonth } from './ui/shortcuts.js';
@@ -156,6 +157,7 @@ try {
 } catch {}
 const managementPageSize = 20;
 const $ = (id) => document.getElementById(id);
+const annualDrilldown = createAnnualDrilldown({ $ });
 const dataSources = createDataSources({
  $,
  mobileImport,
@@ -1029,8 +1031,8 @@ const tripHost = createTripHost({
  history: globalThis.history,
  isMobile: () => Boolean(mobileNavigation?.matches),
  getOpenOrder: () => dialogOpenOrder,
- hasAnnualDrilldown: () => Boolean(annualDrilldownState),
- annualDrilldownBack,
+ hasAnnualDrilldown: () => annualDrilldown.hasOpen(),
+ annualDrilldownBack: () => annualDrilldown.back(),
 });
 const eventDetail = createEventDetail({
  $,
@@ -4781,7 +4783,6 @@ function renderShanghaiFeatureLabels(placed, size, decorationsOnly = false) {
  }
 }
 const drawShanghaiOverview = () => mapShanghai.drawShanghaiOverview();
-let annualDrilldownState = null;
 function annualShareOptions(report, privacyInput) {
  const privacy = {
   hidePartners: Boolean(privacyInput?.hidePartners),
@@ -4864,12 +4865,12 @@ const annualDetailPanel = createAnnualDetailPanel({
  openAnnualEventList,
  openAnnualMonth,
  openAnnualYearRecords,
- syncAnnualYearExpanded,
+ syncAnnualYearExpanded: () => annualDrilldown.syncYearExpanded(),
  bindAnnualDayCells,
  enhanceAnnualModuleCollapses,
  captureAnnualScroll,
  restoreAnnualScroll,
- closeAnnualDrilldown,
+ closeAnnualDrilldown: (...args) => annualDrilldown.close(...args),
 });
 const {
  setAnnualTitle,
@@ -4973,29 +4974,14 @@ function annualInlineEventsView(title, entries, rows, period, source) {
  };
 }
 function openAnnualEventList(title, entries, trigger, rows, period, source) {
- openAnnualDrilldown(annualInlineEventsView(title, entries, rows, period, source), { trigger });
+ annualDrilldown.open(annualInlineEventsView(title, entries, rows, period, source), { trigger });
 }
 function openAnnualRowList(title, entries, trigger, rows, period, source) {
  openAnnualEventList(title, entries, trigger, rows, period, source);
 }
-function syncAnnualYearExpanded() {
- const active = annualDrilldownState?.trigger;
- const attr = active?.hasAttribute?.('data-annual-year')
-  ? 'data-annual-year'
-  : active?.hasAttribute?.('data-annual-overview-year')
-    ? 'data-annual-overview-year'
-    : '';
- const value = attr ? active.getAttribute(attr) : '';
- for (const button of $('annual-body')?.querySelectorAll?.(
-  '[data-annual-year], [data-annual-overview-year]',
- ) || []) {
-  const expanded = Boolean(attr && button.hasAttribute(attr) && button.getAttribute(attr) === value);
-  button.setAttribute('aria-expanded', String(expanded));
- }
-}
 function openAnnualYearRecords(year, trigger, rows, period) {
- if (annualDrilldownState?.trigger === trigger) {
-  closeAnnualDrilldown();
+ if (annualDrilldown.state?.trigger === trigger) {
+  annualDrilldown.close();
   return;
  }
  const summary = annualYearSummaries(rows, period, Boolean($('merge-same-day')?.checked)).years.find(
@@ -5228,147 +5214,6 @@ function enhanceAnnualModuleCollapses(root) {
   if (annualCollapsedModules.has(key)) setCollapsed(true);
  }
 }
-function setAnnualTriggerActive(trigger, active) {
- if (!trigger?.classList) return;
- trigger.classList.toggle('annual-trigger-active', active);
- if (active) {
-  if (trigger.matches?.('button, [role="button"]')) trigger.setAttribute('aria-expanded', 'true');
- } else if (trigger.hasAttribute('aria-expanded')) {
-  trigger.setAttribute('aria-expanded', 'false');
- }
-}
-function removeAnnualInlineHost(panel) {
- const host = panel?.closest?.('tr.annual-inline-row');
- if (!host) return;
- panel.remove();
- const td = host.querySelector('td');
- if (!td || !td.children.length) host.remove();
-}
-function placeAnnualInlinePanel(panel, trigger) {
- removeAnnualInlineHost(panel);
- if (!trigger?.closest) {
-  $('annual-body')?.append(panel);
-  return;
- }
- const tableRow = trigger.closest('tr');
- if (tableRow?.parentElement) {
-  const host = document.createElement('tr');
-  host.className = 'annual-inline-row';
-  const cell = document.createElement('td');
-  cell.colSpan = tableRow.children?.length || 5;
-  host.append(cell);
-  cell.append(panel);
-  tableRow.insertAdjacentElement('afterend', host);
-  return;
- }
- const memory = trigger.closest('.annual-memory-item[data-memory-action]');
- if (memory?.parentElement) {
-  memory.insertAdjacentElement('afterend', panel);
-  return;
- }
- const yearBar = trigger.closest('.annual-year-bar');
- if (yearBar) {
-  (yearBar.closest('.annual-year-bars') || yearBar.parentElement)?.insertAdjacentElement('afterend', panel);
-  return;
- }
- const heat = trigger.closest('.annual-heatmap-panel');
- if (heat) {
-  heat.insertAdjacentElement('afterend', panel);
-  return;
- }
- if (trigger.matches?.('.annual-row, .annual-partner-row') && trigger.parentElement) {
-  trigger.insertAdjacentElement('afterend', panel);
-  return;
- }
- const categoryGroup = trigger.closest('.annual-category-rank, .annual-bar-more');
- if (categoryGroup && trigger.hasAttribute('data-annual-category')) {
-  categoryGroup.insertAdjacentElement('afterend', panel);
-  return;
- }
- const row = trigger.closest('li');
- if (row?.parentElement) {
-  row.insertAdjacentElement('afterend', panel);
-  return;
- }
- const mod = trigger.closest(
-  '.annual-module, .annual-overview-panel, .annual-memory-panel, .annual-summary, .annual-year-distribution, .annual-first-places',
- );
- const yoy = trigger.closest?.('#annual-yoy');
- if (yoy) {
-  yoy.insertAdjacentElement('afterend', panel);
-  return;
- }
- const body = mod?.querySelector(':scope > .annual-module-body') || mod;
- if (body) body.append(panel);
- else $('annual-body')?.append(panel);
-}
-function renderAnnualDrilldown() {
- const state = annualDrilldownState;
- if (!state?.view) return;
- const body = $('annual-drilldown-body');
- if (body) {
-  body.innerHTML = state.view.html || '';
-  body.hidden = false;
-  state.view.bind?.(body);
- }
-}
-function openAnnualDrilldown(view, { trigger = document.activeElement } = {}) {
- if (!view) return;
- const panel = $('annual-drilldown');
- if (!panel) return;
- if (annualDrilldownState?.trigger === trigger) {
-  closeAnnualDrilldown();
-  return;
- }
- if (annualDrilldownState) closeAnnualDrilldown({ restoreFocus: false, restoreScroll: false });
- annualDrilldownState = { view, trigger, scrollTop: $('annual-review')?.scrollTop ?? 0 };
- setAnnualTriggerActive(trigger, true);
- panel.classList.add('annual-inline-detail');
- panel.hidden = false;
- placeAnnualInlinePanel(panel, trigger);
- const body = $('annual-body');
- if (body) body.hidden = false;
- const overlay = $('annual-review');
- if (overlay) overlay.dataset.annualView = 'overview';
- renderAnnualDrilldown();
- syncAnnualYearExpanded();
-}
-function closeAnnualDrilldown({ restoreFocus = true, restoreScroll = true } = {}) {
- const state = annualDrilldownState;
- if (!state) return;
- annualDrilldownState = null;
- setAnnualTriggerActive(state.trigger, false);
- const overlay = $('annual-review');
- const panel = $('annual-drilldown');
- if (panel) {
-  const panelBody = $('annual-drilldown-body');
-  removeAnnualInlineHost(panel);
-  panel.hidden = true;
-  panel.classList.remove('annual-inline-detail');
-  if (panelBody) panelBody.innerHTML = '';
-  if (overlay?.append && panel.parentElement !== overlay) overlay.append(panel);
- }
- const body = $('annual-body');
- if (body) body.hidden = false;
- if (overlay) overlay.dataset.annualView = 'overview';
- syncAnnualYearExpanded();
- if (
-  restoreScroll &&
-  overlay &&
-  Number.isFinite(state.scrollTop) &&
-  Math.abs(overlay.scrollTop - state.scrollTop) > 0.5
- )
-  overlay.scrollTop = state.scrollTop;
- if (restoreFocus) {
-  const target = state.trigger?.isConnected
-   ? state.trigger
-   : $('annual-body')?.querySelector('[data-annual-stat]');
-  target?.focus?.({ preventScroll: true });
- }
-}
-function annualDrilldownBack() {
- closeAnnualDrilldown();
-}
 let annualRenderer;
 const annualMaps = createAnnualMapController({
  $,
@@ -5490,9 +5335,9 @@ function renderAnnual(
  const previous = mapRefresh ? annualView : null;
  const previousShanghaiView = annualView?.shanghaiView === 'center' ? 'center' : 'city';
  const overlay = $('annual-review');
- const keepDrilldown = mapRefresh && Boolean(annualDrilldownState);
+ const keepDrilldown = mapRefresh && annualDrilldown.hasOpen();
  const yoyWasOpen = mapRefresh && Boolean($('annual-yoy')?.open);
- if (!keepDrilldown) closeAnnualDrilldown({ restoreFocus: false });
+ if (!keepDrilldown) annualDrilldown.close({ restoreFocus: false });
  const scrollSnapshot = captureAnnualScroll(overlay);
  annualView = { year, custom, shanghaiView: previousShanghaiView };
  overlay.dataset.year = year;
@@ -6262,8 +6107,9 @@ function refreshAnnualData() {
   placeInsights.trigger && body.contains(placeInsights.trigger) ? placeInsights.trigger : null;
  const eventTrigger = eventDetail.trigger && body.contains(eventDetail.trigger) ? eventDetail.trigger : null;
  const inInlinePanel = Boolean(active?.closest?.('#annual-drilldown'));
- const inlinePanel = annualDrilldownState ? $('annual-drilldown') : null;
- const inlineTrigger = annualDrilldownState?.trigger || null;
+ const drilldownState = annualDrilldown.state;
+ const inlinePanel = drilldownState ? $('annual-drilldown') : null;
+ const inlineTrigger = drilldownState?.trigger || null;
  const { year, custom, selectedMonth } = annualView;
  renderAnnual(year, custom, selectedMonth?.(), true);
  const replacement = (node) => {
@@ -6294,22 +6140,22 @@ function refreshAnnualData() {
  if (partnerTrigger) partnerDetailUi.trigger = replacement(partnerTrigger);
  if (placeTrigger) placeInsights.trigger = replacement(placeTrigger);
  if (eventTrigger) eventDetail.trigger = replacement(eventTrigger);
- if (inlinePanel && annualDrilldownState) {
+ if (inlinePanel && drilldownState) {
   const nextTrigger = inlineTrigger ? replacement(inlineTrigger) : null;
   if (nextTrigger) {
-   setAnnualTriggerActive(annualDrilldownState.trigger, false);
-   annualDrilldownState.trigger = nextTrigger;
-   setAnnualTriggerActive(nextTrigger, true);
-   placeAnnualInlinePanel(inlinePanel, nextTrigger);
+   annualDrilldown.setTriggerActive(drilldownState.trigger, false);
+   drilldownState.trigger = nextTrigger;
+   annualDrilldown.setTriggerActive(nextTrigger, true);
+   annualDrilldown.placeInlinePanel(inlinePanel, nextTrigger);
   } else if (body?.append) {
-   setAnnualTriggerActive(annualDrilldownState.trigger, false);
+   annualDrilldown.setTriggerActive(drilldownState.trigger, false);
    body.append(inlinePanel);
   }
   inlinePanel.hidden = false;
  }
- if (annualDrilldownState?.trigger && !annualDrilldownState.trigger.isConnected) {
-  annualDrilldownState.trigger =
-   replacement(annualDrilldownState.trigger) || $('annual-body').querySelector('[data-annual-stat]');
+ if (drilldownState?.trigger && !drilldownState.trigger.isConnected) {
+  drilldownState.trigger =
+   replacement(drilldownState.trigger) || $('annual-body').querySelector('[data-annual-stat]');
  }
  if (inBody) {
   (
@@ -6318,7 +6164,7 @@ function refreshAnnualData() {
    $('annual-title-choice')
   )?.focus({ preventScroll: true });
  }
- if (inInlinePanel && annualDrilldownState) active.focus({ preventScroll: true });
+ if (inInlinePanel && drilldownState) active.focus({ preventScroll: true });
  if (annualView.renderPreview) reportPreview.refreshAnnualPreview();
 }
 annualMaps.bindRetry();
@@ -6366,7 +6212,7 @@ async function openAnnualReview() {
   previousMetric == null &&
   !previousView.selectedMonth?.() &&
   !$('annual-yoy')?.open &&
-  !annualDrilldownState &&
+  !annualDrilldown.hasOpen() &&
   sameAnnualState(previousView.stateInputs, annualStateInputs()) &&
   $('annual-body')?.querySelector('.annual-stats') &&
   $('annual-body')?.querySelector('#annual-footprint')
@@ -6439,20 +6285,20 @@ $('annual').onclick = openAnnualReview;
 for (const type of ['gesturestart', 'gesturechange'])
  $('annual-review').addEventListener(type, (event) => event.preventDefault(), { passive: false });
 $('annual-review').addEventListener('click', (event) => {
- const state = annualDrilldownState;
+ const state = annualDrilldown.state;
  if (!state || state.trigger?.contains(event.target) || event.target.closest('#annual-drilldown')) return;
- closeAnnualDrilldown({ restoreFocus: false, restoreScroll: false });
+ annualDrilldown.close({ restoreFocus: false, restoreScroll: false });
 });
 $('annual-review').addEventListener('cancel', (event) => {
- if (!annualDrilldownState) return;
+ if (!annualDrilldown.hasOpen()) return;
  event.preventDefault();
- annualDrilldownBack();
+ annualDrilldown.back();
 });
 window.addEventListener('popstate', () => tripHost.handlePopState());
 $('annual-close').onclick = () => $('annual-review').close();
 $('annual-review').onclose = () => {
  if ($('annual-review').open) return;
- closeAnnualDrilldown({ restoreFocus: false });
+ annualDrilldown.close({ restoreFocus: false });
  annualCollapsedModules.clear();
  restoreFootprintPosition();
  $('annual').setAttribute('aria-pressed', 'false');
