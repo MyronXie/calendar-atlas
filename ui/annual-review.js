@@ -613,7 +613,7 @@ export function createAnnualReview(deps) {
     prepareReportPreview(
      async (current, layout, privacyInput) => {
       const { drawAnnualCard, redactAnnualShareReport, redactShareFilename } =
-       await import('./lib/share-card.js');
+       await import('../lib/share-card.js');
       if (!current()) return;
       if (layout === 'national' || layout === 'shanghai') {
        throw new Error('地图加载失败，无法生成' + layoutLabel[layout] + '。');
@@ -920,7 +920,7 @@ export function createAnnualReview(deps) {
    return prepareReportPreview(
     async (current, layout, privacyInput) => {
      const { drawAnnualCard, redactAnnualShareReport, redactShareFilename } =
-      await import('./lib/share-card.js');
+      await import('../lib/share-card.js');
      if (!current()) return;
      const stats = report.stats.map(([label, value]) => [label, value]);
      const raw = { ...report, stats };
