@@ -640,5 +640,100 @@ export async function runMobileShell(ctx) {
     assert.equal(await mapPage.locator('#event-count').textContent(),countBefore,'tile recovery keeps filters unchanged');
    }finally{await mapPage.close();}
   }
+  // A late annual-map response must not move the already-visible annual dialog,
+  // summary, stats, focus or scroll position on desktop or mobile.
+  {
+   const places=[
+    ['外滩','31.240','121.490','中国','上海市','上海市','310000'],
+    ['豫园','31.227','121.492','中国','上海市','上海市','310000'],
+    ['人民广场','31.233','121.474','中国','上海市','上海市','310000'],
+    ['陆家嘴','31.240','121.500','中国','上海市','上海市','310000'],
+    ['徐家汇','31.196','121.437','中国','上海市','上海市','310000'],
+    ['静安寺','31.223','121.445','中国','上海市','上海市','310000'],
+    ['东京塔','35.659','139.745','日本','东京都','东京',''],
+    ['大阪城','34.688','135.526','日本','大阪府','大阪',''],
+   ];
+   const annualIcs=[
+    'BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Synthetic late annual maps//EN',
+    ...places.flatMap(([name],index)=>[
+     'BEGIN:VEVENT','UID:late-map-'+index,'DTSTART;VALUE=DATE:2024'+String(index+1).padStart(2,'0')+'10',
+     'DTEND;VALUE=DATE:2024'+String(index+1).padStart(2,'0')+'11','SUMMARY:合成年度事件 '+index,'LOCATION:'+name,'END:VEVENT',
+    ]),
+    'END:VCALENDAR',
+   ].join('\r\n');
+   const placeRows=places.map(([location,lat,lon,country,province,city,adcode])=>({
+    location,lat,lon,country,province,city,adcode,datum:'wgs84',type:'other',valid:'',aliases:'',business_area:'',
+   }));
+   for(const [width,height] of [[1280,900],[390,844],[320,568]]){
+    const page=await browser.newPage({viewport:{width,height},hasTouch:width<=650,isMobile:width<=650});
+    page.setDefaultTimeout(15000);
+    try{
+     let releaseMaps;
+     const mapGate=new Promise(resolve=>{releaseMaps=resolve;});
+     await page.clock.setFixedTime(new Date(2024,11,31,12));
+     await page.route('**/api/calendar',route=>route.fulfill({contentType:'text/calendar',body:annualIcs}));
+     await page.route('**/api/places',async route=>{
+      const response=await route.fetch();
+      const data=await response.json();
+      data.places=[...(data.places||[]),...placeRows];
+      await route.fulfill({response,json:data});
+     });
+     await page.route('**/data/shanghai-landmarks.json',async route=>{await mapGate;await route.continue();});
+     await page.goto(origin);
+     await page.waitForFunction(()=>document.querySelector('#timeline-range')?.disabled===false);
+     await page.evaluate(()=>document.getElementById('annual').click());
+     await page.waitForFunction(()=>document.querySelector('#annual-review')?.open&&document.querySelector('#annual-body .annual-stats'));
+     // Let the native dialog open and any finite entrance animations finish
+     // before recording the visible baseline; the map request remains pending.
+     await page.evaluate(async()=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const dialog=document.querySelector('#annual-review');
+      const animations=dialog.getAnimations?.({subtree:true})||[];
+      await Promise.all(animations.filter(a=>a.effect?.getTiming?.().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));
+     });
+     const stats=page.locator('#annual-body [data-annual-stat="places"]');
+     await stats.focus();
+     await stats.click();
+     await page.waitForSelector('#annual-detail[data-metric="places"]');
+     await page.waitForSelector('.annual-first-places');
+     const read=()=>page.evaluate(()=>{
+      const rect=node=>{const r=node?.getBoundingClientRect();return r?{top:r.top,bottom:r.bottom,height:r.height}:null;};
+      const dialog=document.querySelector('#annual-review');
+      const active=document.activeElement;
+      return {
+       dialog:rect(dialog),stats:rect(document.querySelector('#annual-body .annual-stats')),
+       summary:rect(document.querySelector('#annual-summary')),
+       first:rect(document.querySelector('.annual-first-places')),
+       overview:rect(document.querySelector('#annual-overview')),
+       footprint:Boolean(document.querySelector('#annual-footprint')),
+       retry:Boolean(document.querySelector('#annual-map-retry')&&!document.querySelector('#annual-map-retry').hidden),
+       scrollTop:dialog.scrollTop,
+       active:active?.id||active?.getAttribute?.('data-annual-stat')||active?.tagName||'',
+      };
+     });
+     const before=await read();
+     assert.equal(before.footprint,false,'map footprint is still pending before release');
+     if(shotsEnabled)await capture(page,'annual-late-before-'+width);
+     releaseMaps();
+     await page.waitForFunction(()=>Boolean(document.querySelector('#annual-footprint'))||Boolean(document.querySelector('#annual-map-retry')&&!document.querySelector('#annual-map-retry').hidden));
+     await page.waitForFunction(()=>document.querySelector('#annual-status')?.textContent==='');
+     await page.evaluate(async()=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const dialog=document.querySelector('#annual-review');
+      const animations=dialog.getAnimations?.({subtree:true})||[];
+      await Promise.all(animations.filter(a=>a.effect?.getTiming?.().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));
+     });
+     const after=await read();
+     if(shotsEnabled)await capture(page,'annual-late-after-'+width);
+     assert.ok(after.footprint||after.retry,'annual maps settle into footprint or retry state');
+     assert.ok(Math.abs(after.dialog.top-before.dialog.top)<=1.5,'late annual maps keep the dialog top stable at '+width+'px: '+before.dialog.top+' -> '+after.dialog.top);
+     assert.ok(Math.abs(after.stats.top-before.stats.top)<=1.5,'late annual maps keep the stats top stable at '+width+'px: '+before.stats.top+' -> '+after.stats.top);
+     assert.ok(Math.abs(after.summary.top-before.summary.top)<=1.5,'late annual maps keep the summary top stable at '+width+'px: '+before.summary.top+' -> '+after.summary.top);
+     if(before.first)assert.ok(Math.abs(after.first.top-before.first.top)<=1.5,'late annual maps keep the first-record card stable at '+width+'px: '+before.first.top+' -> '+after.first.top);
+     assert.equal(after.scrollTop,before.scrollTop,'late annual maps keep the annual scroll position at '+width+'px');
+     assert.equal(after.active,before.active,'late annual maps keep focus at '+width+'px');
+    }finally{await page.close();}
+   }
+  }
   console.log('mobile shell ok');
 }

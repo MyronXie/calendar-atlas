@@ -5,6 +5,9 @@
  .annual-card.atlas-dialog {
   width: min(92vw, 860px);
  }
+ #annual-review[data-maps-pending]:has(#annual-detail[data-metric='places']:not([hidden])) {
+  min-height: 92vh;
+ }
 }
 .annual-stats {
  gap: 4px;

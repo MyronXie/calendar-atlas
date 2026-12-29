@@ -5370,6 +5370,16 @@ function annualDrilldownBack() {
 }
 let annualMapResize;
 let annualRenderer;
+function setAnnualStatus(text, announceOnly = false) {
+ const status = $('annual-status');
+ status.textContent = text;
+ status.classList.toggle('sr-only', Boolean(text) && announceOnly);
+}
+function setAnnualMapPending(pending) {
+ const overlay = $('annual-review');
+ if (pending) overlay.dataset.mapsPending = 'true';
+ else delete overlay.dataset.mapsPending;
+}
 const annualScrollAnchors = [
  '#annual-month-detail',
  '.annual-performance-panel',
@@ -5475,7 +5485,7 @@ function renderAnnual(
  $('annual-range-controls').hidden = !custom;
  setAnnualTitle(custom ? '时段回顾' : year + ' 年度回顾');
  renderAnnualYearSelect(year, custom);
- $('annual-status').textContent = '';
+ setAnnualStatus('');
  let annualNotice = '';
  let period;
  if (custom) {
@@ -5498,7 +5508,7 @@ function renderAnnual(
  } else {
   period = reviewPeriod(year + '-01-01', year + '-12-31', false);
  }
- if (annualNotice) $('annual-status').textContent = annualNotice;
+ if (annualNotice) setAnnualStatus(annualNotice);
  if (!period) {
   $('annual-body').innerHTML = '<p class="annual-note">开始日期须早于或等于结束日期。</p>';
   $('annual-export').disabled = true;
@@ -5507,7 +5517,7 @@ function renderAnnual(
   return;
  }
  if (!$('annual-map-retry').hidden)
-  $('annual-status').textContent = '地图加载失败，仍可导出数据洞察；全国足迹与上海足迹暂不可用。联网后重试。';
+  setAnnualStatus('地图加载失败，仍可导出数据洞察；全国足迹与上海足迹暂不可用。联网后重试。');
  const mapsReady = Boolean(annualRenderer && runtime.china && runtime.cityBoundaries && shanghaiLandmarks);
  annualView.mapsReady = mapsReady;
  const { report, rows: annualRows, previousRows: annualPreviousRows } = annualReport(period, mapsReady);
@@ -5859,8 +5869,7 @@ function renderAnnual(
    openReportPreview('回顾 PNG 预览', false, () => annualView.renderPreview());
   $('annual-export').disabled = false;
   if (!$('annual-map-retry').hidden)
-   $('annual-status').textContent =
-    '地图加载失败，仍可导出数据洞察；全国足迹与上海足迹暂不可用。联网后重试。';
+   setAnnualStatus('地图加载失败，仍可导出数据洞察；全国足迹与上海足迹暂不可用。联网后重试。');
   restoreAnnualScroll(overlay, scrollSnapshot);
   return;
  }
@@ -6310,10 +6319,10 @@ function refreshAnnualData() {
 async function loadAnnualMaps(request) {
  const overlay = $('annual-review');
  const retry = $('annual-map-retry');
- const status = $('annual-status');
  const current = () => overlay.open && request === annualOpenRequest;
  retry.hidden = true;
- status.textContent = '正在加载地图边界…';
+ setAnnualMapPending(true);
+ setAnnualStatus('正在加载地图边界…', true);
  const coreLoads = await Promise.allSettled([
   loadChina(),
   loadCityBoundaries(false),
@@ -6324,8 +6333,9 @@ async function loadAnnualMaps(request) {
  ]);
  if (!current()) return;
  const failed = () => {
-  status.textContent = '地图加载失败，仍可导出数据洞察；全国足迹与上海足迹暂不可用。联网后重试。';
+  setAnnualStatus('地图加载失败，仍可导出数据洞察；全国足迹与上海足迹暂不可用。联网后重试。');
   retry.hidden = false;
+  setAnnualMapPending(false);
   if (!annualView?.mapsReady) refreshAnnualData();
   return;
  };
@@ -6334,7 +6344,7 @@ async function loadAnnualMaps(request) {
   return;
  }
  if (annualView?.needsWorld && !runtime.world) {
-  status.textContent = '正在加载地图边界…';
+  setAnnualStatus('正在加载地图边界…', true);
   try {
    await loadWorld(false);
   } catch {
@@ -6344,9 +6354,10 @@ async function loadAnnualMaps(request) {
   }
   if (!current()) return;
  }
- status.textContent = '';
+ setAnnualStatus('');
  if (!annualView?.mapsReady) refreshAnnualData();
  else annualView.refreshMaps?.();
+ setAnnualMapPending(false);
 }
 $('annual-map-retry').onclick = () => void loadAnnualMaps(annualOpenRequest);
 function annualStateInputs() {
@@ -6435,7 +6446,7 @@ async function openAnnualReview() {
   $(id).disabled = true;
   $(id).hidden = false;
  }
- $('annual-status').textContent = '正在加载地图边界…';
+ setAnnualStatus('正在加载地图边界…', true);
  $('annual-map-retry').hidden = true;
  rememberFootprintPosition();
  overlay.showModal();
@@ -6454,7 +6465,7 @@ async function openAnnualReview() {
    annualAvailableYears = [...years].sort((a, b) => b - a);
    $('annual-year-select').disabled = false;
    renderAnnual(year, false);
-   if (!annualView?.mapsReady) $('annual-status').textContent = '正在加载地图边界…';
+   if (!annualView?.mapsReady) setAnnualStatus('正在加载地图边界…', true);
    if (overlay.open && request === annualOpenRequest) focusAnnualEntry();
   }
  } finally {
@@ -6484,6 +6495,7 @@ $('annual-review').onclose = () => {
  restoreFootprintPosition();
  $('annual').setAttribute('aria-pressed', 'false');
  annualMapResize?.disconnect();
+ setAnnualMapPending(false);
  tripHost.syncAnnualHistoryOnClose();
 };
 const mobileNavigation = globalThis.matchMedia?.(
