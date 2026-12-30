@@ -1,6 +1,5 @@
 import { formatMemoryDay, formatMemoryDistance, mapAttribution } from './lib/map-shared.js';
 import { basemaps, darkBasemap } from './lib/basemaps.js';
-import { frequencyBuckets } from './lib/timeline.js';
 import {
  palettes,
  nightPalettes,
@@ -93,10 +92,11 @@ import { createThemeOptions } from './ui/theme-options.js';
 import { setupShortcuts, shiftRangeMonth } from './ui/shortcuts.js';
 import { createSavedViews } from './ui/saved-views.js';
 import { createRankDrawer } from './ui/rank.js';
-import { feature as topoFeature } from './vendor/topojson-client.mjs';
 import { ensureFuzzy, isReady, matchText } from './ui/fuzzy.js';
 import { createAnnualData } from './ui/annual-data.js';
 import { ensureLeaflet } from './ui/leaflet-loader.js';
+import { createMapResources } from './ui/map-resources.js';
+import { createRangeView, overviewPeriodRange } from './ui/range-view.js';
 import { createEventRows } from './ui/event-rows.js';
 import { createEventsView } from './ui/events.js';
 import { createFocusChart } from './ui/focus-chart.js';
@@ -212,8 +212,7 @@ try {
  for (const id of countOptionIds) if (typeof saved?.[id] === 'boolean') $(id).checked = saved[id];
 } catch {}
 let panelRefreshTimer;
-let cityBoundaryRequest,
- boundaryLayer = null,
+let boundaryLayer = null,
  overviewLayers = [],
  regionLabels = [],
  timelineEvents = [];
@@ -251,8 +250,8 @@ $('provider').value = runtime.nightMode ? nightPlaceProvider : dayPlaceProvider;
 let gaz = [];
 let adminIndex = createAdminIndex([], []);
 let regionCenters = new Map();
-let cityIndex = [];
 function setupDomesticGaz() {
+ const cityIndex = mapResources.getCityIndex();
  adminIndex = createAdminIndex(runtime.china?.features.map((f) => f.properties) || [], cityIndex);
  runtime.cities = cityIndex.filter((p) => p.center);
  setupGaz();
@@ -372,6 +371,16 @@ function lookup(name) {
  return best;
 }
 let cache = new Map();
+const mapResources = createMapResources({
+ runtime,
+ getProgressTarget: () => progressTarget(),
+ setupGaz,
+ setupDomesticGaz,
+ clearGeoCache: () => cache.clear(),
+});
+const { loadChina, loadCityIndex, loadCityBoundaries, loadWorld, loadShanghaiLandmarks } = mapResources;
+const getCityIndex = () => mapResources.getCityIndex();
+const getShanghaiLandmarks = () => mapResources.getShanghaiLandmarks();
 function pos(name) {
  if (!cache.has(name)) cache.set(name, locate(name));
  return cache.get(name);
@@ -447,17 +456,6 @@ function searchEventCriterion(value, events) {
   scope === 'all' || scope === 'place' ? baseCoords.get(normalizePlace(value))?.location || value : value;
  return searchCriterion(scope, canonical, events);
 }
-const eventListDaysCache = new WeakMap();
-function cachedEventListDays(event, from, to) {
- const fromTime = +from,
-  toTime = +to;
- const hit = eventListDaysCache.get(event);
- if (hit && hit.from === fromTime && hit.to === toTime) return hit.rows;
- const baseRows = eventListDays(event, from, to);
- const rows = isTrip(event) ? baseRows : baseRows.map((row) => ({ ...row, places: event.places }));
- eventListDaysCache.set(event, { from: fromTime, to: toTime, rows });
- return rows;
-}
 function occurrenceCacheFor(result, split) {
  if (!result) return null;
  const key = split ? 'split' : 'unsplit';
@@ -482,81 +480,34 @@ function cachedOccurrenceRows(result, records, from, to, split, matchedDays) {
  return rows;
 }
 let previousFilterIds = new Set();
+const rangeView = createRangeView({
+ rangeEvents,
+ formatRangeLabel,
+ searchEventCriterion,
+ createEventMatcher,
+ getPlaceType: () => placeType,
+ rankValues,
+ dateInputValue,
+});
 function refresh({ timeline = true, deferPanels = false } = {}) {
  if (!runtime.selectedRange.length) return;
  applySearchVisibility();
  clearTimeout(panelRefreshTimer);
- // Overview spans the full calendar. Use its month only while both date chips
- // remain intact, so editing either chip restores normal range filtering.
- const periodDates = runtime.activeCriteria.filter(
-  (c) => c.kind === 'time' && (c.scope === 'year' || c.scope === 'month'),
- );
- const monthPreview =
-  periodDates.length === 2 && periodDates.every((c) => c.overviewMonth) ? periodDates[0].overviewMonth : null;
- const [start, end] = monthPreview ? overviewPeriodRange('month', monthPreview) : runtime.selectedRange;
- const from = new Date(start + 'T00:00:00'),
-  to = new Date(end + 'T23:59:59.999');
- const rangeLabel = formatRangeLabel(...runtime.selectedRange);
- setSectionTitle('timeline-range-label', rangeLabel);
- const result = rangeEvents(from, to);
- const chosenDates = runtime.activeCriteria.filter((c) => c.kind === 'time');
- for (const unit of new Set(chosenDates.map((c) => c.scope))) {
-  if (monthPreview && (unit === 'year' || unit === 'month')) continue;
-  const values = new Set(chosenDates.filter((c) => c.scope === unit).map((c) => Number(c.value)));
-  const available = frequencyBuckets(result.events, null, null, unit, from, to);
-  if (available.length && available.every(({ value }) => values.has(value))) {
-   runtime.activeCriteria = runtime.activeCriteria.filter((c) => c.kind !== 'time' || c.scope !== unit);
-  }
- }
- const draftRaw = $('search').value.trim();
- runtime.draftCriterion = draftRaw ? searchEventCriterion(draftRaw, result.events) : null;
- runtime.appliedCriteria =
-  runtime.draftCriterion && !runtime.activeCriteria.some((c) => c.id === runtime.draftCriterion.id)
-   ? [...runtime.activeCriteria, runtime.draftCriterion]
-   : runtime.activeCriteria;
- const dates = runtime.appliedCriteria.filter((c) => c.kind === 'time');
- const others = runtime.appliedCriteria.filter((c) => c.kind !== 'time' && c.kind !== 'eventDay');
- const selectedDays = new Set(
-  runtime.appliedCriteria.filter((c) => c.kind === 'eventDay').map((c) => c.value),
- );
- const dayFilter = selectedDays.size > 0;
- $('timeline-range').setAttribute('aria-label', '修改时间范围 ' + rangeLabel);
- const matchesDate = dates.length ? createEventMatcher(dates, placeType) : null;
- const scoped = matchesDate ? result.events.filter((event) => matchesDate(event)) : result.events;
- const matches = others.length ? createEventMatcher(others, placeType, rankValues) : null;
- const matchedDays = new Map();
- const matchesDay = (row) => !dayFilter || selectedDays.has(dateInputValue(row.day));
- runtime.eventRows = scoped.flatMap((event) => {
-  if (!isTrip(event)) {
-   if (matches && !matches(event)) return [];
-   const baseRows = cachedEventListDays(event, from, to);
-   const rows = dayFilter ? baseRows.filter(matchesDay) : baseRows;
-   if (dayFilter && rows.length) matchedDays.set(event, rows);
-   return rows;
-  }
-  const itinerary = tripItinerary(event);
-  const rows = cachedEventListDays(event, from, to).map((row) => ({
-   ...row,
-   places: tripDayPlaces(itinerary, dateInputValue(row.day)),
-  }));
-  if (!matches && !dayFilter) return rows;
-  const matching = rows.filter((row) => matchesDay(row) && (!matches || matches(event, row.places)));
-  if (matching.length && (dayFilter || matching.length < rows.length || (matches && !matches(event, []))))
-   matchedDays.set(event, matching);
-  return matching;
+ const view = rangeView.derive({
+  selectedRange: runtime.selectedRange,
+  activeCriteria: runtime.activeCriteria,
+  query: $('search').value.trim(),
  });
- filtered = matches || dayFilter ? [...new Set(runtime.eventRows.map((row) => row.event))] : scoped;
+ runtime.activeCriteria = view.activeCriteria;
+ runtime.draftCriterion = view.draftCriterion;
+ runtime.appliedCriteria = view.appliedCriteria;
+ runtime.eventRows = view.eventRows;
  runtime.countedRows = null;
- runtime.filteredView = {
-  events: result.events,
-  scoped: dates.length ? scoped : null,
-  matched: others.length || dates.length || dayFilter ? filtered : null,
-  from,
-  to,
-  matchedDays,
-  rangeResult: result,
- };
- runtime.eventRows.sort((a, b) => b.day - a.day || Number(b.allDay) - Number(a.allDay) || b.start - a.start);
+ runtime.filteredView = view.filteredView;
+ filtered = view.filtered;
+ const { rangeLabel, result, dates, selectedDays } = view;
+ setSectionTitle('timeline-range-label', rangeLabel);
+ $('timeline-range').setAttribute('aria-label', '修改时间范围 ' + rangeLabel);
  limit = 50;
  const statusMessage = result.errors || result.capped ? '部分重复事件无法完整展开，请缩小时间范围。' : '';
  if (statusMessage) toast.show(statusMessage, { tone: 'error' });
@@ -1274,7 +1225,7 @@ function openPlacesInsights() {
    );
    const worldNeeded = points.some((point) => !point || !point.country);
    const loaders = [
-    !runtime.cityBoundaries && (citiesNeeded || !cityIndex.length) && (() => loadCityBoundaries(false)),
+    !runtime.cityBoundaries && (citiesNeeded || !getCityIndex().length) && (() => loadCityBoundaries(false)),
     !runtime.world && worldNeeded && (() => loadWorld(false)),
    ].filter(Boolean);
    await Promise.allSettled(
@@ -1490,19 +1441,6 @@ function countryFlag(name) {
  const code = Object.keys(countryNames).find((key) => countryNames[key] === name);
  if (!code) return '🌐';
  return String.fromCodePoint(...[...code.toUpperCase()].map((char) => 127397 + char.charCodeAt(0)));
-}
-async function loadWorld(showProgress = true) {
- if (runtime.world) return;
- worldRequest ??= fetchJsonWithProgress('data/world.topo.json', '国家边界', showProgress)
-  .then(async (data) => {
-   runtime.world = await decodeTopo(data, 'world');
-   setupGaz();
-   cache.clear();
-  })
-  .finally(() => {
-   worldRequest = null;
-  });
- return worldRequest;
 }
 let annualPlaceScroll = null;
 $('place-detail-close').onclick = () => $('place-detail-dialog').close();
@@ -2944,14 +2882,6 @@ function overviewPeriodLabel(kind, value) {
  const month = (value % 12) + 1;
  return Math.floor(value / 12) + '/' + String(month).padStart(2, '0');
 }
-function overviewPeriodRange(kind, value) {
- if (kind === 'year') return [value + '-01-01', value + '-12-31'];
- const year = Math.floor(value / 12),
-  month = (value % 12) + 1,
-  last = new Date(year, month, 0).getDate(),
-  prefix = year + '-' + String(month).padStart(2, '0');
- return [prefix + '-01', prefix + '-' + String(last).padStart(2, '0')];
-}
 function inspectPeriod(element) {
  const previous = document.querySelector('[data-picked-period]');
  if (previous && previous !== element) previous.removeAttribute('data-picked-period');
@@ -4023,121 +3953,6 @@ if (mobileImport)
 function progressTarget() {
  return document.querySelector('#annual-review[open]') ? $('annual-status') : $('mapnotice');
 }
-async function fetchJsonWithProgress(url, label, showProgress = true) {
- const response = await fetch(url);
- if (!response.ok) throw Error(label + '读取失败');
- const total = Number(response.headers?.get?.('Content-Length')) || 0;
- if (!showProgress) return response.json();
- const target = progressTarget();
- if (!response.body || typeof response.body.getReader !== 'function') {
-  const data = await response.json();
-  if (target) target.textContent = '';
-  return data;
- }
- const reader = response.body.getReader(),
-  chunks = [];
- let received = 0;
- while (true) {
-  const { done, value } = await reader.read();
-  if (done) break;
-  chunks.push(value);
-  received += value.length;
-  if (target)
-   target.textContent =
-    '正在加载' +
-    label +
-    '… ' +
-    (total
-     ? Math.round((received / total) * 100) +
-       '%（' +
-       Math.round(received / 1024) +
-       'KB / ' +
-       Math.round(total / 1024) +
-       'KB）'
-     : '已加载 ' + Math.round(received / 1024) + 'KB');
- }
- const bytes = new Uint8Array(received);
- let offset = 0;
- for (const chunk of chunks) {
-  bytes.set(chunk, offset);
-  offset += chunk.length;
- }
- const data = JSON.parse(new TextDecoder().decode(bytes));
- if (target) target.textContent = '';
- return data;
-}
-function decodeTopo(data, objectName) {
- if (data?.type !== 'Topology') return Promise.resolve(data);
- const fallback = () => topoFeature(data, data.objects[objectName]);
- if (typeof Worker !== 'function') return Promise.resolve(fallback());
- return new Promise((resolve) => {
-  let worker;
-  let settled = false;
-  const done = (value) => {
-   if (settled) return;
-   settled = true;
-   worker?.terminate();
-   resolve(value);
-  };
-  try {
-   worker = new Worker(new URL('./ui/topo-worker.js', import.meta.url), { type: 'module' });
-   worker.onmessage = (event) => (event.data?.ok ? done(event.data.result) : done(fallback()));
-   worker.onerror = () => done(fallback());
-   worker.postMessage({ data, object: objectName });
-  } catch {
-   done(fallback());
-  }
- });
-}
-async function loadCityBoundaries(showProgress = true) {
- if (runtime.cityBoundaries) return;
- cityBoundaryRequest ??= fetchJsonWithProgress('data/city-boundaries.topo.json', '城市边界', showProgress)
-  .then(async (data) => {
-   const decoded = await decodeTopo(data, 'boundaries');
-   runtime.cityBoundaries = decoded;
-   cityIndex = decoded.features.map((f) => f.properties);
-   setupDomesticGaz();
-  })
-  .finally(() => {
-   cityBoundaryRequest = null;
-  });
- await cityBoundaryRequest;
-}
-let chinaRequest, worldRequest, cityIndexRequest;
-function loadCityIndex() {
- if (cityIndex.length) return Promise.resolve();
- cityIndexRequest ??= fetch('data/city-index.json')
-  .then((response) => {
-   if (!response.ok) throw Error('城市索引读取失败');
-   return response.json();
-  })
-  .then((data) => {
-   if (runtime.cityBoundaries) return;
-   cityIndex = data;
-   setupDomesticGaz();
-  })
-  .finally(() => {
-   cityIndexRequest = null;
-  });
- return cityIndexRequest;
-}
-function loadChina() {
- if (runtime.china) return Promise.resolve(runtime.china);
- chinaRequest ??= fetch('data/china.topo.json')
-  .then((response) => {
-   if (!response.ok) throw Error('全国底图读取失败');
-   return response.json();
-  })
-  .then(async (data) => {
-   runtime.china = await decodeTopo(data, 'china');
-   setupDomesticGaz();
-   return data;
-  })
-  .finally(() => {
-   chinaRequest = null;
-  });
- return chinaRequest;
-}
 let mainMapRequest = 0;
 let visibleMapView;
 const mapViewports = new Map();
@@ -4211,15 +4026,15 @@ async function loadMainMap() {
  };
  if (view === 'place') {
   requireLayer(runtime.china, '全国边界', loadChina);
-  requireLayer(cityIndex.length, '城市索引', loadCityIndex);
+  requireLayer(getCityIndex().length, '城市索引', loadCityIndex);
  } else if (view === 'shanghai') {
   requireLayer(runtime.cityBoundaries, '上海区界', () => loadCityBoundaries(false));
-  requireLayer(shanghaiLandmarks, '上海轨交、道路及地标', loadShanghaiLandmarks);
+  requireLayer(getShanghaiLandmarks(), '上海轨交、道路及地标', loadShanghaiLandmarks);
  } else if (view === 'country') {
   requireLayer(runtime.world, '国家和地区边界', () => loadWorld(false));
  } else {
   requireLayer(runtime.china, '全国边界', loadChina);
-  requireLayer(level !== 'city' || cityIndex.length, '城市索引', loadCityIndex);
+  requireLayer(level !== 'city' || getCityIndex().length, '城市索引', loadCityIndex);
   requireLayer(level !== 'city' || runtime.cityBoundaries, '城市边界', () => loadCityBoundaries(false));
  }
  const pending = view === 'place' ? '' : loading.map((layer) => layer.name).join('、');
@@ -4362,7 +4177,7 @@ const clearTripExportMap = () => trips?.clearTripExportMap();
 
 setupDesktopTypography();
 setupSplitter();
-let shanghaiLandmarks, shanghaiLandmarkRequest, shanghaiBase, shanghaiLayerControl, domesticLayerControl;
+let shanghaiBase, shanghaiLayerControl, domesticLayerControl;
 const createMapLayerMenu = createLayerMenuFactory({ getDraw: () => draw });
 function initializeMap() {
  // Leaflet 1.7 can restore an animated zoom's old target after setView resets the map.
@@ -4560,7 +4375,7 @@ function initializeMap() {
   getNightMode: () => runtime.nightMode,
   getChina: () => runtime.china,
   getCityBoundaries: () => runtime.cityBoundaries,
-  getShanghaiLandmarks: () => shanghaiLandmarks,
+  getShanghaiLandmarks,
   getShanghaiBase: () => shanghaiBase,
   setShanghaiBase: (value) => {
    shanghaiBase = value;
@@ -4590,18 +4405,6 @@ function initializeMap() {
  });
 }
 
-async function loadShanghaiLandmarks() {
- if (shanghaiLandmarks) return;
- shanghaiLandmarkRequest ??= fetch('data/shanghai-landmarks.json')
-  .then(async (response) => {
-   if (!response.ok) throw Error('上海地图数据读取失败');
-   shanghaiLandmarks = await response.json();
-  })
-  .finally(() => {
-   shanghaiLandmarkRequest = null;
-  });
- await shanghaiLandmarkRequest;
-}
 const shanghaiAttribution =
  '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">' +
  mapAttribution +
@@ -4641,6 +4444,7 @@ function syncShanghaiStations() {
  if (!visible && map.hasLayer(stations)) stations.remove();
 }
 function renderShanghaiFeatureLabels(placed, size, decorationsOnly = false) {
+ const shanghaiLandmarks = getShanghaiLandmarks();
  const zoom = map.getZoom();
  if (!shanghaiLandmarks || !Number.isFinite(zoom)) return;
  if (shanghaiLayerOptions.metro && zoom >= shanghaiStationZoom && shanghaiBase) {
@@ -4967,11 +4771,11 @@ annualReview = createAnnualReview({
   baseCoords,
   china: runtime.china,
   cityBoundaries: runtime.cityBoundaries,
-  shanghaiLandmarks,
+  shanghaiLandmarks: getShanghaiLandmarks(),
   world: runtime.world,
   mapOptions: JSON.stringify(reviewMapOptions),
  }),
- getShanghaiLandmarks: () => shanghaiLandmarks,
+ getShanghaiLandmarks,
  getSource: () => source,
  partnerDetailUi,
  placeInsights,

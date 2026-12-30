@@ -10,7 +10,7 @@ export async function runLatePlaceTable(ctx) {
    'BEGIN:VEVENT','UID:alias-'+i,'DTSTART;VALUE=DATE:20240610','DTEND;VALUE=DATE:20240611',
    'SUMMARY:散步'+i,'LOCATION:'+name,'END:VEVENT',
   ]),'END:VCALENDAR'].join('\r\n');
-  for(const timing of ['late','preview','range','early','failed']){
+  for(const timing of ['late','month','preview','range','early','failed']){
    const page=await browser.newPage({viewport:{width:940,height:960},reducedMotion:'reduce'});
    let release;
    const gate=new Promise(resolve=>{release=resolve;});
@@ -37,6 +37,24 @@ export async function runLatePlaceTable(ctx) {
      await page.waitForSelector('#annual-export:enabled');
     };
     await open();
+    if(timing==='month'){
+     const month=page.locator('[data-annual-month="5"]');
+     const place=page.locator('#annual-month-detail [data-annual-month-place="0"]');
+     await month.click();
+     await place.evaluate(node=>{window.originalMonthPlaceTrigger=node;});
+     await place.click();
+     await page.locator('#place-detail-dialog[open]').waitFor();
+     release();
+     await loaded();
+     await page.waitForFunction(()=>{
+      const current=document.querySelector('#annual-month-detail [data-annual-month-place="0"]');
+      return current&&current!==window.originalMonthPlaceTrigger&&current.textContent.includes('测试公园');
+     });
+     await page.click('#place-detail-close');
+     assert.equal(await month.getAttribute('aria-pressed'),'true','annual refresh keeps the month selected');
+     await page.waitForFunction(()=>document.activeElement===document.querySelector('#annual-month-detail [data-annual-month-place="0"]'));
+     continue;
+    }
     if(timing!=='early'){
      assert.equal(await page.locator('#annual-top-places .annual-name').count(),2);
      if(timing==='range'){

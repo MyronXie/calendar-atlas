@@ -290,21 +290,28 @@ export async function runLayoutDates(ctx) {
   assert.equal(await page.locator('#from').getAttribute('max'),'2023-03-05','calendar refresh updates the shared max');
   assert.equal(await page.locator('#annual-range-from').getAttribute('max'),'2023-03-05','calendar refresh updates annual max');
   await page.waitForFunction(()=>document.querySelector('#timeline-range-label')?.textContent==='2023/03/05~2023/03/05');
-  calendarBody=['BEGIN:VCALENDAR','VERSION:2.0','END:VCALENDAR'].join('\r\n');
+  const emptyIcs=['BEGIN:VCALENDAR','VERSION:2.0','END:VCALENDAR'].join('\r\n');
+  calendarBody=emptyIcs;
   await refreshCalendar();
-  await page.waitForFunction(()=>!document.querySelector('#from')?.hasAttribute('min'),null,{timeout:8000});
-  assert.equal(await page.locator('#annual-range-from').getAttribute('min'),null,'empty calendar clears stale min on both controls');
-  assert.equal(await page.locator('#from').getAttribute('max'),null,'empty calendar clears stale max on calendar controls');
-  assert.equal(await page.locator('#annual-range-from').getAttribute('max'),null,'empty calendar clears stale max on annual controls');
-  calendarBody=refreshedIcs;
-  await refreshCalendar();
-  await page.waitForFunction(()=>document.querySelector('#from')?.getAttribute('min')==='2023-03-05',null,{timeout:8000});
+  await page.waitForFunction(()=>document.querySelector('#source-calendar-state')?.textContent==='读取失败，仍显示上次数据');
+  for(const id of ['from','to','annual-range-from','annual-range-to']){
+   assert.equal(await page.locator('#'+id).getAttribute('min'),'2023-03-05','rejected empty reload retains the prior lower bound');
+   assert.equal(await page.locator('#'+id).getAttribute('max'),'2023-03-05','rejected empty reload retains the prior upper bound');
+  }
+  assert.equal(await page.locator('#timeline-range-label').textContent(),'2023/03/05~2023/03/05');
   calendarBody=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Synthetic future only//EN','BEGIN:VEVENT','UID:future-only','DTSTART;VALUE=DATE:20300101','DTEND;VALUE=DATE:20300102','SUMMARY:只有未来事件','END:VEVENT','END:VCALENDAR'].join('\r\n');
   await refreshCalendar();
   await page.waitForFunction(()=>!document.querySelector('#from')?.hasAttribute('min'),null,{timeout:8000});
   assert.equal(await page.locator('#annual-range-from').getAttribute('min'),null,'future-only data does not become a lower bound');
   assert.equal(await page.locator('#from').getAttribute('max'),null,'future-only data does not become an upper bound');
   assert.equal(await page.locator('#annual-range-from').getAttribute('max'),null,'future-only annual data clears both bounds');
+  calendarBody=emptyIcs;
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('#source-calendar-state')?.textContent==='读取失败');
+  for(const id of ['from','to','annual-range-from','annual-range-to']){
+   assert.equal(await page.locator('#'+id).getAttribute('min'),null,'empty startup has no lower bound');
+   assert.equal(await page.locator('#'+id).getAttribute('max'),null,'empty startup has no upper bound');
+  }
   await page.close();
   console.log('layout and date min ok');
 }

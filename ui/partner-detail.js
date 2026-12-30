@@ -6,7 +6,7 @@ import { occurrenceCounts, rowPartners } from '../lib/travel.js';
 import { mergePartnerAliases, removePartnerAlias } from '../lib/aliases.js';
 import { emptyState } from './empty.js';
 import { detailEventRow, detailPlaceRow } from './event-rows.js';
-import { detailScopeSummaryHtml, focusVisitScope, visitScopeSwitcherHtml } from './place-insights.js';
+import { bindVisitScope, detailScopeSummaryHtml, visitScopeSwitcherHtml } from './detail-scope.js';
 import { closeDialog, createFocusReturn, openDialog, restoreFocus } from './dialog.js';
 
 export function createPartnerDetail({
@@ -182,17 +182,15 @@ export function createPartnerDetail({
   });
   const previous = preserveScroll ? readScroll() : null;
   body.innerHTML = partnerDetailHtml(model, partnerScopeSwitcherHtml(partnerDetailScopeKey));
-  for (const button of body.querySelectorAll?.('[data-partner-scope]') || []) {
-   button.onclick = () => {
-    const key = button.dataset.partnerScope;
-    if (!key || key === partnerDetailScopeKey) return;
+  bindVisitScope(body, {
+   attribute: 'data-partner-scope',
+   onChange: (key) => {
     partnerDetailScopeKey = key;
     partnerEventLimit = PARTNER_EVENT_PAGE;
     const models = partnerDetailModels(partnerDetailName, Boolean($('merge-same-day')?.checked));
     renderPartnerDetailBody(key === 'all' ? models.all : models.current, { preserveScroll: true });
-    focusVisitScope(body, 'data-partner-scope');
-   };
-  }
+   },
+  });
   const bindPlaceButton = (button, model) => {
    button.onclick = () => {
     const place = model.places[Number(button.dataset.partnerPlace)];

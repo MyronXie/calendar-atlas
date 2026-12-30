@@ -48,4 +48,13 @@ for(const file of [...runtimeLibFiles,...vendorAssets,...dataAssets,...iconAsset
  assert.ok(runtimeStaticFiles.has(file),'runtimeStaticFiles missing: '+file);
 }
 
+// Every ui module must use the static-server route shape and be referenced by
+// another client module (imported, dynamically imported or loaded as a worker).
+for(const file of fs.readdirSync('ui').filter(name=>name.endsWith('.js'))){
+ const path='ui/'+file;
+ assert.match(file,/^[a-z0-9-]+\.js$/,'ui module name must match the static route: '+path);
+ const referenced=clientFiles.some(other=>other!==path&&fs.readFileSync(other,'utf8').includes(file));
+ assert.ok(referenced,'ui module is not referenced by any client file: '+path);
+}
+
 console.log('assets manifest ok: '+runtimeStaticFiles.size+' runtime files');

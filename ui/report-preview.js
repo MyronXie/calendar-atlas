@@ -65,6 +65,19 @@ export function createReportPreview({ $, clearTripExportMap }) {
  let resizeTimer = 0;
  let shareVersion = 0;
  let shareAttempt = 0;
+ const pngEncodes = new WeakMap();
+ function previewPng(canvas) {
+  if (!pngEncodes.has(canvas)) {
+   pngEncodes.set(
+    canvas,
+    encodePng(canvas).catch((error) => {
+     pngEncodes.delete(canvas);
+     throw error;
+    }),
+   );
+  }
+  return pngEncodes.get(canvas);
+ }
  function setLayoutOptions(options, selected) {
   layout.innerHTML = options
    .map(([value, label]) => '<option value="' + value + '">' + label + '</option>')
@@ -127,7 +140,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   updateDownloadLabel();
   updatePosition();
   resetShare();
-  reportPreviewStatus.textContent = result?.notice || '';
+  reportPreviewStatus.textContent = result ? result.notice || '' : '正在生成预览…';
   if (!result || result.failed) return;
   void prepareShare(
    result,
@@ -246,7 +259,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   if (!navigator.share || !navigator.canShare || !globalThis.isSecureContext) return;
   const version = ++shareVersion;
   try {
-   const png = await encodePng(result.canvas);
+   const png = await previewPng(result.canvas);
    if (version !== shareVersion || !current()) return;
    const files = [new File([png], safeFilename(result.filename) + '.png', { type: 'image/png' })];
    if (!navigator.canShare({ files })) return;
@@ -311,7 +324,59 @@ export function createReportPreview({ $, clearTripExportMap }) {
   reportPreviewDialog.showModal();
   return renderPreview();
  }
- async function prepareReportPreview(render, errorMessage) {
+ function updateGridCard(button, result, index) {
+  button.classList.toggle('is-failed', Boolean(result?.failed));
+  button.replaceChildren();
+  if (!result) {
+   button.setAttribute('aria-label', ANNUAL_LAYOUTS[index][1] + '，正在生成');
+   return;
+  }
+  if (result.failed) {
+   button.setAttribute('aria-label', ANNUAL_LAYOUTS[index][1] + '，生成失败');
+   const state = document.createElement('span');
+   state.className = 'annual-slide-failed';
+   state.setAttribute('role', 'alert');
+   const title = document.createElement('strong');
+   title.textContent = ANNUAL_LAYOUTS[index][1];
+   const detail = document.createElement('span');
+   detail.textContent = result.notice;
+   state.append(title, detail);
+   button.append(state);
+  } else {
+   button.setAttribute('aria-label', ANNUAL_LAYOUTS[index][1] + '，选择此图');
+   const canvas = result.canvas;
+   canvas.setAttribute('aria-hidden', 'true');
+   canvas.removeAttribute?.('role');
+   canvas.removeAttribute?.('aria-label');
+   button.append(canvas);
+  }
+ }
+ async function renderSlide(render, current, key) {
+  try {
+   return await render(current, key, privacyOptions());
+  } catch (error) {
+   return failedSlide(key, error);
+  }
+ }
+ async function prepareReportPreview(render, errorMessage, changedLayout) {
+  const changedIndex = ANNUAL_LAYOUTS.findIndex(([key]) => key === changedLayout);
+  if (changedIndex >= 0) {
+   if (!canShowGrid() && !gridMode && annualIndex !== changedIndex) return;
+   const button = reportPreviewImage.querySelector('[data-slide="' + changedIndex + '"]');
+   if (gridMode && canShowGrid() && button && preparedSlides.length === ANNUAL_LAYOUTS.length) {
+    const request = ++reportPreviewRequest;
+    const current = () => reportPreviewDialog.open && request === reportPreviewRequest;
+    preparedSlides[changedIndex] = null;
+    updateGridCard(button, null, changedIndex);
+    if (annualIndex === changedIndex) applyActiveSlide();
+    const result = await renderSlide(render, current, changedLayout);
+    if (!current()) return;
+    preparedSlides[changedIndex] = result;
+    updateGridCard(button, result, changedIndex);
+    if (annualIndex === changedIndex) applyActiveSlide();
+    return;
+   }
+  }
   const request = ++reportPreviewRequest;
   const current = () => reportPreviewDialog.open && request === reportPreviewRequest;
   preparedReport = null;
@@ -338,44 +403,17 @@ export function createReportPreview({ $, clearTripExportMap }) {
    if (annualPreview && gridMode) {
     const results = [];
     for (const [key] of ANNUAL_LAYOUTS) {
-     let result;
-     try {
-      result = await render(current, key, privacyOptions());
-     } catch (error) {
-      result = failedSlide(key, error);
-     }
+     const result = await renderSlide(render, current, key);
      if (!current()) return;
      results.push(result);
     }
-    const active = results[annualIndex];
-    void active;
     preparedSlides = results;
     const nodes = results.map((result, index) => {
      const button = document.createElement('button');
      button.type = 'button';
      button.className = 'annual-slide-card';
      button.dataset.slide = String(index);
-     button.setAttribute('aria-pressed', String(index === annualIndex));
-     if (result.failed) {
-      button.classList.add('is-failed');
-      button.setAttribute('aria-label', ANNUAL_LAYOUTS[index][1] + '，生成失败');
-      const state = document.createElement('span');
-      state.className = 'annual-slide-failed';
-      state.setAttribute('role', 'alert');
-      const title = document.createElement('strong');
-      title.textContent = ANNUAL_LAYOUTS[index][1];
-      const detail = document.createElement('span');
-      detail.textContent = result.notice;
-      state.append(title, detail);
-      button.append(state);
-     } else {
-      button.setAttribute('aria-label', ANNUAL_LAYOUTS[index][1] + '，选择此图');
-      const canvas = result.canvas;
-      canvas.setAttribute('aria-hidden', 'true');
-      canvas.removeAttribute?.('role');
-      canvas.removeAttribute?.('aria-label');
-      button.append(canvas);
-     }
+     updateGridCard(button, result, index);
      return button;
     });
     reportPreviewImage.replaceChildren(...nodes);
@@ -385,12 +423,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
     reportPreviewStatus.textContent = preparedReport?.notice || '';
    } else {
     const selected = tripPreview ? layout.value : ANNUAL_LAYOUTS[annualIndex][0];
-    let result;
-    try {
-     result = await render(current, selected, privacyOptions());
-    } catch (error) {
-     result = failedSlide(selected, error);
-    }
+    const result = await renderSlide(render, current, selected);
     if (!current()) return;
     if (result.failed) {
      const failure = document.createElement('div');
@@ -473,12 +506,13 @@ export function createReportPreview({ $, clearTripExportMap }) {
  reportPreviewSave.onclick = async () => {
   const prepared = preparedReport;
   if (!prepared || prepared.failed || !prepared.canvas) return;
-  const current = () => reportPreviewDialog.open && preparedReport === prepared;
+  const version = shareVersion;
+  const current = () => reportPreviewDialog.open && preparedReport === prepared && shareVersion === version;
   shareAttempt++;
   reportPreviewSave.disabled = true;
   reportPreviewStatus.textContent = '正在生成 PNG…';
   try {
-   const png = await encodePng(prepared.canvas);
+   const png = await previewPng(prepared.canvas);
    if (!current()) return;
    downloadPng(png, prepared.filename, reportPreviewDialog);
    reportPreviewStatus.textContent = '已生成 PNG，请到浏览器下载列表查看。';
@@ -514,13 +548,14 @@ export function createReportPreview({ $, clearTripExportMap }) {
    }, 120);
   });
  }
- function refreshAnnualPreview() {
+ function refreshAnnualPreview(changedLayout) {
   if (!annualPreview || !reportPreviewDialog.open || !previewRender) return;
+  if (changedLayout === 'national' && hidePlaces?.checked) return;
   // Reuse the selected slide and invalidate pending encodes before painting new data.
   const focused = document.activeElement;
   const slide = focused?.dataset?.slide;
   const scroll = reportPreviewImage.scrollTop;
-  const pending = previewRender();
+  const pending = previewRender(changedLayout);
   const request = reportPreviewRequest;
   void pending.then(() => {
    if (!reportPreviewDialog.open || request !== reportPreviewRequest) return;

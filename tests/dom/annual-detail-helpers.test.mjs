@@ -91,3 +91,54 @@ test('month bar entries split cross-year custom ranges and keep normal years', (
  );
  assert.deepEqual(custom.map((entry) => [entry.year, entry.month]), [[2024, 11], [2025, 0], [2025, 1]]);
 });
+
+test('a refreshed monthly panel keeps the selected month and binds only the latest occurrence rows', async () => {
+ const { createAnnualMonthPanel } = await import('../../ui/annual-month-panel.js');
+ const $ = (id) => document.getElementById(id);
+ document.body.insertAdjacentHTML('beforeend', '<section id="annual-review"></section>');
+ const overlay = $('annual-review');
+ const mount = () => {
+  overlay.innerHTML = '<input id="split-trip-days" type="checkbox"><div id="annual-summary"><div id="annual-months">' +
+   '<button data-annual-month="0"><strong></strong><i></i></button>' +
+   '<button data-annual-month="1"><strong></strong><i></i></button>' +
+   '</div><div id="annual-month-detail" hidden></div></div>';
+ };
+ const opened = [];
+ const source = createAnnualDetailSource({
+  annualRowsForMonth: (year, month, list) => list.filter((row) => {
+   const date = new Date(row.day);
+   return date.getUTCFullYear() === year && date.getUTCMonth() === month;
+  }),
+ });
+ const panel = createAnnualMonthPanel({
+  $,
+  getReviewMetric: () => 'events',
+  annualDetailSource: source,
+  bindAnnualDayCells() {},
+  showEventDetails: (event, trigger, options) => opened.push({ event, trigger, options }),
+ });
+ const period = { custom: false, start: day(2024, 0, 1), end: day(2024, 11, 31) };
+ const report = { months: [1, 1] };
+ const january = { day: Date.UTC(2024, 0, 1), event: { title: '一月' }, places: ['公园'] };
+ const february = { day: Date.UTC(2024, 1, 1), event: { title: '二月' }, places: ['博物馆'] };
+ mount();
+ const selected = panel.setupAnnualMonths(report, null, period, [january, february]);
+ overlay.querySelector('[data-annual-month="1"]').click();
+ assert.equal(selected(), 1);
+ panel.setMetric('places');
+ assert.match($('annual-month-detail').textContent, /博物馆/);
+ const replacement = { ...february, event: { title: '刷新后的二月' } };
+ mount();
+ const current = panel.setupAnnualMonths(report, selected(), period, [january, replacement]);
+ assert.equal(current(), 1);
+ assert.equal(overlay.querySelector('[data-annual-month="1"]').getAttribute('aria-pressed'), 'true');
+ const trigger = overlay.querySelector('[data-annual-month-event]');
+ trigger.click();
+ assert.equal(opened.length, 1);
+ assert.equal(opened[0].event, replacement.event);
+ assert.equal(opened[0].trigger, trigger);
+ assert.deepEqual(opened[0].options.source.rows, [replacement]);
+ current.reset();
+ assert.equal($('annual-month-detail').hidden, true);
+ overlay.remove();
+});

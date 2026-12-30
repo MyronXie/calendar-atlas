@@ -1,11 +1,74 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { parseCSV } from '../../../lib/data-formats.js';
 
 // Full-bleed footprint preview and 320px sheet.
 // Extracted from the former monolithic tests/e2e-map.mjs; behavior and ordering are unchanged.
 export async function runFootprintPreview(ctx) {
  const {branchName,browser,capture,origin,previewReady,shotsDir,shotsEnabled,syntheticReviewIcs} = ctx;
+ {
+  const delayed=await browser.newPage({viewport:{width:402,height:874},reducedMotion:'reduce'});
+  delayed.setDefaultTimeout(10000);
+  await delayed.addInitScript(()=>Object.defineProperty(navigator,'canShare',{value:undefined}));
+  await delayed.clock.setFixedTime(new Date(2024,11,31,12));
+  const ics=syntheticReviewIcs().replace('LOCATION:Museum','LOCATION:Paris stop');
+  const world=Promise.withResolvers();
+  await delayed.route('**/api/calendar',route=>route.fulfill({contentType:'text/calendar',body:ics}));
+  const places=parseCSV([
+   'location,adcode,lat,lon,datum,type,country,city',
+   'Park,330402,30.75,120.75,wgs84,food,中国,嘉兴',
+   'Paris stop,,48.8566,2.3522,wgs84,other,法国,巴黎',
+  ].join('\n'));
+  await delayed.route('**/api/places',route=>route.fulfill({json:{...places,version:'synthetic'}}));
+  await delayed.route('**/data/world.topo.json',async route=>{
+   await world.promise;
+   await route.continue();
+  });
+  try {
+   await delayed.goto(origin);
+   await delayed.locator('#timeline-range:enabled').waitFor();
+   await delayed.evaluate(()=>document.querySelector('#annual').click());
+   await delayed.locator('#annual-map').waitFor({state:'attached'});
+   assert.equal(await delayed.locator('#annual-year-select').inputValue(),'2024');
+   await delayed.selectOption('#annual-year-select','2022');
+   await delayed.locator('#annual-global-map').waitFor({state:'attached'});
+   await delayed.click('#annual-export');
+   await previewReady(delayed,1080,1080,'数据洞察');
+   await delayed.click('#report-preview-next');
+   await previewReady(delayed,1080,1080,'全国足迹');
+   const image=delayed.locator('#report-preview-image canvas');
+   // Hold a download that started while the national card was still using the fallback.
+   await image.evaluate(canvas=>{
+    const encode=canvas.toBlob.bind(canvas);
+    canvas.toBlob=(callback,type)=>encode(blob=>{window.finishOldEncode=()=>callback(blob);},type);
+    window.oldNationalCanvas=canvas;
+   });
+   const downloads=[];
+   delayed.on('download',file=>downloads.push(file));
+   await delayed.click('#report-preview-save');
+   await delayed.waitForFunction(()=>window.finishOldEncode);
+   await delayed.focus('#report-preview-next');
+   world.resolve();
+   await delayed.waitForFunction(()=>document.querySelector('#report-preview-image canvas')!==window.oldNationalCanvas);
+   await previewReady(delayed,1080,1080,'全国足迹');
+   assert.equal(await delayed.locator('#report-preview-position').textContent(),'全国足迹 2/3');
+   assert.equal(await delayed.evaluate(()=>document.activeElement.id),'report-preview-next');
+   assert.ok(await image.evaluate(canvas=>canvas.toDataURL()!==window.oldNationalCanvas.toDataURL()),
+    'world geometry replaces the national card fallback pixels');
+   await delayed.evaluate(()=>window.finishOldEncode());
+   const pending=delayed.waitForEvent('download');
+   await delayed.click('#report-preview-save');
+   const file=await pending;
+   const bytes=await fs.readFile(await file.path());
+   assert.equal(downloads.length,1,'only the refreshed card downloads');
+   assert.ok(file.suggestedFilename().endsWith('-全国足迹.png'));
+   assert.equal(bytes.toString('base64'),await image.evaluate(canvas=>canvas.toDataURL().split(',')[1]));
+  } finally {
+   world.resolve();
+   await delayed.close();
+  }
+ }
   const page=await browser.newPage({viewport:{width:320,height:800},deviceScaleFactor:3,hasTouch:true,reducedMotion:'reduce'});
   page.setDefaultTimeout(9000);
   await page.clock.setFixedTime(new Date(2024,11,31,12));

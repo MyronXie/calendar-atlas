@@ -607,32 +607,95 @@ export function createAnnualReview(deps) {
   const selectedMonthValue = setupAnnualMonths(report, selectedMonth, period, annualRows);
   annualView.selectedMonth = selectedMonthValue;
   setupAnnualDetail(report, period, palette, annualRows);
-  if (!mapsReady) {
+  $('annual-export').disabled = false;
+  annualView.renderPreview = (changedLayout) => {
    const layoutLabel = { card: '数据洞察', national: '全国足迹', shanghai: '上海足迹' };
-   annualView.renderPreview = () =>
-    prepareReportPreview(
-     async (current, layout, privacyInput) => {
-      const { drawAnnualCard, redactAnnualShareReport, redactShareFilename } =
-       await import('../lib/share-card.js');
-      if (!current()) return;
-      if (layout === 'national' || layout === 'shanghai') {
-       throw new Error('地图加载失败，无法生成' + layoutLabel[layout] + '。');
-      }
-      const stats = report.stats.map(([label, value]) => [label, value]);
-      const raw = { ...report, stats };
-      const shareOptions = annualShareOptions(report, privacyInput);
-      const safeReport = redactAnnualShareReport(raw, shareOptions);
-      return {
-       canvas: drawAnnualCard(raw, null, null, layout, null, shareOptions),
-       filename: redactShareFilename(report.filename + '-' + layoutLabel[layout], raw, shareOptions),
-       label: String(safeReport.heading || report.heading || '') + layoutLabel[layout],
+   return prepareReportPreview(
+    async (current, layout, privacyInput) => {
+     const { drawPreparedAnnualCard, redactAnnualShareReport, redactShareFilename } =
+      await import('../lib/share-card.js');
+     if (!current()) return;
+     if (!mapsReady && layout !== 'card') {
+      throw new Error('地图加载失败，无法生成' + layoutLabel[layout] + '。');
+     }
+     const shareOptions = annualShareOptions(report, privacyInput);
+     const safeReport = redactAnnualShareReport(report, shareOptions);
+     let national = null;
+     let shanghai = null;
+     if (layout === 'national') {
+      national = document.createElement('canvas');
+      const { includeSouthChinaSea } = reviewMapOptions;
+      annualRenderer.drawNationalFootprintMap(
+       national,
+       runtime.china,
+       runtime.cityBoundaries,
+       safeReport,
+       annualV3Palette('national'),
+       {
+        width: 1032,
+        height: 957,
+        includeSouthChinaSea,
+        focusVisitedCities: true,
+        fontSize: 18,
+        pixelRatio: 2,
+        world: runtime.world,
+        ...(shareOptions.hidePlaces ? { showOverseas: false } : {}),
+       },
+      );
+     }
+     if (layout === 'shanghai' && report.shanghaiPoints?.length) {
+      shanghai = { main: document.createElement('canvas'), locator: document.createElement('canvas') };
+      const mapPoints = shareOptions.hidePlaces ? [] : report.shanghaiPoints;
+      const shanghaiOptions = {
+       includeChongming: reviewMapOptions.includeChongming,
+       innerRing: reviewMapOptions.innerRing,
+       aggregate: false,
+       palette: annualV3Palette('shanghai'),
+       pixelRatio: 2,
+       quietBase: false,
+       v3: true,
       };
-     },
-     () => '未能生成预览。请关闭预览后重试。',
-    );
-   $('annual-export').onclick = () =>
-    openReportPreview('回顾 PNG 预览', false, () => annualView.renderPreview());
-   $('annual-export').disabled = false;
+      const mainMarkers = annualRenderer.drawShanghaiMap(
+       shanghai.main,
+       runtime.cityBoundaries,
+       getShanghaiLandmarks(),
+       mapPoints,
+       {
+        ...shanghaiOptions,
+        view: 'center',
+        districtLabels: (shanghai.districtLabels = []),
+        detailDotRadius: 5.6,
+       },
+      );
+      annualRenderer.drawShanghaiMap(
+       shanghai.locator,
+       runtime.cityBoundaries,
+       getShanghaiLandmarks(),
+       mapPoints,
+       {
+        ...shanghaiOptions,
+        view: 'city',
+        showLabels: false,
+        cityDotRadius: 5.0,
+       },
+      );
+      shanghai.markers = mainMarkers;
+      shanghai.logicalWidth = shanghai.main.width / shanghaiOptions.pixelRatio;
+      shanghai.logicalHeight = 547;
+     }
+     return {
+      canvas: drawPreparedAnnualCard(safeReport, national, layout, shanghai, shareOptions),
+      filename: redactShareFilename(report.filename + '-' + layoutLabel[layout], report, shareOptions),
+      label: String(safeReport.heading || report.heading || '') + layoutLabel[layout],
+     };
+    },
+    () => '未能生成预览。请关闭预览后重试。',
+    changedLayout,
+   );
+  };
+  $('annual-export').onclick = () =>
+   openReportPreview('回顾 PNG 预览', false, (changedLayout) => annualView.renderPreview(changedLayout));
+  if (!mapsReady) {
    if (!$('annual-map-retry').hidden)
     setAnnualStatus('地图加载失败，仍可导出数据洞察；全国足迹与上海足迹暂不可用。联网后重试。');
    restoreAnnualScroll(overlay, scrollSnapshot);
@@ -795,7 +858,11 @@ export function createAnnualReview(deps) {
     selectShanghaiView(target?.dataset.shanghaiMapView);
    };
   });
+  let previewWorld = runtime.world;
   annualView.refreshMaps = () => {
+   const worldChanged = previewWorld !== runtime.world;
+   previewWorld = runtime.world;
+   if (worldChanged && overseasEntries.length) refreshAnnualPreview('national');
    palette = colors();
    annualView.paletteKey = JSON.stringify(palette);
    nationalPalette = { ...palette, ...annualPalette(palette) };
@@ -914,90 +981,6 @@ export function createAnnualReview(deps) {
   shanghaiMap.onpointerleave = (event) => {
    if (event.pointerType !== 'touch') tooltip.hidden = true;
   };
-  $('annual-export').disabled = false;
-  annualView.renderPreview = () => {
-   const layoutLabel = { card: '数据洞察', national: '全国足迹', shanghai: '上海足迹' };
-   return prepareReportPreview(
-    async (current, layout, privacyInput) => {
-     const { drawAnnualCard, redactAnnualShareReport, redactShareFilename } =
-      await import('../lib/share-card.js');
-     if (!current()) return;
-     const stats = report.stats.map(([label, value]) => [label, value]);
-     const raw = { ...report, stats };
-     const shareOptions = annualShareOptions(report, privacyInput);
-     const privacy = {
-      hidePartners: Boolean(shareOptions.hidePartners),
-      hidePlaces: Boolean(shareOptions.hidePlaces),
-     };
-     const safeReport = redactAnnualShareReport(raw, shareOptions);
-     let national = null;
-     let shanghai = null;
-     if (layout === 'national') {
-      national = document.createElement('canvas');
-      const { includeSouthChinaSea } = reviewMapOptions;
-      drawNationalFootprintMap(
-       national,
-       runtime.china,
-       runtime.cityBoundaries,
-       safeReport,
-       annualV3Palette('national'),
-       {
-        width: 1032,
-        height: 957,
-        includeSouthChinaSea,
-        focusVisitedCities: true,
-        fontSize: 18,
-        pixelRatio: 2,
-        world: runtime.world,
-        ...(privacy.hidePlaces ? { showOverseas: false } : {}),
-       },
-      );
-     }
-     if (layout === 'shanghai' && report.shanghaiPoints?.length) {
-      shanghai = { main: document.createElement('canvas'), locator: document.createElement('canvas') };
-      const mapPoints = privacy.hidePlaces ? [] : report.shanghaiPoints;
-      const shanghaiOptions = {
-       includeChongming: reviewMapOptions.includeChongming,
-       innerRing: reviewMapOptions.innerRing,
-       aggregate: false,
-       palette: annualV3Palette('shanghai'),
-       pixelRatio: 2,
-       quietBase: false,
-       v3: true,
-      };
-      const mainMarkers = drawShanghaiMap(
-       shanghai.main,
-       runtime.cityBoundaries,
-       getShanghaiLandmarks(),
-       mapPoints,
-       {
-        ...shanghaiOptions,
-        view: 'center',
-        districtLabels: (shanghai.districtLabels = []),
-        detailDotRadius: 5.6,
-       },
-      );
-      drawShanghaiMap(shanghai.locator, runtime.cityBoundaries, getShanghaiLandmarks(), mapPoints, {
-       ...shanghaiOptions,
-       view: 'city',
-       showLabels: false,
-       cityDotRadius: 5.0,
-      });
-      shanghai.markers = mainMarkers;
-      shanghai.logicalWidth = shanghai.main.width / shanghaiOptions.pixelRatio;
-      shanghai.logicalHeight = 547;
-     }
-     return {
-      canvas: drawAnnualCard(raw, national, null, layout, shanghai, shareOptions),
-      filename: redactShareFilename(report.filename + '-' + layoutLabel[layout], raw, shareOptions),
-      label: String(safeReport.heading || report.heading || '') + layoutLabel[layout],
-     };
-    },
-    () => '未能生成预览。请关闭预览后重试。',
-   );
-  };
-  $('annual-export').onclick = () =>
-   openReportPreview('回顾 PNG 预览', false, () => annualView.renderPreview());
   // The body is replaced when the year changes. Restore the same module/offset
   // after the new content and maps have a size, clamped to the new range.
   restoreAnnualScroll(overlay, scrollSnapshot);

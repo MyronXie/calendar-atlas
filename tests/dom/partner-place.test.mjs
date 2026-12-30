@@ -113,6 +113,15 @@ test('partner+place place detail keeps both scope intersections and applies a re
  const allScope=body.querySelector('[data-visit-scope-key="all"]');
  allScope.onclick();
  assert.equal(eventRows().length,2,'all scope keeps the partner constraint instead of using full-library history');
+ const activeScope=body.querySelector('[data-visit-scope-key="all"]');
+ assert.notEqual(activeScope,allScope,'the replacement scope button takes over');
+ assert.equal(document.activeElement,activeScope,'focus follows the active place scope');
+ const firstAllEvent=eventRows()[0];
+ activeScope.click();
+ assert.equal(eventRows()[0],firstAllEvent,'activating the selected scope leaves the detail intact');
+ body.querySelector('[data-visit-scope-key="current"]').click();
+ assert.equal(eventRows().length,1,'the replacement control switches back to the current intersection');
+ assert.equal(document.activeElement.dataset.visitScopeKey,'current');
  const filterButton=document.getElementById('place-detail-actions').querySelector('[data-insight-filter]');
  filterButton.onclick({detail:0});
  assert.equal(filtered.length,1);
@@ -186,6 +195,8 @@ test('partner detail pages events at 50 rows, keeps full counts, resets on scope
  ui.openPartnerDetails('Alice');
  body.querySelector('[data-partner-scope="all"]').onclick();
  assert.equal(eventButtons().length,50,'scope switch resets paging to 50 rows');
+ assert.equal(document.activeElement.dataset.partnerScope,'all','scope switch focuses the replacement control');
+ assert.equal(body.querySelector('[data-partner-list="events"]').scrollTop,87,'scope switch retains event scroll');
  assert.match(body.innerHTML,/相关事件：<\/strong>155件<\/h4>/,'all scope keeps full all-history count');
  assert.equal(more()?.textContent,'加载更多事件（剩余 105）');
  // Switching partner resets paging as well.

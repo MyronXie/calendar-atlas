@@ -115,3 +115,62 @@ for (const forbidden of ['verify:full', 'test:controls', 'test:e2e:full', 'test:
 requireTexts('.github/workflows/deploy-pages.yml', pagesCi, ['npm run check', 'npm run build:mobile:minify']);
 assert.ok(!pagesCi.includes('verify:full'), 'Pages CI stays on check/build only');
 console.log('docs entry consistency ok: ' + requiredScripts.length + ' scripts checked');
+
+// Qualified file paths mentioned in docs must exist in the repository.
+const docFiles = [...new Set([...fs.readdirSync('docs').filter((name) => name.endsWith('.md')).map((name) => 'docs/' + name), 'README.md', 'AGENTS.md'])];
+const skipDocPrefixes = [
+ 'atlas-data/',
+ 'temps/',
+ 'mobile/',
+ 'node_modules/',
+ 'user-data/',
+ 'dist/',
+ 'review-output',
+ 'data/local-reference',
+ 'data/cities/',
+ 'data/city-index.json',
+ '.git',
+ 'http',
+ 'www.',
+ 'mailto:',
+];
+const docPathExtension = /\.(?:js|mjs|css|json|md|html|cmd|ps1|png|svg|webmanifest|ico|csv|ics)$/;
+let checkedDocPaths = 0;
+for (const docFile of docFiles) {
+ const text = fs.readFileSync(docFile, 'utf8');
+ for (const match of text.matchAll(/`([^`\n]+)`/g)) {
+  let token = match[1].trim().replace(/^\.\//, '');
+  if (!token.includes('/') || /\s/.test(token) || /[*?<>[\]{}]/.test(token)) continue;
+  if (token.includes('://') || token.startsWith('../') || token.startsWith('/')) continue;
+  token = token.replace(/[.,;:]+$/, '').replace(/#.*$/, '');
+  if (!token || token.endsWith('/') || token.includes('...') || token.includes('~') || token.includes('$')) continue;
+  if (!docPathExtension.test(token) && !fs.existsSync(token)) continue;
+  if (skipDocPrefixes.some((prefix) => token.startsWith(prefix))) continue;
+  assert.ok(fs.existsSync(token), docFile + ' references missing path: ' + token);
+  checkedDocPaths++;
+ }
+}
+
+// Maintenance docs must list the current stylesheet cascade and unit-test count,
+// and every ui module must appear in the module index.
+const documentedStyles = new Set();
+for (const match of maintenance.matchAll(/`((?:styles\/)?[a-z0-9-]+\.css)`/g)) {
+ documentedStyles.add(match[1].replace(/^styles\//, ''));
+}
+assert.deepEqual(
+ [...documentedStyles].sort(),
+ styleFiles.map((file) => file.replace(/^styles\//, '')).sort(),
+ 'docs/维护与备份.md stylesheet list matches styleFiles',
+);
+assert.ok(!/map-timeline\.css|styles\/annual\.css|styles\/views\.css|styles\/annual-review\.css/.test(maintenance), 'stale stylesheet names removed from maintenance docs');
+const runSource = read('tests/run.mjs');
+const allTestsMatch = /const allTests = \[([\s\S]*?)\];/.exec(runSource);
+assert.ok(allTestsMatch, 'tests/run.mjs declares allTests');
+const unitTestCount = [...allTestsMatch[1].matchAll(/'[^']+'/g)].length;
+assert.ok(maintenance.includes(unitTestCount + ' 个文件'), 'maintenance docs unit count matches tests/run.mjs');
+assert.ok(maintenance.includes('全部 ' + unitTestCount + ' 个单测'), 'maintenance docs full unit count matches tests/run.mjs');
+assert.ok(handoff.includes(unitTestCount + ' 个基础单测'), 'handoff docs unit count matches tests/run.mjs');
+for (const file of fs.readdirSync('ui').filter((name) => name.endsWith('.js'))) {
+ assert.ok(maintenance.includes(file), 'maintenance module index missing ui/' + file);
+}
+console.log('docs path and list guards ok: ' + checkedDocPaths + ' paths, ' + unitTestCount + ' unit tests');

@@ -28,7 +28,7 @@ window.innerWidth = 390;
 
 const $ = (id) => document.getElementById(id);
 const { createReportPreview } = await import('../../ui/report-preview.js');
-const { openReportPreview, prepareReportPreview } = createReportPreview({
+const { openReportPreview, prepareReportPreview, refreshAnnualPreview } = createReportPreview({
  $,
  clearTripExportMap() {},
 });
@@ -220,6 +220,49 @@ test('wide desktop renders three cards side by side and switching updates downlo
  assert.equal(activeLabel(), 'card');
  URL.createObjectURL = originalCreate;
  URL.revokeObjectURL = originalRevoke;
+});
+
+test('late world data updates only the national grid card and reuses its PNG for sharing and saving', async (t) => {
+ window.innerWidth = 1440;
+ t.mock.method(globalThis.navigator, 'canShare', () => true);
+ t.mock.method(globalThis.navigator, 'share', async () => {});
+ const downloads = [];
+ t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+ t.mock.method(window.HTMLAnchorElement.prototype, 'click', function () {
+  downloads.push(this.download);
+ });
+ const rendered = [];
+ let encodes = 0;
+ const renderLayout = async (_, key) => {
+  rendered.push(key);
+  const slide = result(key);
+  const encode = slide.canvas.toBlob;
+  slide.canvas.toBlob = (callback) => {
+   encodes++;
+   encode(callback);
+  };
+  return slide;
+ };
+ await openReportPreview('回顾 PNG 预览', false,
+  (changedLayout) => prepareReportPreview(renderLayout, () => '失败', changedLayout));
+ const cards = [...image.querySelectorAll('[data-slide]')];
+ const originalCanvases = cards.map(card => card.querySelector('canvas'));
+ cards[1].focus();
+ refreshAnnualPreview('national');
+ assert.equal($('report-preview-save').disabled, false, 'the selected insights card remains downloadable');
+ await until(() => cards[1].querySelector('canvas'), 'updated national card');
+ assert.deepEqual(rendered, ['card', 'national', 'shanghai', 'national']);
+ assert.equal(document.activeElement, cards[1]);
+ assert.equal(position.textContent, '数据洞察 1/3');
+ assert.equal(cards[0].querySelector('canvas'), originalCanvases[0]);
+ assert.notEqual(cards[1].querySelector('canvas'), originalCanvases[1]);
+ assert.equal(cards[2].querySelector('canvas'), originalCanvases[2]);
+ click(cards[1]);
+ await until(() => !share.hidden, 'updated national share');
+ await share.onclick();
+ await $('report-preview-save').onclick();
+ assert.deepEqual(downloads, ['national.png']);
+ assert.equal(encodes, 1);
 });
 
 test('trip layout options and touch controls remain independent', async () => {

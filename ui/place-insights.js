@@ -2,6 +2,7 @@ import { matchesRegion, municipality, regionKey, regionLabel } from '../lib/admi
 import { detailEventRow, highlightMatches } from './event-rows.js';
 import { formatLocalFullDate, formatLocalShortStamp, utcDayToLocalDate } from '../lib/date-format.js';
 import { roundControlButton } from './control.js';
+import { bindVisitScope, detailScopeSummaryHtml, visitScopeSwitcherHtml } from './detail-scope.js';
 import { matchesSearchText, placeSearchTerms } from './search-match.js';
 
 const nextRegionLevel = ({ key, id, name }) =>
@@ -12,59 +13,6 @@ const nextRegionLevel = ({ key, id, name }) =>
       ? 'district'
       : 'city'
     : 'place';
-
-export function detailScopeSummaryHtml(scopeHtml, rangeHtml) {
- return (
-  '<div class="places-detail-summary">' +
-  scopeHtml +
-  '<p class="places-detail-counts places-detail-range">' +
-  rangeHtml +
-  '</p></div>'
- );
-}
-
-export function visitScopeSwitcherHtml(
- activeKey = 'current',
- {
-  className = 'visit-scope',
-  label = '到访范围',
-  attribute = 'data-visit-scope',
-  keyAttribute = 'data-visit-scope-key',
-  indexed = false,
- } = {},
-) {
- return (
-  '<div class="' +
-  className +
-  '" role="group" aria-label="' +
-  label +
-  '">' +
-  [
-   ['current', '当前'],
-   ['all', '全库'],
-  ]
-   .map(
-    ([key, text], index) =>
-     '<button type="button" ' +
-     attribute +
-     '="' +
-     (indexed ? index : key) +
-     '"' +
-     (keyAttribute ? ' ' + keyAttribute + '="' + key + '"' : '') +
-     ' aria-pressed="' +
-     (key === activeKey) +
-     '">' +
-     text +
-     '</button>',
-   )
-   .join('') +
-  '</div>'
- );
-}
-
-export function focusVisitScope(root, attribute = 'data-visit-scope') {
- root?.querySelector?.('[aria-pressed="true"][' + attribute + ']')?.focus?.({ preventScroll: true });
-}
 
 export function resolveVisitScopeOptions(items, { defaultKey = '', same = null } = {}) {
  const equal = same || ((a, b) => JSON.stringify(a) === JSON.stringify(b));
@@ -662,15 +610,13 @@ export function createPlaceInsights({
    eventsHtml +
    '</div></section></div>';
   bindActions(target);
-  for (const button of target.querySelectorAll('[data-visit-scope]')) {
-   button.onclick = () => {
-    const key = button.dataset.visitScopeKey;
-    if (key === detailScopeKey) return;
+  bindVisitScope(target, {
+   keyAttribute: 'data-visit-scope-key',
+   onChange: (key) => {
     detailScopeKey = key;
     renderDetail(name);
-    focusVisitScope(target, 'data-visit-scope');
-   };
-  }
+   },
+  });
   for (const button of target.querySelectorAll('[data-insight-event]')) {
    button.onclick = () => openEvent(events[Number(button.dataset.insightEvent)], button, detailSource);
   }
