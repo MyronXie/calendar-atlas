@@ -29,8 +29,18 @@ const calendarImportDetail=(message,{kept=false}={})=>{
 };
 const timestamp=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?Date.parse(value):null;
 const formattedTime=value=>timestamp(value)===null?'未知':new Date(value).toLocaleString('zh-CN',{hour12:false});
-let dbRequest,storedData;
-const getStoredData=()=>storedData??=readFiles().catch(error=>{storedData=null;throw error;});
+let dbRequest,reading;
+function getStoredData(){
+ if(reading)return reading;
+ const pending=readFiles();
+ const shared=pending.then(
+  files=>{if(reading===shared)reading=null;return files;},
+  error=>{if(reading===shared)reading=null;throw error;}
+ );
+ reading=shared;
+ return shared;
+}
+const invalidateStoredData=()=>{reading=null;};
 const jsonResponse=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8'}});
 
 function openDB(){
@@ -66,35 +76,39 @@ async function writeFiles(files,{sourceModifiedAt={},result,expected}={}){
  }
  const db=await openDB();
  const savedAt=new Date().toISOString();
- await new Promise((resolve,reject)=>{
-  const transaction=db.transaction('files','readwrite');
-  transaction.oncomplete=()=>resolve();
-  let conflict=false;
-  transaction.onabort=()=>reject(conflict?new DOMException('数据已在其他页面更新','VersionError'):transaction.error||Error('浏览器未能保存文件，请检查站点存储后重试。'));
-  const store=transaction.objectStore('files');
-  for(const [name,text] of Object.entries(files)){
-   // Queue checks before writes. Aborting rolls back all selected files and the receipt.
-   if(expected)for(const key of [name,dateKey(name),sourceDateKey(name)]){
-    const check=store.get(key);
-    check.onsuccess=()=>{
-     if(!conflict&&(check.result??null)!==expected[key]){
-      conflict=true;
-      transaction.abort();
-     }
-    };
+ try{
+  await new Promise((resolve,reject)=>{
+   const transaction=db.transaction('files','readwrite');
+   transaction.oncomplete=()=>resolve();
+   let conflict=false;
+   transaction.onabort=()=>reject(conflict?new DOMException('数据已在其他页面更新','VersionError'):transaction.error||Error('浏览器未能保存文件，请检查站点存储后重试。'));
+   const store=transaction.objectStore('files');
+   for(const [name,text] of Object.entries(files)){
+    // Queue checks before writes. Aborting rolls back all selected files and the receipt.
+    if(expected)for(const key of [name,dateKey(name),sourceDateKey(name)]){
+     const check=store.get(key);
+     check.onsuccess=()=>{
+      if(!conflict&&(check.result??null)!==expected[key]){
+       conflict=true;
+       transaction.abort();
+      }
+     };
+    }
+    store.put(text,name);
+    store.put(savedAt,dateKey(name));
+    const sourceTime=sourceModifiedAt[name];
+    if(timestamp(sourceTime)!==null)store.put(sourceTime,sourceDateKey(name));
+    else store.delete(sourceDateKey(name));
    }
-   store.put(text,name);
-   store.put(savedAt,dateKey(name));
-   const sourceTime=sourceModifiedAt[name];
-   if(timestamp(sourceTime)!==null)store.put(sourceTime,sourceDateKey(name));
-   else store.delete(sourceDateKey(name));
-  }
-  if(result){
-   store.put(result,resultKey);
-   store.put({...result,time:new Date().toISOString()},'lastPackage');
-  }
- });
- storedData=null;
+   if(result){
+    store.put(result,resultKey);
+    store.put({...result,time:new Date().toISOString()},'lastPackage');
+   }
+  });
+ }finally{
+  // A read that began before this write must not be reused by later reads.
+  invalidateStoredData();
+ }
 }
 async function consumeImportResult(){
  const db=await openDB();
@@ -147,9 +161,11 @@ window.fetch=async (input,init)=>{
    return new Response(null,{status:204});
   }
   if(method!=='GET')return new Response(null,{status:405});
-  let text;
-  if(importing)text=(await getStoredData())[name];
-  else{
+  let text,snapshot;
+  if(importing){
+   snapshot=await getStoredData();
+   text=snapshot[name];
+  }else{
    const response=await originalFetch(new URL('data/'+name,base),init);
    if(!response.ok)return response;
    text=await response.text();
@@ -158,7 +174,7 @@ window.fetch=async (input,init)=>{
   if(route==='calendar'){
    const headers={'Content-Type':'text/calendar; charset=utf-8'};
    if(importing){
-    const saved=(await getStoredData())[dateKey(name)];
+    const saved=snapshot[dateKey(name)];
     if(saved)headers.ETag=saved;
    }
    return new Response(text,{headers});
@@ -357,7 +373,6 @@ function showPackageImport(){
    busy=false;
    input.disabled=close.disabled=false;
    if(error.name==='VersionError'){
-    storedData=null;
     const next=revision+1;
     await input.onchange();
     if(next===revision&&list.childElementCount)status.textContent='数据已在其他页面更新，请重新核对后再确认。';

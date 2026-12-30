@@ -545,6 +545,198 @@ try{
  assert.equal(await storedCalendar(),yearBoundaryCalendar('+0800'),'time zone update waits for confirmation');
  await page.locator('#calendar-import-confirm').click();
  await page.waitForFunction(async text=>(await (await fetch('api/calendar')).text())===text,yearBoundaryCalendar('-0500'));
+ if(!runCore){
+ // Two tabs share one IndexedDB store: the stale tab's write is rejected, an explicit
+ // re-read sees the newer text and version, and the retried import succeeds.
+ const syncCalendar=title=>['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:sync-shared','DTSTART:20260102T100000','SUMMARY:'+title,'END:VEVENT','END:VCALENDAR'].join('\r\n');
+ const syncFetch=target=>target.evaluate(async()=>{
+  const response=await fetch('api/calendar',{cache:'no-store'});
+  return {text:await response.text(),etag:response.headers.get('ETag')};
+ });
+ const pickCalendar=async(target,title)=>{
+  await target.locator('[data-upload-source="calendar"] + input[type="file"]').setInputFiles({name:title+'.ics',mimeType:'text/calendar',buffer:Buffer.from(syncCalendar(title))});
+  await target.waitForSelector('#calendar-import-dialog[open]',{timeout:10000});
+ };
+ const syncContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3});
+ try{
+  const tabA=await syncContext.newPage(),tabB=await syncContext.newPage();
+  await tabA.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
+  await tabA.waitForSelector('#atlas-import-card[open]',{timeout:15000});
+  await tabA.locator('#atlas-import-card input[name="calendar.ics"]').setInputFiles({name:'a.ics',mimeType:'text/calendar',buffer:Buffer.from(syncCalendar('Calendar A'))});
+  await Promise.all([tabA.waitForEvent('load'),tabA.click('#imp-go')]);
+  await tabA.waitForFunction(()=>document.querySelector('#source-calendar-state')?.textContent==='已导入',null,{timeout:15000});
+  await tabA.waitForSelector('#events [data-event-detail]',{timeout:15000});
+  assert.match(await tabA.locator('#events').innerText(),/Calendar A/);
+  // Warm tab A's snapshot before tab B writes a newer calendar.
+  assert.match((await syncFetch(tabA)).text,/Calendar A/,'tab A starts from Calendar A');
+  await tabB.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
+  await tabB.waitForSelector('#events [data-event-detail]',{timeout:15000});
+  await pickCalendar(tabB,'Calendar B');
+  await tabB.locator('#calendar-import-confirm').click();
+  await tabB.waitForFunction(async text=>(await (await fetch('api/calendar')).text())===text,syncCalendar('Calendar B'),{timeout:10000});
+  const savedB=await readFileState(tabB,'calendar.ics');
+  assert.equal(savedB['calendar.ics'],syncCalendar('Calendar B'));
+  assert.match(savedB['updatedAt:calendar.ics'],/^\d{4}-/);
+  // Tab A's stale-version write is rejected atomically; B's bytes and version stay.
+  await pickCalendar(tabA,'Calendar C');
+  await tabA.locator('#calendar-import-confirm').click();
+  await tabA.waitForFunction(()=>/导入日历失败/.test(document.querySelector('#meta-status')?.textContent||''),null,{timeout:10000});
+  assert.match(await tabA.locator('#meta-status').textContent(),/导入日历失败：.*(已更改|其他页面更新)/);
+  assert.deepEqual(await readFileState(tabA,'calendar.ics'),savedB,'stale tab write keeps the newer calendar and version');
+  assert.match(await tabA.locator('#events').innerText(),/Calendar A/,'stale tab keeps its old in-memory calendar until re-read');
+  // Explicit no-store reads coalesce into one fresh IndexedDB transaction.
+  await tabA.evaluate(()=>{
+   window.__atlasReads=0;
+   window.__atlasTransaction=IDBDatabase.prototype.transaction;
+   IDBDatabase.prototype.transaction=function(...args){
+    if((args[0]==='files'||(Array.isArray(args[0])&&args[0].includes('files')))&&(args[1]||'readonly')==='readonly')window.__atlasReads++;
+    return window.__atlasTransaction.apply(this,args);
+   };
+  });
+  const concurrent=await tabA.evaluate(async()=>{
+   const [calendar,meta,again]=await Promise.all([
+    fetch('api/calendar',{cache:'no-store'}).then(async response=>({text:await response.text(),etag:response.headers.get('ETag')})),
+    fetch('api/meta',{cache:'no-store'}).then(response=>response.json()),
+    fetch('api/calendar',{cache:'no-store'}).then(response=>response.text()),
+   ]);
+   return {calendar,meta,again,reads:window.__atlasReads};
+  });
+  assert.equal(concurrent.reads,1,'concurrent reads share one fresh IndexedDB transaction');
+  assert.equal(concurrent.calendar.text,syncCalendar('Calendar B'),'explicit re-read gets the newer text');
+  assert.equal(concurrent.calendar.etag,savedB['updatedAt:calendar.ics'],'explicit re-read gets the matching version');
+  assert.equal(concurrent.again,syncCalendar('Calendar B'));
+  assert.equal(concurrent.meta.calendar,savedB['updatedAt:calendar.ics'],'meta timestamp reflects the newer update');
+  const freshRead=await tabA.evaluate(async()=>{
+   window.__atlasReads=0;
+   const response=await fetch('api/calendar',{cache:'no-store'});
+   const result={text:await response.text(),etag:response.headers.get('ETag'),reads:window.__atlasReads};
+   IDBDatabase.prototype.transaction=window.__atlasTransaction;
+   return result;
+  });
+  assert.equal(freshRead.reads,1,'each explicit re-read reads current storage instead of a stale cache');
+  assert.equal(freshRead.text,syncCalendar('Calendar B'));
+  assert.equal(freshRead.etag,savedB['updatedAt:calendar.ics']);
+  // UI explicit re-read updates visible events; the retried import then succeeds.
+  await tabA.locator('#toggle-settings').click();
+  await tabA.waitForFunction(()=>document.body.classList.contains('settings-open'));
+  await tabA.locator('[data-meta="calendar"]:not(#outlook-calendar-sync)').evaluate(el=>el.click());
+  await tabA.waitForFunction(()=>/Calendar B/.test(document.querySelector('#events')?.innerText||''),null,{timeout:10000});
+  await tabA.locator('#close-settings-drawer').click();
+  await tabA.waitForFunction(()=>!document.body.classList.contains('settings-open'));
+  await pickCalendar(tabA,'Calendar C');
+  assert.match(await tabA.locator('#calendar-import-summary').innerText(),/变更 1 项/);
+  await tabA.locator('#calendar-import-confirm').click();
+  await tabA.waitForFunction(async text=>(await (await fetch('api/calendar')).text())===text,syncCalendar('Calendar C'),{timeout:10000});
+  await tabA.waitForFunction(()=>/Calendar C/.test(document.querySelector('#events')?.innerText||''),null,{timeout:10000});
+  const savedC=await readFileState(tabA,'calendar.ics');
+  assert.equal(savedC['calendar.ics'],syncCalendar('Calendar C'),'re-import after explicit re-read stores Calendar C');
+  assert.notEqual(savedC['updatedAt:calendar.ics'],savedB['updatedAt:calendar.ics']);
+  // Racing writers with the same version still commit at most one atomically.
+  const versionC=savedC['updatedAt:calendar.ics'];
+  const race=await Promise.all([
+   tabA.evaluate(async ({text,version})=>(await fetch('api/calendar',{method:'PUT',headers:{'X-Atlas-Version':version},body:text})).status,{text:syncCalendar('Calendar D'),version:versionC}),
+   tabB.evaluate(async ({text,version})=>(await fetch('api/calendar',{method:'PUT',headers:{'X-Atlas-Version':version},body:text})).status,{text:syncCalendar('Calendar E'),version:versionC}),
+  ]);
+  assert.deepEqual(race.sort(),[204,409],'concurrent same-version writes allow one winner and reject the other');
+  const racedCalendar=await syncFetch(tabA);
+  assert.match(racedCalendar.text,/Calendar [DE]/,'raced write keeps exactly one complete calendar');
+  assert.notEqual(racedCalendar.etag,versionC,'raced write advances the version atomically');
+ }finally{await syncContext.close();}
+
+ // Controlled two-version PWA update: activation while nested dialogs or settings
+ // are open waits for them and busy imports to finish, then reloads exactly once.
+ const buildMobileWithMarker=async marker=>{
+  const htmlFile=path.join(fixtureRoot,'index.html');
+  const current=await fs.readFile(htmlFile,'utf8');
+  const tag='<meta name="atlas-test-build" content="'+marker+'">';
+  const next=current.includes('name="atlas-test-build"')?current.replace(/<meta name="atlas-test-build"[^>]*>/,tag):current.replace('</head>',tag+'</head>');
+  await fs.writeFile(htmlFile,next);
+  execFileSync(process.execPath,[path.join(fixtureRoot,'tools/build-mobile.mjs'),'--data-less'],{cwd:fixtureRoot,stdio:'inherit'});
+ };
+ const buildMarker=target=>target.evaluate(()=>document.querySelector('meta[name="atlas-test-build"]')?.content||'v1');
+ const updateContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3});
+ try{
+  const updatePage=await updateContext.newPage();
+  const updateErrors=[];
+  let updateLoads=0;
+  updatePage.on('pageerror',error=>updateErrors.push(String(error)));
+  updatePage.on('load',()=>updateLoads++);
+  const armUpdateCounter=()=>updatePage.evaluate(()=>{
+   window.__swControllerChanges=0;
+   navigator.serviceWorker.addEventListener('controllerchange',()=>window.__swControllerChanges++);
+  });
+  const triggerUpdate=async()=>{
+   const oldKeys=await updatePage.evaluate(()=>caches.keys());
+   await updatePage.evaluate(async()=>{const registration=await navigator.serviceWorker.ready;await registration.update();});
+   await updatePage.waitForFunction(async old=>{
+    const keys=await caches.keys();
+    return window.__swControllerChanges>0&&keys.some(key=>!old.includes(key));
+   },oldKeys,{timeout:15000});
+  };
+  await updatePage.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
+  await updatePage.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),null,{timeout:15000});
+  await updatePage.waitForSelector('#atlas-import-card[open]',{timeout:15000});
+  await updatePage.locator('#atlas-import-card input[name="calendar.ics"]').setInputFiles({name:'update.ics',mimeType:'text/calendar',buffer:Buffer.from(syncCalendar('Update Data'))});
+  await Promise.all([updatePage.waitForEvent('load'),updatePage.click('#imp-go')]);
+  await updatePage.waitForFunction(()=>/Update Data/.test(document.querySelector('#events')?.innerText||''),null,{timeout:15000});
+  const savedUpdate=await readFileState(updatePage,'calendar.ics');
+  assert.equal(savedUpdate['calendar.ics'],syncCalendar('Update Data'));
+  // v2 activates while two nested dialogs are open; nothing reloads until both close.
+  await buildMobileWithMarker('v2');
+  await armUpdateCounter();
+  await updatePage.locator('#events [data-event-detail]').first().click();
+  await updatePage.waitForSelector('#event-detail-dialog[open]',{timeout:5000});
+  await updatePage.evaluate(()=>document.querySelector('#place-detail-dialog').showModal());
+  await updatePage.waitForFunction(()=>document.querySelectorAll('dialog[open]').length===2);
+  const v2Loads=updateLoads;
+  await triggerUpdate();
+  await updatePage.waitForTimeout(400);
+  assert.equal(updateLoads,v2Loads,'no reload while nested dialogs are open');
+  assert.equal(await buildMarker(updatePage),'v1','page stays on the old shell until it is safe');
+  await updatePage.evaluate(()=>document.querySelector('#place-detail-dialog').close());
+  await updatePage.waitForTimeout(400);
+  assert.equal(updateLoads,v2Loads,'closing the inner dialog still waits for the outer dialog');
+  assert.equal(await buildMarker(updatePage),'v1');
+  await Promise.all([updatePage.waitForEvent('load',{timeout:15000}),updatePage.locator('#event-detail-close').click()]);
+  await updatePage.waitForFunction(()=>document.querySelector('meta[name="atlas-test-build"]')?.content==='v2',null,{timeout:10000});
+  await updatePage.waitForFunction(()=>/Update Data/.test(document.querySelector('#events')?.innerText||''),null,{timeout:15000});
+  assert.equal(updateLoads,v2Loads+1,'closing the last nested dialog triggers one update reload');
+  assert.deepEqual(await readFileState(updatePage,'calendar.ics'),savedUpdate,'update reload keeps IndexedDB data');
+  await updatePage.waitForTimeout(600);
+  assert.equal(updateLoads,v2Loads+1,'update reload happens only once');
+  // Offline reopen after the update still serves the new shell and keeps local data.
+  await updateContext.setOffline(true);
+  await updatePage.reload({waitUntil:'domcontentloaded'});
+  await updatePage.waitForFunction(()=>document.querySelector('meta[name="atlas-test-build"]')?.content==='v2',null,{timeout:10000});
+  await updatePage.waitForFunction(()=>/Update Data/.test(document.querySelector('#events')?.innerText||''),null,{timeout:15000});
+  assert.deepEqual(await readFileState(updatePage,'calendar.ics'),savedUpdate,'offline reopen after update keeps local data');
+  await updateContext.setOffline(false);
+  // v3 activates while settings is open; closing settings waits for a busy import.
+  await buildMobileWithMarker('v3');
+  await armUpdateCounter();
+  await updatePage.locator('#toggle-settings').click();
+  await updatePage.waitForFunction(()=>document.body.classList.contains('settings-open'));
+  const v3Loads=updateLoads;
+  await triggerUpdate();
+  await updatePage.waitForTimeout(400);
+  assert.equal(updateLoads,v3Loads,'no reload while settings is open');
+  assert.equal(await buildMarker(updatePage),'v2');
+  await updatePage.evaluate(()=>{document.querySelector('[data-upload-source="calendar"]').disabled=true;});
+  await updatePage.locator('#close-settings-drawer').click();
+  await updatePage.waitForFunction(()=>!document.body.classList.contains('settings-open'));
+  await updatePage.waitForTimeout(400);
+  assert.equal(updateLoads,v3Loads,'no reload while a data import is still busy');
+  assert.equal(await buildMarker(updatePage),'v2');
+  await Promise.all([updatePage.waitForEvent('load',{timeout:15000}),updatePage.evaluate(()=>{document.querySelector('[data-upload-source="calendar"]').disabled=false;})]);
+  await updatePage.waitForFunction(()=>document.querySelector('meta[name="atlas-test-build"]')?.content==='v3',null,{timeout:10000});
+  await updatePage.waitForFunction(()=>/Update Data/.test(document.querySelector('#events')?.innerText||''),null,{timeout:15000});
+  assert.equal(updateLoads,v3Loads+1,'finishing the busy import triggers one update reload');
+  assert.deepEqual(await readFileState(updatePage,'calendar.ics'),savedUpdate,'settings update reload keeps IndexedDB data');
+  await updatePage.waitForTimeout(600);
+  assert.equal(updateLoads,v3Loads+1,'settings update reload happens only once');
+  assert.deepEqual(updateErrors,[],'no page errors during controlled PWA updates');
+ }finally{await updateContext.close();}
+ }
  assert.equal(errors.length,0,'no page errors offline: '+errors.join(' | '));
  console.log((runCore?'pwa core ok':'pwa offline ok')+' ('+pwaMode+', '+elapsedSeconds()+')');
 }finally{
