@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { drawShanghaiMap } from '../lib/annual-shanghai-map.js';
 import {
  ANNUAL_V3,
  mapAttribution,
@@ -91,6 +92,8 @@ function recorderCanvas() {
    canvas.strokeStyles.push(this.strokeStyle);
   },
   setLineDash() {},
+  strokeRect() {},
+  createRadialGradient: () => ({ addColorStop() {} }),
   closePath() {},
  };
  return canvas;
@@ -511,9 +514,9 @@ for (const kind of ['insights', 'national', 'shanghai']) {
  const rightFirstRowTop = dayLabel.y;
  assert.ok(Math.abs(rightFirstRowTop - (leftFirstRowCenter - 34 / 2)) <= 2,
   'right memory first row aligns with the left activity first row');
- const categoryName = texts.find((entry) => entry.text === '餐饮');
- assert.ok(categoryName && fontSize(categoryName) <= 34 && /^500 /.test(categoryName.font),
-  'activity names shrink and drop bolding');
+const categoryName = texts.find((entry) => entry.text === '餐饮');
+assert.ok(categoryName && fontSize(categoryName) <= 34 && /^700 /.test(categoryName.font),
+  'activity names shrink and keep bold weight');
 assert.ok(farLines.every((entry) => fontSize(entry) <= 34), 'memory place names shrink to make room');
 }
 
@@ -575,6 +578,8 @@ assert.ok(farLines.every((entry) => fontSize(entry) <= 34), 'memory place names 
  const category=entries.find(entry=>entry.text==='现场音乐');
  const categoryCount=entries.find(entry=>entry.text==='1次'&&entry.y===category?.y);
  assert.ok(category&&categoryCount,'activity name and count both render in the narrower column');
+ assert.ok(/^700 /.test(category.font),'featured activity names use bold weight');
+ assert.ok(/^400 /.test(categoryCount.font),'featured activity counts keep regular weight');
  assert.ok(category.x===FEATURED_CARD_LAYOUT.category.x+58);
  assert.ok(category.x+category.width+8<=categoryCount.x,'activity names never overlap their counts');
  const privateCard=drawAnnualCard({
@@ -678,17 +683,20 @@ const shanghaiReport = {
   unclassified: 0,
   unlocated: 0,
  },
- top: [[longTopName, 5], ['乙地', 3]],
+ top: [[longTopName, 5], ['乙地', 3], ['丁地', 1], ['戊地', 1]],
  shanghaiPoints: [{ name: longTopName, count: 3 }, { name: '乙地', count: 1 }],
 };
 const shanghai = drawAnnualCard(shanghaiReport, nationalMap, palette, 'shanghai', {
  main: shanghaiMain,
  locator: shanghaiLocator,
  markers: [
-  { name: longTopName, x: 300, y: 300, radius: 7.2, count: 3 },
-  { name: '乙地', x: 380, y: 360, radius: 5.6, count: 2 },
-  { name: '丙地', x: 165, y: 210, radius: 5.6, count: 5 },
-  { name: '丁地', x: 130, y: 90, radius: 5.6, count: 1 },
+  { name: longTopName, x: 300, y: 300, radius: 7.2, count: 3, rank: 2 },
+  { name: '乙地', x: 380, y: 360, radius: 5.6, count: 2, rank: 3 },
+  { name: '丙地', x: 165, y: 210, radius: 5.6, count: 5, rank: 1 },
+  { name: '丁地', x: 130, y: 90, radius: 5.6, count: 1, rank: 4 },
+  // Stale marker ranks must not override the report's tie order.
+  { name: '戊地', x: 210, y: 310, radius: 5.6, count: 1 },
+  { name: '己地', x: 250, y: 120, radius: 5.6, count: 1, rank: 5 },
  ],
  logicalWidth: 552,
  logicalHeight: 547,
@@ -727,6 +735,8 @@ assert.ok(labelsOf(shanghai).join('').includes('外滩滨江步道'), 'top place
 assert.ok(shJoined.includes('（一号店）'), 'long top place names wrap instead of truncating');
 assert.ok(!shLabels.some(t=>/^[）)]/.test(t)), 'branch suffix stays together');
 assert.ok(shJoined.includes('乙地'), 'second top place gets a label');
+assert.ok(shLabels.includes('戊地') && !shLabels.includes('己地'), 'Shanghai export follows report tie order');
+assert.equal((shanghai._topLabels || []).length, 5, 'Shanghai export keeps the page top-five label limit');
 assert.ok(!shLabels.some((text) => text.endsWith('…')), 'V3 map labels never use ellipsis');
 for (const label of shanghai._topLabels || []) {
  const { box, leaderEnd } = label;
@@ -734,6 +744,34 @@ for (const label of shanghai._topLabels || []) {
   leaderEnd.x >= box.left && leaderEnd.x <= box.right && leaderEnd.y >= box.top && leaderEnd.y <= box.bottom,
   'Shanghai leader ends inside its label box: ' + label.name,
  );
+}
+
+// Compare the rendered page with the exported card at the fifth-place cutoff.
+{
+ const boundaries = { features: [{
+  properties: { province: '上海市', name: '黄浦区', center: [121.48, 31.23] },
+  geometry: { type: 'Polygon', coordinates: [[
+   [121.38, 31.14], [121.58, 31.14], [121.58, 31.32], [121.38, 31.32], [121.38, 31.14],
+  ]] },
+ }] };
+ const landmarks = { features: [], waterAreas: [], metro: [] };
+ const points = ['A','B','C','D','F','E'].map((name, i) => ({
+  name, count: Math.max(1, 5 - i), lon: 121.44 + (i % 3) * 0.04, lat: i < 3 ? 31.21 : 31.25,
+ }));
+ for (const fifth of ['E', 'F']) {
+  const expected = ['A','B','C','D',fifth];
+  const top = points.filter(p => p.name !== 'E' && p.name !== 'F').map(p => [p.name, p.count]);
+  if (fifth === 'F') top.push(['F', 1]);
+  const options = { view: 'center', topPlaces: new Set(top.map(([name]) => name)) };
+  const page = recorderCanvas(), main = recorderCanvas();
+  drawShanghaiMap(page, boundaries, landmarks, points, { ...options, square: true });
+  const markers = drawShanghaiMap(main, boundaries, landmarks, points, { ...options, v3: true });
+  const card = drawAnnualCard({ ...shanghaiReport, top, shanghaiPoints: points }, null, palette, 'shanghai', {
+   main, markers, logicalWidth: main._logicalWidth, logicalHeight: main._logicalHeight,
+  });
+  assert.deepEqual(page._annualTopLabels.map(label => label.name), expected);
+  assert.deepEqual(card._topLabels.map(label => label.name), expected);
+ }
 }
 
 // Empty Shanghai state.

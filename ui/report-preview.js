@@ -11,27 +11,22 @@ export function createReportPreview({ $, clearTripExportMap }) {
  const share = $('report-share');
  const position = $('report-preview-position');
  const navigation = $('report-preview-nav');
- const hidePartners = $('report-hide-partners'),
-  hidePlaces = $('report-hide-places'),
-  hidePartnersOption = $('report-hide-partners-option'),
+ const hidePlaces = $('report-hide-places'),
   hidePlacesOption = $('report-hide-places-option');
  const privacyOptions = () => ({
-  hidePartners: Boolean(hidePartners?.checked),
   hidePlaces: Boolean(hidePlaces?.checked),
  });
  function resetPrivacyOptions() {
-  if (hidePartners) hidePartners.checked = false;
   if (hidePlaces) hidePlaces.checked = false;
  }
  function syncShareOptionVisibility(trip) {
   const fieldset = $('trip-share-options');
-  const hasPrivacy = Boolean(hidePartners && hidePlaces);
+  const hasPrivacy = Boolean(hidePlaces);
   if (fieldset) fieldset.hidden = !trip && !hasPrivacy;
   for (const id of ['trip-share-people', 'trip-share-places', 'trip-share-lines', 'trip-share-map']) {
    const label = $(id)?.closest?.('label');
    if (label) label.hidden = !trip;
   }
-  if (hidePartnersOption) hidePartnersOption.hidden = trip;
   if (hidePlacesOption) hidePlacesOption.hidden = trip;
  }
  $('report-preview-prev').onclick = () => step(-1);
@@ -536,7 +531,7 @@ export function createReportPreview({ $, clearTripExportMap }) {
   reportPreviewImage.hidden = false;
   await previewRender();
  }
- for (const input of [hidePartners, hidePlaces])
+ for (const input of [hidePlaces])
   if (input) input.addEventListener?.('change', () => void rerenderForPrivacy());
  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('resize', () => {

@@ -65,9 +65,11 @@
  display: inline-flex;
  align-items: flex-start;
  gap: 5px;
+ font-family: inherit;
  font-size: var(--app-font-size);
- font-weight: 650;
- line-height: 1.5;
+ font-weight: 600;
+ line-height: 24px;
+ color: var(--deep);
 }
 .annual-performance-icon {
  flex: none;

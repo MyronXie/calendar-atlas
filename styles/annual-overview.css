@@ -113,7 +113,7 @@ button.annual-bar:hover {
 }
 .annual-first-places {
  min-width: 0;
- padding: var(--space-2) var(--space-3);
+ padding: var(--space-3) 14px;
  border: 1px solid var(--divider);
  border-radius: var(--radius);
 }
@@ -330,6 +330,7 @@ button.annual-row:active {
  flex-wrap: wrap;
  align-items: center;
  gap: 4px 10px;
+ margin-inline-start: auto;
  color: var(--muted);
  font-size: var(--annotation-font);
 }

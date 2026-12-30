@@ -121,6 +121,7 @@ body[data-color-mode='night'] #annual-review {
   font-size: var(--app-font-size);
   font-weight: 600;
   color: var(--deep);
+  line-height: 24px;
  }
 }
 
@@ -260,9 +261,10 @@ tr.annual-inline-row .annual-inline-detail {
 .places-detail-summary {
  flex-direction: row;
  align-items: center;
- justify-content: space-between;
- gap: 6px;
+ justify-content: flex-start;
+ gap: 4px 6px;
  flex: none;
+ padding: 4px 0;
 }
 .places-detail-summary .visit-scope {
  flex: none;
@@ -270,16 +272,29 @@ tr.annual-inline-row .annual-inline-detail {
  margin: 0;
 }
 .places-detail-summary .visit-scope button {
- min-height: 36px;
- padding-inline: 8px;
+ min-height: var(--control-compact);
+ padding-inline: 6px;
 }
 .places-detail-range {
  margin: 0;
  padding: 0;
- text-align: right;
+ text-align: left;
  color: var(--deep);
- font-size: var(--control-font);
+ font-size: var(--app-font-size);
+ font-weight: 600;
+ line-height: 1.5;
  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 340px) {
+ .places-detail-summary {
+  gap: 4px;
+ }
+ .places-detail-summary .visit-scope {
+  gap: 1px;
+ }
+ .places-detail-summary .visit-scope button {
+  padding-inline: 2px;
+ }
 }
 .places-related-heading {
  margin: 0;
@@ -291,7 +306,7 @@ tr.annual-inline-row .annual-inline-detail {
  font-weight: 600;
 }
 #partner-detail-body .places-detail-summary {
- padding-bottom: 2px;
+ padding-bottom: 4px;
 }
 :is(#partner-detail-body, #place-detail-body) .places-detail-summary + section .partner-detail-section-head {
  margin-top: 4px;

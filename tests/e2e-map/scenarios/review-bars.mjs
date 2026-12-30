@@ -80,6 +80,8 @@ export async function runReviewBars(ctx) {
        nameCenter:nameBox?nameBox.top+nameBox.height/2:0,
        valueCenter:valueBox?valueBox.top+valueBox.height/2:0,
        nameColor:nameStyle?.color||'',
+       nameWeight:nameStyle?.fontWeight||'',
+       valueWeight:value?getComputedStyle(value).fontWeight:'',
       };
      })),
      rest:await review.locator('#annual-detail .annual-bar-more-item').evaluateAll(nodes=>nodes.map(node=>{
@@ -115,10 +117,28 @@ export async function runReviewBars(ctx) {
      size:await review.locator('#annual-detail .annual-category-rank').evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth})),
      gap:await review.locator('#annual-detail .annual-category-row').first().evaluate(node=>parseFloat(getComputedStyle(node).columnGap)),
      rowGap:await review.locator('#annual-detail .annual-category-rank').evaluate(node=>parseFloat(getComputedStyle(node).rowGap)),
-     moreMargin:await review.locator('#annual-detail .annual-bar-more').count()
-      ? await review.locator('#annual-detail .annual-bar-more').evaluate(node=>parseFloat(getComputedStyle(node).marginTop))
-      : 0,
-     deep:await review.evaluate(()=>{
+      moreMargin:await review.locator('#annual-detail .annual-bar-more').count()
+       ? await review.locator('#annual-detail .annual-bar-more').evaluate(node=>parseFloat(getComputedStyle(node).marginTop))
+       : 0,
+      restLayout:await review.locator('#annual-detail .annual-bar-more').count()
+       ? await review.locator('#annual-detail .annual-bar-more').evaluate(node=>{
+         const style=getComputedStyle(node),box=node.getBoundingClientRect();
+         const items=[...node.querySelectorAll('.annual-bar-more-item')].map(item=>item.getBoundingClientRect());
+         const lines=[];
+         for(const item of items){
+          const line=lines.find(entry=>Math.abs(entry.top-item.top)<1);
+          if(line){line.left=Math.min(line.left,item.left);line.right=Math.max(line.right,item.right);}
+          else lines.push({top:item.top,left:item.left,right:item.right});
+         }
+         return {
+          display:style.display,justify:style.justifyContent,width:box.width,left:box.left,right:box.right,
+          parentWidth:node.parentElement?.clientWidth||0,
+          lines:lines.map(line=>({center:(line.left+line.right)/2,span:line.right-line.left})),
+          center:(box.left+box.right)/2,
+         };
+        })
+       : null,
+      deep:await review.evaluate(()=>{
       const probe=document.createElement('span');
       probe.style.color='var(--deep)';
       document.body.append(probe);
@@ -136,6 +156,7 @@ export async function runReviewBars(ctx) {
      assert.ok(rank.items.every(item=>item.icon&&item.name&&/^\d+$/.test(item.value)&&item.sr===item.name+' '+item.value&&item.fits),label+' category rows show icon, name, count and full accessible label without overflow');
      assert.ok(rank.items.every(item=>item.title===item.name),label+' category names keep full title hints');
      assert.ok(rank.items.every(item=>item.nameColor===rank.deep),label+' featured category names use the deep text colour');
+     assert.ok(rank.items.every(item=>item.nameWeight==='700'&&item.valueWeight==='400'),label+' featured category names are bold while counts keep regular weight');
      assert.ok(rank.items.every(item=>item.nameLines>=1&&item.whiteSpace==='normal'),label+' category names can wrap instead of truncating');
      assert.ok(rank.items.every(item=>Math.abs(item.iconCenter-item.nameCenter)<=1.5&&Math.abs(item.valueCenter-item.nameCenter)<=1.5),label+' category icon, name and value align vertically on one row');
      assert.ok(rank.items.every(item=>item.iconRight<=item.nameRight+1&&item.nameRight<=item.valueLeft+1),label+' category icon, name and value do not overlap');
@@ -159,6 +180,11 @@ export async function runReviewBars(ctx) {
      assert.ok(rank.gap>=10,label+' category columns keep breathing room');
      assert.ok(rank.rowGap<=1,label+' category rows add no extra vertical gap');
      if(rank.rest.length)assert.ok(rank.moreMargin<=4,label+' compact remainder sits close to the top row');
+     if(rank.rest.length){
+      assert.equal(rank.restLayout.justify,'center',label+' remainder categories center horizontally instead of left aligning');
+      assert.ok(Math.abs(rank.restLayout.width-rank.restLayout.parentWidth)<=1,label+' remainder categories span the ranking width');
+      assert.ok(rank.restLayout.lines.every(line=>Math.abs(line.center-rank.restLayout.center)<=1.5),label+' every remainder line is horizontally centered');
+     }
      return rank;
     };
     let bars;
@@ -488,9 +514,19 @@ export async function runReviewBars(ctx) {
         return {color:style.color,weight:style.fontWeight,size:style.fontSize,text:node.textContent.trim()};
       });
       const event=getComputedStyle(document.querySelector('.event-row-title'));
-      return {deep,event:{color:event.color,weight:event.fontWeight,size:event.fontSize},performance:read('.annual-performance-name'),memories:read('.annual-memory-name')};
+      const titleNode=document.querySelector('.annual-performance-title');
+      const title=titleNode?getComputedStyle(titleNode):null;
+      return {
+       deep,
+       event:{color:event.color,weight:event.fontWeight,size:event.fontSize,lineHeight:event.lineHeight,family:event.fontFamily},
+       performanceTitle:title?{color:title.color,weight:title.fontWeight,size:title.fontSize,lineHeight:title.lineHeight,family:title.fontFamily}:null,
+       performance:read('.annual-performance-name'),memories:read('.annual-memory-name'),
+      };
     });
     assert.ok(reviewNameStyles.performance.length>0&&reviewNameStyles.performance.every(item=>item.color===reviewNameStyles.event.color&&item.weight===reviewNameStyles.event.weight&&item.size===reviewNameStyles.event.size),'mobile performance names match the homepage event typography');
+    assert.ok(reviewNameStyles.performanceTitle,'performance title button keeps computed typography');
+    for(const key of ['color','weight','size','lineHeight','family'])
+     assert.equal(reviewNameStyles.performanceTitle[key],reviewNameStyles.event[key],'performance title button matches the homepage event tab for '+key);
     assert.ok(reviewNameStyles.memories.every(item=>item.color===reviewNameStyles.deep&&item.weight==='400'),'review memory names use the deeper homepage colour with normal weight');
     const performanceTitle=performance.locator('.annual-performance-title').first();
     await performanceTitle.click();
@@ -567,6 +603,25 @@ export async function runReviewBars(ctx) {
     assert.equal(await firstRecord.locator('.place-meta').count(),0,'first-record rows keep only place names');
     assert.equal(await firstRecord.evaluate(node=>Boolean(node.closest('.annual-module'))),false,'first-record list has one frame without nesting');
     assert.equal(await review.locator('#annual-revisits').count(),0);
+    const readFirstRecordSpacing=()=>review.evaluate(()=>{
+     const read=node=>{
+      const style=getComputedStyle(node);
+      return {
+       padding:['paddingTop','paddingRight','paddingBottom','paddingLeft'].map(key=>style[key]).join(' '),
+       margin:['marginTop','marginRight','marginBottom','marginLeft'].map(key=>style[key]).join(' '),
+       border:['borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth'].map(key=>style[key]).join(' '),
+       radius:style.borderTopLeftRadius,
+      };
+     };
+     const first=document.querySelector('.annual-first-places');
+     const reference=[...document.querySelectorAll('#annual-detail .annual-module, #annual-footprint .annual-module, .annual-module')]
+      .find(node=>node!==first&&node.getClientRects().length);
+     return {first:read(first),reference:reference?read(reference):null};
+    });
+    const mobileFirstSpacing=await readFirstRecordSpacing();
+    assert.ok(mobileFirstSpacing.reference,'first-record spacing has a visible module reference');
+    for(const key of ['padding','margin','border','radius'])
+     assert.equal(mobileFirstSpacing.first[key],mobileFirstSpacing.reference[key],'mobile first-record module matches other modules for '+key+' spacing');
     assert.equal(await review.locator('[data-annual-map-panel="global"]').count(),0,'pure domestic year keeps no empty global footprint card');
     assert.equal(await review.locator('#annual-global-map').count(),0);
     const mapCards=await review.locator('#annual-maps .annual-map-panel').evaluateAll(nodes=>nodes.map(node=>({
@@ -575,6 +630,35 @@ export async function runReviewBars(ctx) {
     })));
     assert.deepEqual(mapCards.map(card=>card.panel),['china','shanghai'],'places show national and shanghai maps as two cards');
     assert.ok(mapCards.every(card=>card.visible&&card.border>0&&card.scroll<=card.client+1),'both map cards stay visible framed boxes');
+    const chinaToggle=review.locator('[data-annual-map-panel="china"] .annual-module-toggle');
+    assert.equal(await chinaToggle.count(),1,'national footprint module exposes a collapse toggle');
+    await chinaToggle.click();
+    await review.waitForFunction(()=>{
+     const panel=document.querySelector('[data-annual-map-panel="china"]');
+     return panel?.querySelector('.annual-module-toggle')?.getAttribute('aria-expanded')==='false'&&panel.querySelector('.annual-module-body')?.hidden===true;
+    });
+    const collapsedLegend=await review.evaluate(()=>{
+     const panel=document.querySelector('[data-annual-map-panel="china"]');
+     const head=panel.querySelector('.annual-map-head');
+     const legend=panel.querySelector('.annual-map-key');
+     const panelBox=panel.getBoundingClientRect(),legendBox=legend?.getBoundingClientRect();
+     return {
+      inHead:Boolean(legend&&head?.contains(legend)),
+      visible:Boolean(legend&&legend.checkVisibility()&&legendBox.width>0&&legendBox.height>0),
+      text:legend?.textContent.trim()||'',
+      inside:Boolean(legendBox&&legendBox.left>=panelBox.left-1&&legendBox.right<=panelBox.right+1&&legendBox.top>=panelBox.top-1&&legendBox.bottom<=panelBox.bottom+1),
+      bodyHidden:panel.querySelector('.annual-module-body')?.hidden,
+     };
+    });
+    assert.ok(collapsedLegend.bodyHidden,'collapsed national map hides the map body');
+    assert.ok(collapsedLegend.inHead&&collapsedLegend.visible&&collapsedLegend.inside,'collapsed national map keeps its legend visible inside the module header');
+    assert.match(collapsedLegend.text,/到访/,'collapsed legend keeps its visit label');
+    await chinaToggle.click();
+    await review.waitForFunction(()=>{
+     const panel=document.querySelector('[data-annual-map-panel="china"]');
+     return panel?.querySelector('.annual-module-toggle')?.getAttribute('aria-expanded')==='true'&&panel.querySelector('.annual-module-body')?.hidden===false;
+    });
+    assert.ok(await review.locator('[data-annual-map-panel="china"] .annual-map-key').isVisible(),'expanding the national map keeps the legend visible');
     const nationalCanvas=review.locator('#annual-map');
     const nationalCheck=await nationalCanvas.evaluate(node=>{
      const rect=node.getBoundingClientRect();
@@ -805,6 +889,10 @@ export async function runReviewBars(ctx) {
     assert.ok(Math.abs(stickyDesktop.statsTop-stickyDesktop.headerBottom)<2,'four tabs stick under the desktop title bar');
     assert.ok(stickyDesktop.statsZ<stickyDesktop.headerZ,'desktop sticky tabs stay below the header');
     await review.evaluate(()=>{document.querySelector('#annual-review').scrollTop=0;});
+    const desktopFirstSpacing=await readFirstRecordSpacing();
+    assert.ok(desktopFirstSpacing.reference,'desktop first-record spacing has a visible module reference');
+    for(const key of ['padding','margin','border','radius'])
+     assert.equal(desktopFirstSpacing.first[key],desktopFirstSpacing.reference[key],'desktop first-record module matches other modules for '+key+' spacing');
     await review.locator('[data-annual-stat="events"]').click();
     const wideRank=await assertCategoryRank(12,'wide desktop');
     assert.equal(new Set(wideRank.items.map(item=>item.name)).size,wideRank.items.length,'wide category rows are distinct');
@@ -1002,6 +1090,17 @@ export async function runReviewBars(ctx) {
      assert.ok(item.contrast>=4.5,item.name+' dark tab number keeps readable contrast');
     }
     await review.locator('[data-annual-stat="events"]').click();
+    await review.waitForSelector('.annual-performance-title');
+    const darkPerformance=await review.evaluate(()=>{
+     const read=node=>{
+      const style=getComputedStyle(node);
+      return {color:style.color,weight:style.fontWeight,size:style.fontSize,lineHeight:style.lineHeight,family:style.fontFamily};
+     };
+     const title=document.querySelector('.annual-performance-title'),event=document.querySelector('.event-row-title');
+     return title&&event?{title:read(title),event:read(event)}:null;
+    });
+    assert.ok(darkPerformance,'dark review exposes the performance title and homepage event typography');
+    assert.deepEqual(darkPerformance.title,darkPerformance.event,'dark performance title matches the homepage event tab typography');
     const darkMonthButton=review.locator('#annual-months .annual-month-bar').first();
     if(await darkMonthButton.getAttribute('aria-pressed')!=='true')await darkMonthButton.click();
     await review.locator('#annual-month-detail .annual-month-row').first().waitFor();
@@ -1031,6 +1130,43 @@ export async function runReviewBars(ctx) {
     assert.ok((darkSurfaces.panelInk.match(/\d+/g)||[]).slice(0,3).map(Number).reduce((a,b)=>a+b,0)>420,'dark inline event text stays readable');
     await darkCategory.click();
     await review.waitForFunction(()=>document.querySelector('#annual-drilldown')?.hidden===true);
+    await review.locator('[data-annual-stat="places"]').click();
+    await review.waitForSelector('.annual-first-places [data-annual-new-place]');
+    await review.locator('.annual-first-places [data-annual-new-place]').first().click();
+    await review.waitForSelector('#place-detail-dialog[open]');
+    const darkPopup=await review.evaluate(()=>{
+     const dialog=document.querySelector('#place-detail-dialog');
+     const summary=dialog.querySelector('.places-detail-summary');
+     const scope=dialog.querySelector('.visit-scope');
+     const range=dialog.querySelector('.places-detail-range');
+     const buttons=[...dialog.querySelectorAll('.visit-scope button')];
+     const box=node=>node.getBoundingClientRect();
+     const summaryBox=box(summary),scopeBox=box(scope),rangeBox=box(range);
+     return {
+      scopeHeight:scopeBox.height,buttons:buttons.map(button=>({text:button.textContent.trim(),height:box(button).height,pressed:button.getAttribute('aria-pressed')})),
+      rangeHeight:rangeBox.height,rangeText:range.textContent.trim(),
+      rangeFontSize:getComputedStyle(range).fontSize,rangeWeight:getComputedStyle(range).fontWeight,
+      rangeColor:getComputedStyle(range).color,borderColor:getComputedStyle(range).borderTopColor,
+      rangeBackground:getComputedStyle(range).backgroundColor,
+      rangePadding:getComputedStyle(range).padding,
+      rangeGap:rangeBox.left-scopeBox.right,rangeRightGap:summaryBox.right-rangeBox.right,
+      wrapped:rangeBox.top>=scopeBox.bottom-1&&Math.abs(rangeBox.left-scopeBox.left)<=1,
+      fits:rangeBox.left>=summaryBox.left-1&&rangeBox.right<=summaryBox.right+1&&scopeBox.left>=summaryBox.left-1&&scopeBox.right<=summaryBox.right+1,
+      overflow:dialog.scrollWidth-dialog.clientWidth,
+     };
+    });
+    assert.ok(darkPopup.scopeHeight<=38&&darkPopup.buttons.every(button=>button.height>=32&&button.height<=34),'dark popup scope controls stay compact');
+    assert.ok(darkPopup.rangeHeight>=20&&darkPopup.rangeHeight<=24&&darkPopup.fits&&darkPopup.overflow<=0,'dark popup time range stays compact inside the summary');
+    assert.deepEqual(darkPopup.buttons.map(button=>[button.text,button.pressed]),[['当前','true'],['全库','false']],'dark popup keeps accessible current and full-library scope states');
+    assert.equal(darkPopup.rangeFontSize,'15px','dark popup range uses normal body text size');
+    assert.equal(darkPopup.rangeWeight,'600','dark popup range keeps bold plain text');
+    assert.equal(darkPopup.rangeBackground,'rgba(0, 0, 0, 0)','dark popup range stays plain text without a capsule surface');
+    assert.equal(darkPopup.rangePadding,'0px','dark popup range keeps no capsule padding');
+    assert.equal(darkPopup.wrapped,true,'320px dark popup range wraps below the scope pill without touching the right edge');
+    assert.notEqual(darkPopup.rangeColor,'rgb(0, 0, 0)','dark popup range text follows the dark theme');
+    await review.locator('#place-detail-close').click();
+    await review.waitForFunction(()=>!document.querySelector('#place-detail-dialog')?.open);
+    await review.locator('[data-annual-stat="events"]').click();
     const chip=review.locator('#annual-detail .annual-bar-more-item').first();
     await review.mouse.move(4,4);
     await chip.focus();

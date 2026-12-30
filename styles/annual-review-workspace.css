@@ -873,6 +873,7 @@ button.annual-stat[aria-pressed='true'] span {
  gap: 8px;
 }
 .annual-detail .annual-first-places {
+ padding: var(--space-3) 14px;
  border-color: var(--line);
  border-radius: var(--panel-radius);
  background: var(--surface);
@@ -949,7 +950,8 @@ button.annual-stat[aria-pressed='true'] span {
  }
  #annual-review .annual-module,
  #annual-review .annual-overview-panel,
- #annual-review .annual-memory-panel {
+ #annual-review .annual-memory-panel,
+ #annual-review .annual-detail .annual-first-places {
   padding: 12px;
  }
 }
@@ -979,9 +981,18 @@ button.annual-stat[aria-pressed='true'] span {
 .annual-month-events .annual-month-row .annual-month-event-title,
 .annual-performance-panel .annual-performance-title {
  align-self: start;
+ white-space: normal;
+}
+.annual-month-events .annual-month-row .annual-month-event-title {
  font-size: var(--control-font);
  line-height: 1.5;
- white-space: normal;
+}
+.annual-performance-panel .annual-performance-title {
+ font-family: inherit;
+ font-size: var(--app-font-size);
+ font-weight: 600;
+ line-height: 24px;
+ color: var(--deep);
 }
 .annual-category-rank {
  display: flex;
@@ -1029,6 +1040,7 @@ button.annual-stat[aria-pressed='true'] span {
 }
 .annual-category-item.is-top .annual-category-name {
  color: var(--deep);
+ font-weight: 700;
 }
 .annual-category-icon {
  grid-area: icon;
@@ -1061,7 +1073,7 @@ button.annual-stat[aria-pressed='true'] span {
  grid-area: value;
  min-width: 0;
  color: var(--deep);
- font-weight: 700;
+ font-weight: 400;
  justify-self: end;
  text-align: end;
  white-space: nowrap;
@@ -1070,7 +1082,9 @@ button.annual-stat[aria-pressed='true'] span {
  display: flex;
  flex-wrap: wrap;
  align-items: center;
+ justify-content: center;
  gap: 4px 8px;
+ width: 100%;
  margin: 0;
  color: var(--muted);
  font-size: var(--annotation-font);
@@ -1091,7 +1105,7 @@ button.annual-stat[aria-pressed='true'] span {
 .annual-bar-more-item b {
  flex: none;
  color: var(--deep);
- font-weight: 600;
+ font-weight: 400;
  font-variant-numeric: tabular-nums;
 }
 .annual-performance-panel {

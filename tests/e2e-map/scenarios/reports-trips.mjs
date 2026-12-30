@@ -38,16 +38,36 @@ export async function runReportsTrips(ctx) {
  await reports.locator('#trip-settings').tap();
  await reports.waitForFunction(()=>document.body.classList.contains('settings-open'));
  const tripSettingsOpen=await reports.evaluate(()=>{
-  const drawer=document.querySelector('#settings-drawer'),close=document.querySelector('#close-settings-drawer'),dialog=document.querySelector('#trip-dialog');
-  return {insideDrawer:drawer.parentElement===dialog,insideClose:close.parentElement===dialog,visible:getComputedStyle(drawer).visibility==='visible'&&drawer.getBoundingClientRect().width>0,focusInside:drawer.contains(document.activeElement),expanded:document.querySelector('#trip-settings').getAttribute('aria-expanded')};
+  const drawer=document.querySelector('#settings-drawer'),close=document.querySelector('#close-settings-drawer'),scrim=document.querySelector('#drawer-scrim'),dialog=document.querySelector('#trip-dialog');
+  const drawerStyle=getComputedStyle(drawer),drawerBox=drawer.getBoundingClientRect();
+  const hit=document.elementFromPoint(Math.max(4,drawerBox.left/2),innerHeight/2);
+  return {
+   insideDrawer:drawer.parentElement===dialog,insideClose:close.parentElement===dialog,insideScrim:scrim.parentElement===dialog,
+   visible:drawerStyle.visibility==='visible'&&drawerBox.width>0,focusInside:drawer.contains(document.activeElement),
+   expanded:document.querySelector('#trip-settings').getAttribute('aria-expanded'),
+   transition:drawerStyle.transitionDuration,animating:drawer.getAnimations().some(animation=>animation.constructor.name==='CSSTransition'),
+   scrimVisible:scrim.checkVisibility&&scrim.checkVisibility(),scrimBackground:getComputedStyle(scrim).backgroundColor,
+   scrimHit:hit?.id||hit?.className||hit?.tagName,
+   blocked:[...dialog.children].filter(child=>child!==drawer&&child!==close&&child!==scrim).every(child=>child.inert),
+  };
  });
- assert.deepEqual(tripSettingsOpen,{insideDrawer:true,insideClose:true,visible:true,focusInside:true,expanded:'true'},'trip settings opens the full app settings drawer above the trip page');
+ assert.equal(tripSettingsOpen.insideDrawer&&tripSettingsOpen.insideClose&&tripSettingsOpen.insideScrim,true,'trip settings opens the drawer and mask inside the trip page top layer');
+ assert.equal(tripSettingsOpen.visible&&tripSettingsOpen.focusInside&&tripSettingsOpen.expanded,'true','trip settings opens the full app settings drawer above the trip page');
+ assert.equal(tripSettingsOpen.transition,'0.18s','trip settings reuses the drawer slide transition');
+ assert.equal(tripSettingsOpen.animating,true,'trip settings animates open instead of appearing instantly');
+ assert.equal(tripSettingsOpen.scrimVisible&&tripSettingsOpen.scrimBackground==='rgba(28, 47, 36, 0.4)',true,'trip settings shows the shared semi-transparent mask above the trip page');
+ assert.equal(tripSettingsOpen.scrimHit,'drawer-scrim','trip settings mask blocks clicks on the trip page behind it');
+ assert.equal(tripSettingsOpen.blocked,true,'trip page controls stay inert while settings are open');
  await reports.locator('[data-settings-panel="appearance"]').click();
  assert.ok(await reports.locator('#settings-drawer [data-content="appearance"]').isVisible(),'settings tabs remain operable from the trip header');
  await reports.locator('#close-settings-drawer').click();
  await reports.waitForFunction(()=>!document.body.classList.contains('settings-open'));
- const tripSettingsClosed=await reports.evaluate(()=>({dialogOpen:document.querySelector('#trip-dialog').open,drawerInBody:document.querySelector('#settings-drawer').parentElement===document.body,closeInBody:document.querySelector('#close-settings-drawer').parentElement===document.body,focus:document.activeElement?.id,expanded:document.querySelector('#trip-settings').getAttribute('aria-expanded')}));
- assert.deepEqual(tripSettingsClosed,{dialogOpen:true,drawerInBody:true,closeInBody:true,focus:'trip-settings',expanded:'false'},'closing trip settings returns to the trip page with focus on the settings button');
+ await reports.waitForFunction(()=>document.querySelector('#settings-drawer').parentElement===document.body&&document.querySelector('#drawer-scrim').parentElement===document.body);
+ const tripSettingsClosed=await reports.evaluate(()=>{
+  const dialog=document.querySelector('#trip-dialog'),drawer=document.querySelector('#settings-drawer');
+  return {dialogOpen:dialog.open,drawerInBody:drawer.parentElement===document.body,closeInBody:document.querySelector('#close-settings-drawer').parentElement===document.body,scrimInBody:document.querySelector('#drawer-scrim').parentElement===document.body,scrimHidden:document.querySelector('#drawer-scrim').hidden,focus:document.activeElement?.id,expanded:document.querySelector('#trip-settings').getAttribute('aria-expanded'),contentInteractive:[...dialog.children].every(child=>!child.inert),drawerHidden:getComputedStyle(drawer).visibility==='hidden'};
+ });
+ assert.deepEqual(tripSettingsClosed,{dialogOpen:true,drawerInBody:true,closeInBody:true,scrimInBody:true,scrimHidden:true,focus:'trip-settings',expanded:'false',contentInteractive:true,drawerHidden:true},'closing trip settings returns to the trip page with focus and interaction restored');
  await reports.locator('#trip-share').click();
  await reports.locator('#report-preview-dialog[open]').waitFor();
  await reports.locator('#report-preview-close').waitFor();
@@ -246,14 +266,34 @@ export async function runReportsTrips(ctx) {
  await reports.locator('#annual-settings').tap();
  await reports.waitForFunction(()=>document.body.classList.contains('settings-open'));
  const annualSettingsOpen=await reports.evaluate(()=>{
-  const drawer=document.querySelector('#settings-drawer'),close=document.querySelector('#close-settings-drawer'),dialog=document.querySelector('#annual-review');
-  return {insideDrawer:drawer.parentElement===dialog,insideClose:close.parentElement===dialog,visible:getComputedStyle(drawer).visibility==='visible'&&drawer.getBoundingClientRect().width>0,focusInside:drawer.contains(document.activeElement),expanded:document.querySelector('#annual-settings').getAttribute('aria-expanded')};
+  const drawer=document.querySelector('#settings-drawer'),close=document.querySelector('#close-settings-drawer'),scrim=document.querySelector('#drawer-scrim'),dialog=document.querySelector('#annual-review');
+  const drawerStyle=getComputedStyle(drawer),drawerBox=drawer.getBoundingClientRect();
+  const hit=document.elementFromPoint(Math.max(4,drawerBox.left/2),innerHeight/2);
+  return {
+   insideDrawer:drawer.parentElement===dialog,insideClose:close.parentElement===dialog,insideScrim:scrim.parentElement===dialog,
+   visible:drawerStyle.visibility==='visible'&&drawerBox.width>0,focusInside:drawer.contains(document.activeElement),
+   expanded:document.querySelector('#annual-settings').getAttribute('aria-expanded'),
+   transition:drawerStyle.transitionDuration,animating:drawer.getAnimations().some(animation=>animation.constructor.name==='CSSTransition'),
+   scrimVisible:scrim.checkVisibility&&scrim.checkVisibility(),scrimBackground:getComputedStyle(scrim).backgroundColor,
+   scrimHit:hit?.id||hit?.className||hit?.tagName,
+   blocked:[...dialog.children].filter(child=>child!==drawer&&child!==close&&child!==scrim).every(child=>child.inert),
+  };
  });
- assert.deepEqual(annualSettingsOpen,{insideDrawer:true,insideClose:true,visible:true,focusInside:true,expanded:'true'},'annual settings opens the full app settings drawer above the annual page');
+ assert.equal(annualSettingsOpen.insideDrawer&&annualSettingsOpen.insideClose&&annualSettingsOpen.insideScrim,true,'annual settings opens the drawer and mask inside the annual page top layer');
+ assert.equal(annualSettingsOpen.visible&&annualSettingsOpen.focusInside&&annualSettingsOpen.expanded,'true','annual settings opens the full app settings drawer above the annual page');
+ assert.equal(annualSettingsOpen.transition,'0.18s','annual settings reuses the drawer slide transition');
+ assert.equal(annualSettingsOpen.animating,true,'annual settings animates open instead of appearing instantly');
+ assert.equal(annualSettingsOpen.scrimVisible&&annualSettingsOpen.scrimBackground==='rgba(28, 47, 36, 0.4)',true,'annual settings shows the shared semi-transparent mask above the annual page');
+ assert.equal(annualSettingsOpen.scrimHit,'drawer-scrim','annual settings mask blocks clicks on the annual page behind it');
+ assert.equal(annualSettingsOpen.blocked,true,'annual page controls stay inert while settings are open');
  await reports.keyboard.press('Escape');
  await reports.waitForFunction(()=>!document.body.classList.contains('settings-open'));
- const annualSettingsClosed=await reports.evaluate(()=>({dialogOpen:document.querySelector('#annual-review').open,drawerInBody:document.querySelector('#settings-drawer').parentElement===document.body,closeInBody:document.querySelector('#close-settings-drawer').parentElement===document.body,focus:document.activeElement?.id,expanded:document.querySelector('#annual-settings').getAttribute('aria-expanded')}));
- assert.deepEqual(annualSettingsClosed,{dialogOpen:true,drawerInBody:true,closeInBody:true,focus:'annual-settings',expanded:'false'},'Escape closes annual settings only and returns focus to the annual page settings button');
+ await reports.waitForFunction(()=>document.querySelector('#settings-drawer').parentElement===document.body&&document.querySelector('#drawer-scrim').parentElement===document.body);
+ const annualSettingsClosed=await reports.evaluate(()=>{
+  const dialog=document.querySelector('#annual-review'),drawer=document.querySelector('#settings-drawer');
+  return {dialogOpen:dialog.open,drawerInBody:drawer.parentElement===document.body,closeInBody:document.querySelector('#close-settings-drawer').parentElement===document.body,scrimInBody:document.querySelector('#drawer-scrim').parentElement===document.body,scrimHidden:document.querySelector('#drawer-scrim').hidden,focus:document.activeElement?.id,expanded:document.querySelector('#annual-settings').getAttribute('aria-expanded'),contentInteractive:[...dialog.children].every(child=>!child.inert),drawerHidden:getComputedStyle(drawer).visibility==='hidden'};
+ });
+ assert.deepEqual(annualSettingsClosed,{dialogOpen:true,drawerInBody:true,closeInBody:true,scrimInBody:true,scrimHidden:true,focus:'annual-settings',expanded:'false',contentInteractive:true,drawerHidden:true},'Escape closes annual settings only and returns focus and interaction to the annual page');
  await reports.locator('#annual-export').click();
  await reports.locator('#report-preview-dialog[open]').waitFor();
  await previewReady(reports,1080,1080,'数据洞察');
@@ -381,13 +421,28 @@ export async function runReportsTrips(ctx) {
   const detailSummary=await narrow.locator('.places-detail-summary').evaluate(el=>{
    const box=el.getBoundingClientRect(),range=el.querySelector('.places-detail-counts').getBoundingClientRect(),
     group=el.querySelector('.visit-scope').getBoundingClientRect(),dialog=el.closest('dialog');
+   const buttons=[...el.querySelectorAll('.visit-scope button')].map(button=>button.getBoundingClientRect().height);
+   const rangeStyle=getComputedStyle(el.querySelector('.places-detail-range'));
    return {direction:getComputedStyle(el).flexDirection,rangeCenter:range.left+range.width/2,boxCenter:box.left+box.width/2,
-    below:range.left>=group.right-1,overlap:range.left<group.right-1&&range.right>group.left+1&&range.top<group.bottom-1&&range.bottom>group.top+1,overflow:dialog.scrollWidth-dialog.clientWidth};
+    below:range.left>=group.right-1,wrapped:range.top>=group.bottom-1&&Math.abs(range.left-group.left)<=1,
+    overlap:range.left<group.right-1&&range.right>group.left+1&&range.top<group.bottom-1&&range.bottom>group.top+1,overflow:dialog.scrollWidth-dialog.clientWidth,
+    summaryHeight:box.height,scopeHeight:group.height,rangeHeight:range.height,buttons,
+    rangeFontSize:rangeStyle.fontSize,rangeWeight:rangeStyle.fontWeight,rangeBackground:rangeStyle.backgroundColor,
+    rangeBorder:rangeStyle.borderTopWidth,rangePadding:rangeStyle.padding,
+    inside:group.left>=box.left-1&&group.right<=box.right+1&&range.left>=box.left-1&&range.right<=box.right+1&&range.top>=box.top-1&&range.bottom<=box.bottom+1};
   });
-  assert.equal(detailSummary.direction,'row','detail summary stacks the scope buttons above the range');
-  assert.ok(detailSummary.below,'time range sits below the scope buttons');
+  assert.equal(detailSummary.direction,'row','detail summary keeps scope and range on one compact row');
+  assert.ok(detailSummary.wrapped,'320px time range wraps below the scope buttons without hugging the right edge');
+  assert.ok(!detailSummary.below,'320px time range is not squeezed to the right of the scope buttons');
   assert.ok(!detailSummary.overlap,'range and scope buttons do not overlap at 320px');
   assert.ok(detailSummary.overflow<=0,'place detail has no horizontal overflow at 320px');
+  assert.ok(detailSummary.scopeHeight<=38&&detailSummary.buttons.every(height=>height>=32&&height<=34)&&detailSummary.rangeHeight>=20&&detailSummary.rangeHeight<=24,'320px place popup controls stay compact');
+  assert.equal(detailSummary.rangeFontSize,'15px','320px place time range uses normal body text size');
+  assert.equal(detailSummary.rangeWeight,'600','320px place time range uses bold plain text');
+  assert.equal(detailSummary.rangeBackground,'rgba(0, 0, 0, 0)','320px place time range has no capsule background');
+  assert.equal(detailSummary.rangeBorder,'0px','320px place time range has no capsule border');
+  assert.equal(detailSummary.rangePadding,'0px','320px place time range has no capsule padding');
+  assert.ok(detailSummary.summaryHeight<=74&&detailSummary.inside,'320px popup summary contains the wrapped range inside the dialog');
  const detailLabels=await narrow.locator('.place-detail-data dt').allTextContents();
  assert.ok(detailLabels.indexOf('坐标')>=0&&detailLabels.indexOf('商圈')>=0,'detail shows coordinates and business area');
  assert.ok(detailLabels.indexOf('坐标')<detailLabels.indexOf('商圈'),'coordinates precede business area');

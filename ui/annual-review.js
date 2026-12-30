@@ -119,7 +119,15 @@ export function createAnnualReview(deps) {
    body.className = 'annual-module-body';
    body.id = 'annual-module-body-' + ++annualModuleCounter;
    const after = children.slice(children.indexOf(head) + 1);
-   for (const sibling of after) body.append(sibling);
+   for (const sibling of after) {
+    const legends = [
+     ...(sibling.matches?.('.annual-map-key') ? [sibling] : []),
+     ...(sibling.querySelectorAll?.('.annual-map-key') || []),
+    ];
+    for (const legend of legends) if (!head.contains(legend)) head.append(legend);
+    if (sibling.matches?.('.annual-map-key')) continue;
+    body.append(sibling);
+   }
    const toggle = document.createElement('button');
    toggle.type = 'button';
    toggle.className = 'annual-module-toggle section-heading';
@@ -647,11 +655,12 @@ export function createAnnualReview(deps) {
      if (layout === 'shanghai' && report.shanghaiPoints?.length) {
       shanghai = { main: document.createElement('canvas'), locator: document.createElement('canvas') };
       const mapPoints = shareOptions.hidePlaces ? [] : report.shanghaiPoints;
-      const shanghaiOptions = {
-       includeChongming: reviewMapOptions.includeChongming,
-       innerRing: reviewMapOptions.innerRing,
-       aggregate: false,
-       palette: annualV3Palette('shanghai'),
+     const shanghaiOptions = {
+      includeChongming: reviewMapOptions.includeChongming,
+      innerRing: reviewMapOptions.innerRing,
+      aggregate: false,
+      topPlaces,
+      palette: annualV3Palette('shanghai'),
        pixelRatio: 2,
        quietBase: false,
        v3: true,
@@ -681,8 +690,9 @@ export function createAnnualReview(deps) {
        },
       );
       shanghai.markers = mainMarkers;
-      shanghai.logicalWidth = shanghai.main.width / shanghaiOptions.pixelRatio;
-      shanghai.logicalHeight = 547;
+      shanghai.logicalWidth =
+       Number(shanghai.main._logicalWidth) || shanghai.main.width / shanghaiOptions.pixelRatio;
+      shanghai.logicalHeight = Number(shanghai.main._logicalHeight) || shanghai.logicalWidth;
      }
      return {
       canvas: drawPreparedAnnualCard(safeReport, national, layout, shanghai, shareOptions),

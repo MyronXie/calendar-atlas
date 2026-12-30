@@ -80,6 +80,7 @@ import { entityIcon } from './ui/control.js';
 import {
  animateDisclosure,
  motionTiming,
+ prefersReducedMotion,
  scrollBehavior,
  setPressed,
  setupSlidingTabs,
@@ -3569,11 +3570,10 @@ const setSectionCollapsed = sectionsUi.setSectionCollapsed;
 applyTheme(runtime.currentTheme);
 
 let overlaySettingsState = null;
+let pendingOverlayState = null;
 let settingsReturnFocus = null;
-function leaveOverlaySettings() {
- const state = overlaySettingsState;
- if (!state) return null;
- overlaySettingsState = null;
+function restoreOverlaySettingsDom(state) {
+ if (!state) return;
  for (const [node, wasInert] of state.inert) {
   if (node?.isConnected) node.inert = wasInert;
  }
@@ -3587,14 +3587,59 @@ function leaveOverlaySettings() {
    state.closeParent.insertBefore(state.closeButton, state.closeNext);
   else state.closeParent.appendChild(state.closeButton);
  }
+ if (state.scrimParent) {
+  if (state.scrimNext?.parentNode === state.scrimParent)
+   state.scrimParent.insertBefore(state.scrim, state.scrimNext);
+  else state.scrimParent.appendChild(state.scrim);
+ }
+}
+function finishOverlaySettings(state, immediate = false) {
+ if (!state) return;
+ clearTimeout(state.restoreTimer);
  state.dialog.removeEventListener?.('close', state.onClose);
  state.dialog.removeEventListener?.('cancel', state.onCancel, true);
+ if (overlaySettingsState === state) overlaySettingsState = null;
+ if (pendingOverlayState && pendingOverlayState !== state) {
+  clearTimeout(pendingOverlayState.restoreTimer);
+  restoreOverlaySettingsDom(pendingOverlayState);
+  pendingOverlayState = null;
+ }
+ if (immediate || typeof setTimeout !== 'function') {
+  restoreOverlaySettingsDom(state);
+  if (pendingOverlayState === state) pendingOverlayState = null;
+  return;
+ }
+ const duration = prefersReducedMotion() ? 0 : 220;
+ if (duration <= 0) {
+  restoreOverlaySettingsDom(state);
+  return;
+ }
+ pendingOverlayState = state;
+ state.restoreTimer = setTimeout(() => {
+  restoreOverlaySettingsDom(state);
+  if (pendingOverlayState === state) pendingOverlayState = null;
+ }, duration);
+}
+function leaveOverlaySettings() {
+ const state = overlaySettingsState;
+ if (!state) return null;
+ overlaySettingsState = null;
+ for (const [node, wasInert] of state.inert) {
+  if (node?.isConnected) node.inert = wasInert;
+ }
+ finishOverlaySettings(state);
  return state;
 }
 function enterOverlaySettings(dialog, trigger) {
  const drawer = $('settings-drawer'),
-  closeButton = $('close-settings-drawer');
+  closeButton = $('close-settings-drawer'),
+  scrim = $('drawer-scrim');
  if (!dialog || !drawer || !closeButton) return;
+ if (pendingOverlayState) {
+  clearTimeout(pendingOverlayState.restoreTimer);
+  restoreOverlaySettingsDom(pendingOverlayState);
+  pendingOverlayState = null;
+ }
  if (overlaySettingsState) leaveOverlaySettings();
  const inert = [];
  for (const child of [...dialog.children]) {
@@ -3611,6 +3656,9 @@ function enterOverlaySettings(dialog, trigger) {
   drawerNext: drawer.nextSibling,
   closeParent: closeButton.parentNode,
   closeNext: closeButton.nextSibling,
+  scrim,
+  scrimParent: scrim?.parentNode || null,
+  scrimNext: scrim?.nextSibling || null,
   inert,
   onClose: () => {
    if (settingsOpen) settingsDrawer(false, false);
@@ -3624,9 +3672,13 @@ function enterOverlaySettings(dialog, trigger) {
  };
  dialog.appendChild(drawer);
  dialog.appendChild(closeButton);
+ if (scrim) dialog.appendChild(scrim);
  dialog.addEventListener('close', state.onClose);
  dialog.addEventListener('cancel', state.onCancel, true);
  overlaySettingsState = state;
+ // Force the adopted drawer to settle at its closed transform before the
+ // open class starts the same slide transition used on the home page.
+ void drawer.getBoundingClientRect?.();
 }
 function toggleOverlaySettings(trigger) {
  const dialog = $('trip-dialog')?.open
@@ -3725,6 +3777,10 @@ function syncDrawerOverlay() {
 }
 $('close-rank-drawer').onclick = () => drawer(false);
 $('close-settings-drawer').onclick = () => settingsDrawer(false);
+$('drawer-scrim').onclick = () => {
+ if (settingsOpen) settingsDrawer(false);
+ else if (rankDrawerOpen) drawer(false);
+};
 drawer(false, false);
 overlayDrawers?.addEventListener?.('change', syncDrawerOverlay);
 for (const [id, direction, close] of [
@@ -4607,47 +4663,37 @@ function renderShanghaiFeatureLabels(placed, size, decorationsOnly = false) {
 const drawShanghaiOverview = () => mapShanghai.drawShanghaiOverview();
 function annualShareOptions(report, privacyInput) {
  const privacy = {
-  hidePartners: Boolean(privacyInput?.hidePartners),
   hidePlaces: Boolean(privacyInput?.hidePlaces),
  };
- if (!privacy.hidePlaces && !privacy.hidePartners) return privacy;
- const extraPlaces = [],
-  extraPartners = [];
- if (privacy.hidePlaces) {
-  const names = new Set();
-  const add = (value) => {
-   if (typeof value === 'string' && value.trim()) names.add(value.trim());
-  };
-  const addPairs = (list) => {
-   for (const row of list || []) {
-    if (Array.isArray(row)) add(row[0]);
-    else if (row && typeof row === 'object')
-     for (const key of ['name', 'label', 'city', 'location']) add(row[key]);
-    else add(row);
-   }
-  };
-  addPairs(report.top);
-  addPairs(report.details?.places?.top);
-  addPairs(report.details?.places?.newSamples);
-  addPairs(report.footprints?.cities);
-  addPairs(report.footprints?.unlocatedCities);
-  addPairs(report.footprints?.overseas);
-  for (const point of report.shanghaiPoints || []) add(point?.name);
-  for (const name of report.newPlaces || []) add(name);
-  for (const name of report.insights?.revisits || []) add(name);
-  add(report.farthestPlace?.name);
-  for (const name of names) {
-   const row = baseCoords.get(normalizePlace(name));
-   if (row?.aliases) extraPlaces.push(...splitLabels(row.aliases));
+ if (!privacy.hidePlaces) return privacy;
+ const extraPlaces = [];
+ const names = new Set();
+ const add = (value) => {
+  if (typeof value === 'string' && value.trim()) names.add(value.trim());
+ };
+ const addPairs = (list) => {
+  for (const row of list || []) {
+   if (Array.isArray(row)) add(row[0]);
+   else if (row && typeof row === 'object')
+    for (const key of ['name', 'label', 'city', 'location']) add(row[key]);
+   else add(row);
   }
+ };
+ addPairs(report.top);
+ addPairs(report.details?.places?.top);
+ addPairs(report.details?.places?.newSamples);
+ addPairs(report.footprints?.cities);
+ addPairs(report.footprints?.unlocatedCities);
+ addPairs(report.footprints?.overseas);
+ for (const point of report.shanghaiPoints || []) add(point?.name);
+ for (const name of report.newPlaces || []) add(name);
+ for (const name of report.insights?.revisits || []) add(name);
+ add(report.farthestPlace?.name);
+ for (const name of names) {
+  const row = baseCoords.get(normalizePlace(name));
+  if (row?.aliases) extraPlaces.push(...splitLabels(row.aliases));
  }
- if (privacy.hidePartners) {
-  for (const [primary, aliases] of Object.entries(rules.partnerAliases || {}))
-   extraPartners.push(primary, ...(Array.isArray(aliases) ? aliases : [aliases]));
-  for (const row of report.details?.partners || [])
-   if (Array.isArray(row) && row[0]) extraPartners.push(row[0]);
- }
- return { ...privacy, extraPlaces, extraPartners };
+ return { ...privacy, extraPlaces };
 }
 function showAnnualPlace(name, options) {
  const overlay = $('annual-review');

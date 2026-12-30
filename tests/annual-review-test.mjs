@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {cityKey,drawAnnualMap,drawNationalFootprintMap,drawOverseasFootprintMap,drawShanghaiMap,mapAttribution,layoutMapLabels,shanghaiDistricts,shanghaiCoreDistricts,shanghaiCorePlaces,shanghaiViewDistricts,shanghaiMapPlaces,shanghaiMetroLayers} from '../lib/annual-review.js';
-import {formatVisitMonths,formatVisitDay,footprintEntryText,footprintIndexEntries,footprintIndexLayout,annualPalette,annualV3Palette,drawShanghaiLegend} from '../lib/map-shared.js';
+import {formatVisitMonths,formatVisitDay,footprintEntryText,footprintIndexEntries,footprintIndexLayout,annualPalette,annualV3Palette,drawShanghaiLegend,v3DrawShanghaiTopLabels} from '../lib/map-shared.js';
 import {containsPoint,gcjToWgs} from '../lib/geo.js';
 import {palettes} from '../lib/appearance.js';
 import {createMapGeometry} from '../ui/map-geometry.js';
@@ -1455,7 +1455,11 @@ for(const extra of [[],['南京','南通','扬州','镇江']]){
    for(let p=1;p<path.length;p++){
     for(const glyph of glyphs){
      assert.ok(!segmentHitsRect(path[p-1].x,path[p-1].y,path[p].x,path[p].y,glyph),
-      'dense leader avoids every glyph frame: '+label.name);
+      'dense leader avoids every glyph frame: '+label.name+' @ '+width+'@'+pixelRatio+
+       ' path='+JSON.stringify(label.leaderPath)+' end='+JSON.stringify(label.leaderEnd)+
+       ' box='+JSON.stringify(label.box)+' moved='+label.repositioned+' adjusted='+label.targetAdjusted+
+       ' city='+JSON.stringify({x:label.x,y:label.y})+' glyphs='+JSON.stringify(label.glyphBoxes)+
+       ' hit='+JSON.stringify(glyph)+' seg='+JSON.stringify([path[p-1],path[p]]));
     }
    }
    for(let j=i+1;j<map.labels.length;j++){
@@ -1475,6 +1479,83 @@ for(const extra of [[],['南京','南通','扬州','镇江']]){
  assert.ok(sparse.labels.every(label=>!label.repositioned&&!label.targetAdjusted&&!label.leaderPath),
   'conflict-free sparse layout keeps its original straight leaders');
  for(const label of sparse.labels)assertLeaderHitsTextBoundary(label,sparse.leaderGap);
+}
+{
+ const southernCities=[
+  ['广东省','深圳市','深圳',114.06,22.54],
+  ['香港特别行政区','香港特别行政区','香港',114.18,22.32],
+  ['广东省','广州市','广州',113.26,23.13],
+  ['广东省','珠海市','珠海',113.58,22.27],
+  ['广东省','东莞市','东莞',113.75,23.02],
+  ['广东省','惠州市','惠州',114.42,23.11],
+  ['海南省','三亚市','三亚',109.5,18.25],
+  ['海南省','海口市','海口',110.35,20.02],
+ ].map(([province,city,name,lon,lat],index)=>({
+  key:cityKey(province,city),province,city,name,lon,lat,
+  months:[{year:2026,month:(index%12)+1}],days:index+2,events:index+1,firstDay:Date.UTC(2026,index%12,1),
+ }));
+ const southernReport={
+  ...footprintReport,
+  visits:{provinces:new Set(southernCities.map(city=>city.province)),cities:new Set(southernCities.map(city=>city.key)),cityPoints:new Map()},
+  footprints:{cities:southernCities,overseas:[],unlocatedCities:[]},
+ };
+ for(const [width,pixelRatio] of [[264,1],[334,2],[786,1]]){
+  const canvas=recordingCanvas();
+  const map=drawNationalFootprintMap(canvas,provinces,boundaries,southernReport,palette,{
+   width,height:width,pixelRatio,includeSouthChinaSea:true,focusVisitedCities:true,interactive:true,showOverseas:false,
+  });
+  assert.equal(map.labels.length,8,'southern dense map keeps every city label at '+width);
+  const shenzhen=map.labels.find(label=>label.name==='深圳');
+  const hongkong=map.labels.find(label=>label.name==='香港');
+  assert.ok(shenzhen&&hongkong,'southern map keeps Shenzhen and Hong Kong labels');
+  const centerX=label=>(label.box.left+label.box.right)/2;
+  const centerY=label=>(label.box.top+label.box.bottom)/2;
+  assert.ok(centerX(shenzhen)<centerX(hongkong),
+   'Shenzhen label stays west of Hong Kong label at '+width+': '+centerX(shenzhen).toFixed(1)+' / '+centerX(hongkong).toFixed(1));
+  for(const label of map.labels){
+   assert.ok(Math.hypot(centerX(label)-label.x,centerY(label)-label.y)<=170,
+    'southern labels stay near their points at '+width+': '+label.name);
+   const path=label.leaderPath?.length>=2?label.leaderPath:[{x:label.x,y:label.y},label.leaderEnd];
+   const length=path.slice(1).reduce((sum,point,index)=>sum+Math.hypot(point.x-path[index].x,point.y-path[index].y),0);
+   assert.ok(length<=260,'southern leaders stay short at '+width+': '+label.name+' '+length.toFixed(1));
+  }
+  const glyphs=map.labels.flatMap(label=>label.glyphBoxes);
+  for(const [index,label] of map.labels.entries()){
+   assert.ok(label.box.left>=0&&label.box.top>=0&&label.box.right<=width&&label.box.bottom<=width);
+   const path=label.leaderPath?.length>=2?label.leaderPath:[{x:label.x,y:label.y},label.leaderEnd];
+   for(let p=1;p<path.length;p++)for(const glyph of glyphs)
+    assert.ok(!segmentHitsRect(path[p-1].x,path[p-1].y,path[p].x,path[p].y,glyph),
+     'southern leader avoids every glyph frame: '+label.name+' at '+width);
+   for(const other of map.labels.slice(index+1))
+    assert.ok(label.box.right<=other.box.left||label.box.left>=other.box.right||label.box.bottom<=other.box.top||label.box.top>=other.box.bottom,
+     'southern labels never overlap: '+label.name+' / '+other.name);
+  }
+ }
+ {
+  const canvas=recordingCanvas();
+  const map=drawNationalFootprintMap(canvas,provinces,boundaries,southernReport,palette,{
+   width:1032,height:957,pixelRatio:2,focusVisitedCities:true,interactive:false,showOverseas:false,fontSize:18,
+  });
+  assert.equal(map.labels.length,8,'national PNG export keeps every city label');
+  const shenzhen=map.labels.find(label=>label.name==='深圳');
+  const hongkong=map.labels.find(label=>label.name==='香港');
+  const centerX=label=>(label.box.left+label.box.right)/2;
+  assert.ok(shenzhen&&hongkong,'national PNG export keeps Shenzhen and Hong Kong labels');
+  assert.ok(centerX(shenzhen)<centerX(hongkong),'national PNG export keeps Shenzhen west of Hong Kong using the page direction rules');
+  const glyphs=map.labels.flatMap(label=>label.glyphBoxes);
+  for(const [index,label] of map.labels.entries()){
+   assert.ok(label.box.left>=0&&label.box.top>=0&&label.box.right<=1032&&label.box.bottom<=957);
+   assert.ok(label.leaderEnd&&label.glyphBoxes.length&&label.glyphBoxes.every(glyph=>glyphs.includes(glyph)),'national PNG export keeps glyph bounds for every label');
+   assert.ok(glyphDistance(label.leaderEnd,label.glyphBoxes)<=Math.hypot(map.leaderGap,map.leaderGap)+1.2,'national PNG export leader ends beside its glyphs');
+   const path=label.leaderPath?.length>=2?label.leaderPath:[{x:label.x,y:label.y},label.leaderEnd];
+   for(let p=1;p<path.length;p++)for(const glyph of glyphs)
+    assert.ok(!segmentHitsRect(path[p-1].x,path[p-1].y,path[p].x,path[p].y,glyph),
+     'national PNG export leader avoids every glyph frame: '+label.name);
+   for(const other of map.labels.slice(index+1))
+    assert.ok(label.box.right<=other.box.left||label.box.left>=other.box.right||label.box.bottom<=other.box.top||label.box.top>=other.box.bottom,
+     'national PNG export labels never overlap: '+label.name+' / '+other.name);
+  }
+ }
 }
 const squareShanghai=recordingCanvas();
 drawShanghaiMap(squareShanghai,boundaries,landmarks,places,{view:'center',innerRing:true,square:true,pixelRatio:2});
@@ -1598,6 +1679,73 @@ assert.equal(squareShanghai.height,1104,'page inner-ring map stays square while 
  assert.deepEqual(highDpiMarkers.map(marker=>[marker.name,marker.x,marker.y]),cityLayerMarkers.map(marker=>[marker.name,marker.x,marker.y]));
  assert.ok(highDpi._annualTopLabels.every(label=>label.box.left>=0&&label.box.right<=552&&label.box.top>=0&&label.box.bottom<=547));
  assert.equal(highDpi._annualTopLabels.length,cityLayer._annualTopLabels.length);
+ const jinganPlaces=[
+  {name:'上海静安大悦城',lon:121.455,lat:31.235,count:12},
+  {name:'静安寺',lon:121.445,lat:31.223,count:11},
+  {name:'南京西路',lon:121.46,lat:31.23,count:10},
+  {name:'人民广场',lon:121.475,lat:31.232,count:9},
+  {name:'徐家汇',lon:121.437,lat:31.196,count:8},
+  {name:'闵行观测点',lon:121.38,lat:31.11,count:7},
+  {name:'陆家嘴',lon:121.506,lat:31.239,count:6},
+ ];
+ const jinganCanvas=recordingCanvas();
+ const jinganMarkers=drawShanghaiMap(jinganCanvas,boundaries,landmarks,jinganPlaces,{
+  view:'city',topPlaces:new Set(jinganPlaces.slice(0,5).map(point=>point.name)),
+ });
+ const jinganLabels=jinganCanvas._annualTopLabels;
+ assert.equal(jinganLabels.length,5,'crowded Jing\'an top labels keep all five visible places');
+ const ownMarker=name=>jinganMarkers.find(marker=>marker.name===name);
+ for(const [index,label] of jinganLabels.entries()){
+  const marker=ownMarker(label.name);
+  assert.ok(marker,'Jing\'an label keeps its point: '+label.name);
+  const boxCenter={x:(label.box.left+label.box.right)/2,y:(label.box.top+label.box.bottom)/2};
+  const leaderDistance=Math.hypot(label.leaderEnd.x-label.x,label.leaderEnd.y-label.y);
+  assert.ok(leaderDistance<=110,'Jing\'an label stays near its point: '+label.name+' distance='+leaderDistance.toFixed(1));
+  assert.ok(Math.hypot(boxCenter.x-label.x,boxCenter.y-label.y)<=170,
+   'Jing\'an label box stays in its local area: '+label.name);
+  assert.ok(label.box.left>=0&&label.box.right<=552&&label.box.top>=0&&label.box.bottom<=547);
+  for(const other of jinganLabels.slice(index+1))
+   assert.ok(label.box.right<=other.box.left||label.box.left>=other.box.right||label.box.bottom<=other.box.top||label.box.top>=other.box.bottom,
+    'Jing\'an top labels never overlap: '+label.name+' / '+other.name);
+ }
+ const joy=jinganLabels.find(label=>label.name==='上海静安大悦城');
+ const joyMarker=ownMarker('上海静安大悦城');
+ const minhangMarker=ownMarker('闵行观测点');
+ if(minhangMarker){
+  const joyCenter={x:(joy.box.left+joy.box.right)/2,y:(joy.box.top+joy.box.bottom)/2};
+  assert.ok(Math.hypot(joyCenter.x-joyMarker.x,joyCenter.y-joyMarker.y)<Math.hypot(joyCenter.x-minhangMarker.x,joyCenter.y-minhangMarker.y),
+   'Jing\'an Joy City label stays closer to Jing\'an than to Minhang');
+ }
+ const pngMain=recordingCanvas();
+ const pngMarkers=drawShanghaiMap(pngMain,boundaries,landmarks,jinganPlaces,{
+  view:'center',v3:true,districtLabels:[],detailDotRadius:5.6,pixelRatio:2,
+ });
+ assert.equal(pngMain._logicalWidth,590,'Shanghai PNG centre canvas keeps its projection width');
+ assert.equal(pngMain._logicalHeight,547,'Shanghai PNG centre canvas keeps its projection height');
+ const drawScale=Math.min(1032/pngMain.width,960/pngMain.height);
+ const drawWidth=pngMain.width*drawScale,drawHeight=pngMain.height*drawScale;
+ const mapRect={x:24+(1032-drawWidth)/2,y:105+(960-drawHeight)/2,width:drawWidth,height:drawHeight};
+ const pngLabelCanvas=recordingCanvas();
+ const pngLabelResult=v3DrawShanghaiTopLabels(pngLabelCanvas.getContext('2d'),pngMarkers,{
+  mapRect,logicalWidth:pngMain._logicalWidth,logicalHeight:pngMain._logicalHeight,districtLabels:[],
+  avoidRects:[{x:mapRect.x+mapRect.width-244,y:mapRect.y-2,width:250,height:250}],onlyRanked:true,limit:5,labelScale:1,
+ });
+ assert.equal(pngLabelResult.labels.length,5,'Shanghai PNG export labels only the same top five place ranks as the page');
+ assert.deepEqual(pngLabelResult.labels.map(label=>label.name),jinganPlaces.slice(0,5).map(place=>place.name));
+ const pngScale=mapRect.width/pngMain._logicalWidth;
+ for(const [index,label] of pngLabelResult.labels.entries()){
+  const marker=pngMarkers.find(point=>point.name===label.name);
+  assert.ok(marker,label.name+' PNG label keeps its marker');
+  const expected={x:mapRect.x+marker.x*pngScale,y:mapRect.y+marker.y*pngScale};
+  assert.ok(Math.abs(label.x-expected.x)<0.01&&Math.abs(label.y-expected.y)<0.01,'Shanghai PNG label leader starts at its projected marker: '+label.name);
+  const cx=(label.box.left+label.box.right)/2,cy=(label.box.top+label.box.bottom)/2;
+  assert.ok(Math.hypot(cx-expected.x,cy-expected.y)<=170,'Shanghai PNG label stays near its marker: '+label.name);
+  assert.ok(label.box.left>=mapRect.x&&label.box.right<=mapRect.x+mapRect.width&&label.box.top>=mapRect.y&&label.box.bottom<=mapRect.y+mapRect.height);
+  assert.ok(label.leaderEnd.x>=label.box.left&&label.leaderEnd.x<=label.box.right&&label.leaderEnd.y>=label.box.top&&label.leaderEnd.y<=label.box.bottom);
+  for(const other of pngLabelResult.labels.slice(index+1))
+   assert.ok(label.box.right<=other.box.left||label.box.left>=other.box.right||label.box.bottom<=other.box.top||label.box.top>=other.box.bottom,
+    'Shanghai PNG labels never overlap: '+label.name+' / '+other.name);
+ }
 }
 
 // ---------- Aggregation: same-period vs whole-year deltas (synthetic data) ----------

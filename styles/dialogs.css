@@ -172,9 +172,6 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
  overflow-y: auto;
  overscroll-behavior: contain;
 }
-#partner-detail-body .partner-detail-section .partner-more {
- flex: none;
-}
 .partner-place-count {
  flex: none;
  color: var(--muted);
@@ -191,7 +188,15 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
  text-align: start;
 }
 .partner-detail-section .partner-more {
- margin-top: var(--space-2);
+ width: 100%;
+ min-height: var(--control-compact);
+ margin: 0;
+ padding: 4px 10px;
+ border: 0;
+ background: transparent;
+ color: var(--accent);
+ font-size: var(--annotation-font);
+ font-weight: 600;
 }
 @media (max-height: 540px) {
  #partner-detail-dialog[open] {
@@ -207,7 +212,7 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
  }
  #partner-detail-body .partner-detail-section .partner-more {
   min-height: 32px;
-  margin-top: var(--space-1);
+  margin: 0;
  }
 }
 .places-detail-events {
@@ -267,21 +272,25 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
  color: var(--deep);
 }
 .visit-scope {
- display: grid;
+ display: inline-grid;
  grid-template-columns: repeat(2, minmax(0, 1fr));
- gap: 4px;
+ gap: 2px;
  flex: none;
+ width: max-content;
+ max-width: 100%;
  background: var(--selection-track);
  border-radius: var(--radius-pill);
- padding: 4px;
+ padding: 2px;
 }
 .visit-scope button {
  background: none;
  border: none;
- padding: 4px;
+ border-radius: var(--radius-pill);
+ padding: 0 10px;
  font-size: var(--control-font);
  font-variant-numeric: tabular-nums;
  min-height: var(--control-compact);
+ line-height: 1.2;
  white-space: nowrap;
 }
 .visit-scope [aria-pressed='true'] {
@@ -292,11 +301,11 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
 .places-detail-summary {
  display: flex;
  align-items: center;
- justify-content: space-between;
+ justify-content: flex-start;
  flex-wrap: wrap;
- gap: var(--space-1) var(--space-2);
+ gap: 4px 6px;
  min-width: 0;
- padding: var(--space-2) 0;
+ padding: 4px 0;
 }
 .places-detail-counts {
  flex: 1 1 8rem;
@@ -307,8 +316,40 @@ html[data-mobile-source] [data-rule-toggle]:disabled {
  padding: 0;
  text-align: left;
 }
+.places-detail-range {
+ display: inline;
+ flex: 0 1 auto;
+ min-width: 0;
+ max-width: 100%;
+ margin: 0;
+ padding: 0;
+ border: 0;
+ background: transparent;
+ color: var(--deep);
+ font-size: var(--app-font-size);
+ font-weight: 600;
+ font-variant-numeric: tabular-nums;
+ line-height: 1.5;
+ text-align: left;
+ white-space: normal;
+ overflow-wrap: anywhere;
+}
+@media (max-width: 340px) {
+ :is(#place-detail-body, #partner-detail-body).place-detail-body {
+  padding-inline-start: 2px;
+ }
+ .places-detail-summary {
+  gap: 4px;
+ }
+ .places-detail-summary .visit-scope {
+  gap: 1px;
+ }
+ .places-detail-summary .visit-scope button {
+  padding-inline: 2px;
+ }
+}
 .places-detail-summary .visit-scope {
- margin-inline-start: auto;
+ margin: 0;
 }
 .places-detail-events .places-events {
  max-height: min(42vh, 320px);

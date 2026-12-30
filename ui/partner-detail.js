@@ -23,6 +23,7 @@ export function createPartnerDetail({
  savePartnerAliases = async () => {},
 }) {
  const PARTNER_EVENT_PAGE = 50;
+ const PARTNER_PLACE_PAGE = 50;
  function partnerDetailModel(name, rows, mergeSameDay = false) {
   const matched = [];
   const match = criterion('person', name);
@@ -100,8 +101,16 @@ export function createPartnerDetail({
  function partnerMoreHtml(model) {
   if (model.events.length <= partnerEventLimit) return '';
   return (
-   '<button type="button" class="partner-more" data-partner-more aria-controls="partner-events-list">加载更多事件（剩余 ' +
+   '<button type="button" class="partner-more" data-partner-more="events" aria-controls="partner-events-list">加载更多事件（剩余 ' +
    E(model.events.length - partnerEventLimit) +
+   '）</button>'
+  );
+ }
+ function partnerPlaceMoreHtml(model) {
+  if (model.places.length <= partnerPlaceLimit) return '';
+  return (
+   '<button type="button" class="partner-more" data-partner-more="places" aria-controls="partner-places-list">加载更多地点（剩余 ' +
+   E(model.places.length - partnerPlaceLimit) +
    '）</button>'
   );
  }
@@ -111,7 +120,10 @@ export function createPartnerDetail({
   const rangeText = rangeStart && rangeEnd ? rangeStart + ' 至 ' + rangeEnd : '';
 
   const placesHtml = model.places.length
-   ? model.places.map((place, index) => partnerPlaceRowHtml(place, index)).join('')
+   ? model.places
+      .slice(0, Math.min(partnerPlaceLimit, model.places.length))
+      .map((place, index) => partnerPlaceRowHtml(place, index))
+      .join('')
    : emptyState({ icon: 'place', text: '没有共同地点' });
   const eventsHtml = model.events.length
    ? partnerEventRowsHtml(model, 0, Math.min(partnerEventLimit, model.events.length))
@@ -126,8 +138,8 @@ export function createPartnerDetail({
    '</h4></div>' +
    '<div class="places-events" id="partner-events-list" data-partner-list="events">' +
    eventsHtml +
-   '</div>' +
    partnerMoreHtml(model) +
+   '</div>' +
    '</section>' +
    '<section class="places-detail-events partner-detail-section" aria-labelledby="partner-places-title">' +
    '<div class="partner-detail-section-head"><h4 class="places-related-heading" id="partner-places-title">' +
@@ -136,6 +148,7 @@ export function createPartnerDetail({
    '</h4></div>' +
    '<div class="places-events" id="partner-places-list" data-partner-list="places">' +
    placesHtml +
+   partnerPlaceMoreHtml(model) +
    '</div></section></div>'
   );
  }
@@ -144,6 +157,7 @@ export function createPartnerDetail({
  let partnerDetailScope = null;
  let partnerDetailScopeKey = 'current';
  let partnerEventLimit = PARTNER_EVENT_PAGE;
+ let partnerPlaceLimit = PARTNER_PLACE_PAGE;
  function partnerScopeSource() {
   if (partnerDetailScopeKey === 'all') return { rows: allCountedRows() };
   return partnerDetailScope ? { rows: partnerDetailScope.rows || [] } : null;
@@ -187,6 +201,7 @@ export function createPartnerDetail({
    onChange: (key) => {
     partnerDetailScopeKey = key;
     partnerEventLimit = PARTNER_EVENT_PAGE;
+    partnerPlaceLimit = PARTNER_PLACE_PAGE;
     const models = partnerDetailModels(partnerDetailName, Boolean($('merge-same-day')?.checked));
     renderPartnerDetailBody(key === 'all' ? models.all : models.current, { preserveScroll: true });
    },
@@ -221,31 +236,51 @@ export function createPartnerDetail({
   for (const button of body.querySelectorAll?.('[data-partner-event]') || []) {
    bindEventButton(button, model);
   }
-  const more = body.querySelector?.('[data-partner-more]');
-  if (more) {
+  const bindMore = (kind, model) => {
+   const more = body.querySelector?.('[data-partner-more="' + kind + '"]');
+   if (!more) return;
    more.onclick = () => {
-    const list = body.querySelector?.('[data-partner-list="events"]');
+    const list = body.querySelector?.(
+     kind === 'events' ? '[data-partner-list="events"]' : '[data-partner-list="places"]',
+    );
     if (!list) return;
     const hadFocus = document.activeElement === more;
-    const previousLimit = partnerEventLimit;
-    const nextLimit = Math.min(model.events.length, previousLimit + PARTNER_EVENT_PAGE);
+    const items = kind === 'events' ? model.events : model.places;
+    const page = kind === 'events' ? PARTNER_EVENT_PAGE : PARTNER_PLACE_PAGE;
+    const previousLimit = kind === 'events' ? partnerEventLimit : partnerPlaceLimit;
+    const nextLimit = Math.min(items.length, previousLimit + page);
     const scrollTop = list.scrollTop;
-    list.insertAdjacentHTML('beforeend', partnerEventRowsHtml(model, previousLimit, nextLimit));
-    const fresh = [...list.querySelectorAll('[data-partner-event]')].filter(
-     (button) => Number(button.dataset.partnerEvent) >= previousLimit,
-    );
-    for (const button of fresh) bindEventButton(button, model);
-    partnerEventLimit = nextLimit;
+    const html =
+     kind === 'events'
+      ? partnerEventRowsHtml(model, previousLimit, nextLimit)
+      : model.places
+         .slice(previousLimit, nextLimit)
+         .map((place, offset) => partnerPlaceRowHtml(place, previousLimit + offset))
+         .join('');
+    more.insertAdjacentHTML('beforebegin', html);
+    const key = kind === 'events' ? 'partnerEvent' : 'partnerPlace';
+    const fresh = [
+     ...(list.querySelectorAll?.(kind === 'events' ? '[data-partner-event]' : '[data-partner-place]') || []),
+    ].filter((button) => Number(button.dataset[key]) >= previousLimit);
+    for (const button of fresh) {
+     if (kind === 'events') bindEventButton(button, model);
+     else bindPlaceButton(button, model);
+    }
+    if (kind === 'events') partnerEventLimit = nextLimit;
+    else partnerPlaceLimit = nextLimit;
     list.scrollTop = scrollTop;
-    if (model.events.length > partnerEventLimit) {
-     more.textContent = '加载更多事件（剩余 ' + (model.events.length - partnerEventLimit) + '）';
+    if (items.length > nextLimit) {
+     more.textContent =
+      (kind === 'events' ? '加载更多事件（剩余 ' : '加载更多地点（剩余 ') + (items.length - nextLimit) + '）';
      if (hadFocus) more.focus?.({ preventScroll: true });
     } else {
      more.remove();
      if (hadFocus) fresh[0]?.focus?.({ preventScroll: true });
     }
    };
-  }
+  };
+  bindMore('events', model);
+  bindMore('places', model);
   const restoreScroll = () => {
    const events = body.querySelector?.('[data-partner-list="events"]');
    const places = body.querySelector?.('[data-partner-list="places"]');
@@ -281,6 +316,7 @@ export function createPartnerDetail({
    Boolean(source)
   ) {
    partnerEventLimit = PARTNER_EVENT_PAGE;
+   partnerPlaceLimit = PARTNER_PLACE_PAGE;
   }
   const mergeSameDay = Boolean($('merge-same-day')?.checked);
   const models = partnerDetailModels(name, mergeSameDay);
@@ -305,6 +341,7 @@ export function createPartnerDetail({
   partnerDetailScope = null;
   partnerDetailScopeKey = 'current';
   partnerEventLimit = PARTNER_EVENT_PAGE;
+  partnerPlaceLimit = PARTNER_PLACE_PAGE;
   restoreFocus(partnerDetailTrigger);
   partnerDetailTrigger = null;
  };
@@ -433,6 +470,7 @@ export function createPartnerDetail({
   refresh() {
    if (!$('partner-detail-dialog')?.open || !partnerDetailName) return;
    partnerEventLimit = PARTNER_EVENT_PAGE;
+   partnerPlaceLimit = PARTNER_PLACE_PAGE;
    const mergeSameDay = Boolean($('merge-same-day')?.checked);
    const models = partnerDetailModels(partnerDetailName, mergeSameDay);
    renderPartnerDetailBody(partnerDetailScopeKey === 'all' ? models.all : models.current);

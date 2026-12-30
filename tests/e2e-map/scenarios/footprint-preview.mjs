@@ -323,9 +323,8 @@ export async function runFootprintPreview(ctx) {
   assert.ok(await canvas.evaluate(node=>node.toDataURL())===previewImage,'theme changes keep the exported palette');
   // Privacy toggles regenerate all three cards: old pixels must differ from the
   // normal export, and the downloaded private PNGs match the regenerated canvas.
+  assert.equal(await page.locator('#report-hide-partners, #report-hide-partners-option').count(),0,'ineffective partner-name toggle stays removed from the PNG preview');
   await page.locator('#report-hide-places').check();
-  await previewReady(page,1080,1080,'上海足迹');
-  await page.locator('#report-hide-partners').check();
   await previewReady(page,1080,1080,'上海足迹');
   const savePrivateSlide=async(name)=>{
    const pngPending=page.waitForEvent('download');
@@ -428,9 +427,16 @@ export async function runFootprintPreview(ctx) {
     return {name,bytes};
    };
    const labels=['数据洞察','全国足迹','上海足迹'];
-   await previewReady(page,1080,1080,'数据洞察');
-   assert.equal(await page.locator('#report-preview-position').textContent(),'数据洞察 1/3','page indicator includes the image name');
-   if(shotsEnabled)await capture(page,'preview-402');
+    await previewReady(page,1080,1080,'数据洞察');
+    assert.equal(await page.locator('#report-preview-position').textContent(),'数据洞察 1/3','page indicator includes the image name');
+    const navCenters=await page.evaluate(()=>{
+     const center=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return (r.top+r.bottom)/2;};
+     const position=document.querySelector('#report-preview-position');
+     return {prev:center('#report-preview-prev'),position:center('#report-preview-position'),next:center('#report-preview-next'),marginTop:getComputedStyle(position).marginTop};
+    });
+    assert.ok(Math.abs(navCenters.position-navCenters.prev)<=0.5&&Math.abs(navCenters.position-navCenters.next)<=0.5,'bottom 数据洞察 1/3 indicator centers vertically with the arrows: '+JSON.stringify(navCenters));
+    assert.equal(navCenters.marginTop,'0px','bottom indicator removes the default small margin');
+    if(shotsEnabled)await capture(page,'preview-402');
    for(let index=0;index<3;index++){
     const label=labels[index];
     if(index>0){

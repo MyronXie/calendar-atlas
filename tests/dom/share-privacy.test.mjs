@@ -8,7 +8,6 @@ const window = setupDom(`
   <select id="report-preview-layout"></select>
   <fieldset id="trip-share-options" hidden>
    <label><input id="trip-share-people" type="checkbox">同伴</label>
-   <label id="report-hide-partners-option" hidden><input id="report-hide-partners" type="checkbox">隐藏同伴姓名</label>
    <label id="report-hide-places-option" hidden><input id="report-hide-places" type="checkbox">隐藏精确地点</label>
   </fieldset>
   <button id="report-share" hidden></button>
@@ -33,7 +32,6 @@ const { openReportPreview, prepareReportPreview } = createReportPreview({ $, cle
 const image = $('report-preview-image');
 const status = $('report-preview-status');
 const save = $('report-preview-save');
-const hidePartners = $('report-hide-partners');
 const hidePlaces = $('report-hide-places');
 
 async function until(ready, description) {
@@ -55,7 +53,6 @@ function closeDialog() {
 }
 
 test('annual privacy defaults off and reuses the shared preview fieldset', async () => {
- hidePartners.checked = true;
  hidePlaces.checked = true;
  await openReportPreview('回顾 PNG 预览', false, () =>
   prepareReportPreview(
@@ -69,10 +66,9 @@ test('annual privacy defaults off and reuses the shared preview fieldset', async
  );
  await until(() => image.querySelector('canvas'), 'first slide');
  assert.equal($('trip-share-options').hidden, false, 'annual preview shows the existing option fieldset');
- assert.equal($('report-hide-partners-option').hidden, false);
+ assert.equal($('report-hide-partners-option'), null, 'ineffective partner-name toggle is removed');
  assert.equal($('report-hide-places-option').hidden, false);
  assert.equal($('trip-share-people').closest('label').hidden, true, 'trip-only options hide for annual');
- assert.equal(hidePartners.checked, false, 'opening resets partner privacy to the normal export');
  assert.equal(hidePlaces.checked, false, 'opening resets place privacy to the normal export');
  closeDialog();
  await openReportPreview('行程 PNG 预览', true, () =>
@@ -82,7 +78,6 @@ test('annual privacy defaults off and reuses the shared preview fieldset', async
   ),
  );
  assert.equal($('trip-share-options').hidden, false);
- assert.equal($('report-hide-partners-option').hidden, true);
  assert.equal($('report-hide-places-option').hidden, true);
  assert.equal($('trip-share-people').closest('label').hidden, false);
  closeDialog();
@@ -118,7 +113,6 @@ test('privacy toggles clear old images immediately, pass current flags and disca
   ),
  );
  await until(() => image.querySelector('canvas[data-tag="old"]'), 'normal export');
- assert.equal(calls[0].privacy.hidePartners, false);
  assert.equal(calls[0].privacy.hidePlaces, false);
 
  hidePlaces.checked = true;
@@ -128,14 +122,12 @@ test('privacy toggles clear old images immediately, pass current flags and disca
  assert.match(status.textContent, /正在.*生成预览/);
  await until(() => calls.length >= 2, 'second render request');
  assert.equal(calls[1].privacy.hidePlaces, true);
- assert.equal(calls[1].privacy.hidePartners, false);
 
- hidePartners.checked = true;
- hidePartners.dispatchEvent(new window.Event('change', { bubbles: true }));
+ hidePlaces.checked = false;
+ hidePlaces.dispatchEvent(new window.Event('change', { bubbles: true }));
  assert.equal(image.querySelector('canvas'), null, 'second toggle again clears the visible slide');
  await until(() => image.querySelector('canvas[data-tag="new"]'), 'latest private export');
- assert.equal(calls.at(-1).privacy.hidePlaces, true);
- assert.equal(calls.at(-1).privacy.hidePartners, true);
+ assert.equal(calls.at(-1).privacy.hidePlaces, false);
  releases.forEach((release) => release());
  await new Promise((resolve) => setTimeout(resolve, 30));
  assert.equal(image.querySelectorAll('canvas').length, 1);
@@ -168,7 +160,7 @@ test('wide preview renders all three cards with the same privacy flags and downl
   );
   await until(() => image.querySelectorAll('.annual-slide-card canvas').length === 3, 'three cards');
   assert.deepEqual(calls.map((entry) => entry.layout), ['card', 'national', 'shanghai']);
-  assert.ok(calls.every((entry) => !entry.privacy.hidePartners && !entry.privacy.hidePlaces));
+  assert.ok(calls.every((entry) => entry.privacy.hidePlaces === false));
   assert.equal(save.disabled, false);
   hidePlaces.checked = true;
   hidePlaces.dispatchEvent(new window.Event('change', { bubbles: true }));

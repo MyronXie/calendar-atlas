@@ -205,3 +205,46 @@ test('partner detail pages events at 50 rows, keeps full counts, resets on scope
  assert.match(body.innerHTML,/相关事件：<\/strong>60件<\/h4>/);
  assert.equal(more()?.textContent,'加载更多事件（剩余 10）');
 });
+
+test('partner related events and places page inside their own list rows without extra sections',async()=>{
+ const {createPartnerDetail}=await import('../../ui/partner-detail.js');
+ const rows=Array.from({length:60},(_,i)=>{
+  const place='分页地点'+i;
+  const event=makeEvent('分页活动'+i,['Alice'],[place],new Date(2026,0,1+i,10));
+  return {event,day:day(2026,1,1+i),places:[place]};
+ });
+ const ui=createPartnerDetail({
+  $:id=>document.getElementById(id),
+  allCountedRows:()=>rows,
+  currentCountedRows:()=>rows,
+  showAnnualPlace(){},
+  showEventDetails(){},eventDetail:{close(){}},filterFromEventDetail(){},setEntityFilter(){},
+ });
+ ui.openPartnerDetails('Alice');
+ const body=document.getElementById('partner-detail-body');
+ const events=body.querySelector('#partner-events-list');
+ const places=body.querySelector('#partner-places-list');
+ const eventMore=()=>events.querySelector('[data-partner-more="events"]');
+ const placeMore=()=>places.querySelector('[data-partner-more="places"]');
+ assert.equal(events.querySelectorAll('[data-partner-event]').length,50,'events keep the first 50-row page');
+ assert.equal(places.querySelectorAll('[data-partner-place]').length,50,'related places render their own first 50-row page');
+ assert.equal(eventMore()?.textContent,'加载更多事件（剩余 10）');
+ assert.equal(placeMore()?.textContent,'加载更多地点（剩余 10）');
+ assert.equal(eventMore()?.parentElement,events,'event load-more sits inside the event list');
+ assert.equal(placeMore()?.parentElement,places,'place load-more sits inside the place list');
+ assert.equal(eventMore()?.previousElementSibling?.querySelector('[data-partner-event]')!==null,true,'event load-more follows the event rows');
+ assert.equal(placeMore()?.previousElementSibling?.querySelector('[data-partner-place]')!==null,true,'place load-more follows the place rows');
+ assert.equal(body.querySelectorAll('section > [data-partner-more]').length,0,'load-more buttons stay out of section height');
+ events.scrollTop=31;
+ eventMore().onclick();
+ assert.equal(events.querySelectorAll('[data-partner-event]').length,60,'event load-more appends the remaining rows in place');
+ assert.equal(eventMore(),null,'event load-more disappears once exhausted');
+ assert.equal(events.scrollTop,31,'event load-more preserves the list scroll');
+ places.scrollTop=27;
+ placeMore().onclick();
+ assert.equal(places.querySelectorAll('[data-partner-place]').length,60,'place load-more appends the remaining rows in place');
+ assert.equal(placeMore(),null,'place load-more disappears once exhausted');
+ assert.equal(places.scrollTop,27,'place load-more preserves the list scroll');
+ body.querySelector('[data-partner-scope="all"]').onclick();
+ assert.equal(body.querySelectorAll('#partner-places-list [data-partner-place]').length,50,'scope switch resets place paging');
+});
