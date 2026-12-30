@@ -655,12 +655,12 @@ export function createAnnualReview(deps) {
      if (layout === 'shanghai' && report.shanghaiPoints?.length) {
       shanghai = { main: document.createElement('canvas'), locator: document.createElement('canvas') };
       const mapPoints = shareOptions.hidePlaces ? [] : report.shanghaiPoints;
-     const shanghaiOptions = {
-      includeChongming: reviewMapOptions.includeChongming,
-      innerRing: reviewMapOptions.innerRing,
-      aggregate: false,
-      topPlaces,
-      palette: annualV3Palette('shanghai'),
+      const shanghaiOptions = {
+       includeChongming: reviewMapOptions.includeChongming,
+       innerRing: reviewMapOptions.innerRing,
+       aggregate: false,
+       topPlaces,
+       palette: annualV3Palette('shanghai'),
        pixelRatio: 2,
        quietBase: false,
        v3: true,
