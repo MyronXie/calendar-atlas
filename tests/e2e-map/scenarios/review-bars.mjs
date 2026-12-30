@@ -82,11 +82,34 @@ export async function runReviewBars(ctx) {
        nameColor:nameStyle?.color||'',
       };
      })),
-     rest:await review.locator('#annual-detail .annual-bar-more-item').evaluateAll(nodes=>nodes.map(node=>({
-      text:node.innerText.trim(),
-      title:node.getAttribute('title')||'',
-      aria:node.getAttribute('aria-label')||'',
-      icon:node.querySelector('use')?.getAttribute('href')||'',
+     rest:await review.locator('#annual-detail .annual-bar-more-item').evaluateAll(nodes=>nodes.map(node=>{
+      const style=getComputedStyle(node),rect=node.getBoundingClientRect(),icon=node.querySelector('svg');
+      return {
+       rank:Number(node.dataset.categoryRank),
+       cls:node.className,
+       top:node.classList.contains('is-top'),
+       text:node.innerText.trim(),
+       title:node.getAttribute('title')||'',
+       aria:node.getAttribute('aria-label')||'',
+       icon:node.querySelector('use')?.getAttribute('href')||'',
+       fontSize:style.fontSize,
+       fontWeight:style.fontWeight,
+       color:style.color,
+       background:style.backgroundColor,
+       padding:[style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft].join(' '),
+       width:+rect.width.toFixed(2),
+       height:+rect.height.toFixed(2),
+       iconWidth:icon?+icon.getBoundingClientRect().width.toFixed(2):0,
+       iconHeight:icon?+icon.getBoundingClientRect().height.toFixed(2):0,
+       fits:node.scrollWidth<=node.clientWidth+1,
+      };
+     })),
+     order:await review.locator('#annual-detail [data-annual-category]').evaluateAll(nodes=>nodes.map(node=>({
+      rank:Number(node.dataset.categoryRank),
+      top:node.classList.contains('is-top'),
+      text:node.innerText.replace(/\s+/g,' ').trim(),
+      title:node.getAttribute('title')||node.querySelector('.annual-category-name')?.getAttribute('title')||'',
+      aria:node.getAttribute('aria-label')||node.querySelector('.sr-only')?.textContent.trim()||'',
      }))),
      bars:await review.locator('#annual-detail .annual-bars, #annual-detail .annual-bar, #annual-detail .annual-bar-stem').count(),
      size:await review.locator('#annual-detail .annual-category-rank').evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth})),
@@ -106,28 +129,36 @@ export async function runReviewBars(ctx) {
     });
     const assertCategoryRank=async(expectedTotal,label)=>{
      const rank=await readCategories();
-     const viewport=review.viewportSize();
-     const expectedFeatured=Math.min(viewport.width<=650?6:7,expectedTotal);
-     assert.equal(rank.items.length,expectedFeatured,label+' keeps up to seven category rows, or six on narrow screens');
+     const expectedTop=Math.min(3,expectedTotal);
+     assert.equal(rank.items.length,expectedTop,label+' keeps only the top three featured categories');
      assert.deepEqual(rank.items.map(item=>item.rank),rank.items.map((_,index)=>index+1),label+' keeps the original category order');
      assert.ok(rank.items.every((item,index)=>item.top===(index<3)),label+' emphasizes only the first three');
-     if(rank.items.length>3)
-      assert.ok(rank.items.slice(0,3).every(item=>item.size>rank.items[3].size),label+' top three use a larger font');
      assert.ok(rank.items.every(item=>item.icon&&item.name&&/^\d+$/.test(item.value)&&item.sr===item.name+' '+item.value&&item.fits),label+' category rows show icon, name, count and full accessible label without overflow');
      assert.ok(rank.items.every(item=>item.title===item.name),label+' category names keep full title hints');
-     assert.ok(rank.items.slice(0,7).every(item=>item.nameColor===rank.deep),label+' first seven category names use the deep text colour');
+     assert.ok(rank.items.every(item=>item.nameColor===rank.deep),label+' featured category names use the deep text colour');
      assert.ok(rank.items.every(item=>item.nameLines>=1&&item.whiteSpace==='normal'),label+' category names can wrap instead of truncating');
      assert.ok(rank.items.every(item=>Math.abs(item.iconCenter-item.nameCenter)<=1.5&&Math.abs(item.valueCenter-item.nameCenter)<=1.5),label+' category icon, name and value align vertically on one row');
      assert.ok(rank.items.every(item=>item.iconRight<=item.nameRight+1&&item.nameRight<=item.valueLeft+1),label+' category icon, name and value do not overlap');
      assert.ok(rank.items.every((item,index)=>rank.items.slice(index+1).every(other=>
       item.boxBottom<=other.boxTop+1||item.right<=other.left+1||other.boxBottom<=item.boxTop+1||other.right<=item.left+1)),label+' category items never overlap');
-     assert.equal(rank.rest.length,Math.max(0,expectedTotal-expectedFeatured),label+' keeps the remainder compact');
-     assert.ok(rank.rest.every(item=>item.text===item.title.match(/\d+$/)?.[0]&&item.title===item.aria&&/\d+$/.test(item.title)&&/[^\d]/.test(item.title)&&item.icon.startsWith('#icon-activity-')),label+' compact categories show only the icon and count while keeping full labels');
+     assert.equal(rank.rest.length,Math.max(0,expectedTotal-expectedTop),label+' keeps the remainder compact');
+     assert.deepEqual(rank.rest.map(item=>item.rank),Array.from({length:Math.max(0,expectedTotal-expectedTop)},(_,index)=>index+4),label+' keeps ranks 4 and later in their original order');
+     assert.ok(rank.rest.every(item=>item.text===item.title.match(/\d+$/)?.[0]&&item.title===item.aria&&/\d+$/.test(item.title)&&/[^\d]/.test(item.title)&&item.icon.startsWith('#icon-activity-')&&item.fits),label+' compact categories show only the icon and count while keeping full labels');
+     assert.ok(rank.rest.every(item=>!item.top&&!item.cls.includes('annual-category-item')),label+' ranks four and later are not featured');
+     if(rank.rest.length>1){
+      const base=rank.rest[0];
+      for(const key of ['fontSize','fontWeight','color','background','padding','height','iconWidth','iconHeight'])
+       assert.ok(rank.rest.every(item=>item[key]===base[key]),label+' ranks four to eight match rank nine and later for '+key);
+      assert.ok(rank.rest.slice(0,5).every(item=>item.rank>=4&&item.rank<=8),label+' covers ranks four through eight consistently');
+     }
+     const expectedOrder=Array.from({length:expectedTotal},(_,index)=>index+1);
+     assert.deepEqual(rank.order.map(item=>item.rank),expectedOrder,label+' keeps every category in original rank order');
+     assert.ok(rank.order.slice(0,expectedTop).every(item=>item.top&&item.title&&item.aria),label+' top category labels stay complete');
      assert.equal(rank.bars,0,label+' category ranking keeps no bar chart or proportional stems');
      assert.ok(rank.size.scroll<=rank.size.client+1,label+' category ranking does not overflow horizontally');
      assert.ok(rank.gap>=10,label+' category columns keep breathing room');
      assert.ok(rank.rowGap<=1,label+' category rows add no extra vertical gap');
-     if(rank.rest.length)assert.ok(rank.moreMargin<=4,label+' compact remainder sits close to the second row');
+     if(rank.rest.length)assert.ok(rank.moreMargin<=4,label+' compact remainder sits close to the top row');
      return rank;
     };
     let bars;
@@ -329,7 +360,84 @@ export async function runReviewBars(ctx) {
     const mobileRank=await assertCategoryRank(12,'mobile');
     assert.equal(new Set(mobileRank.items.map(item=>item.name)).size,mobileRank.items.length,'mobile category rows are distinct');
     assert.ok(mobileRank.items.every(item=>categoryLabels.has(item.name)),'mobile category rows use activity labels');
-    await review.locator('#annual-months button').first().click();
+    // Category expansion sits directly under its own category, before the next one.
+    for(const rank of [1,3,4,8,9]){
+     const trigger=review.locator(`#annual-detail [data-category-rank="${rank}"]`);
+     if(await review.locator('#annual-drilldown').isVisible()){
+      await review.locator('#annual-detail .annual-trigger-active').click();
+      await review.waitForFunction(()=>document.querySelector('#annual-drilldown')?.hidden===true);
+     }
+     await trigger.scrollIntoViewIfNeeded();
+     await trigger.click();
+     await review.waitForFunction(()=>document.querySelector('#annual-drilldown')?.hidden===false);
+     const placement=await review.evaluate(rank=>{
+      const trigger=document.querySelector(`#annual-detail [data-category-rank="${rank}"]`);
+      const panel=document.querySelector('#annual-drilldown');
+      const all=[...document.querySelectorAll('#annual-detail [data-annual-category]')];
+      const next=all[all.indexOf(trigger)+1]||null;
+      const triggerBox=trigger.getBoundingClientRect(),panelBox=panel.getBoundingClientRect(),nextBox=next?.getBoundingClientRect()||null;
+      return {
+       prevIsTrigger:panel.previousElementSibling===trigger,
+       below:panelBox.top>=triggerBox.bottom-0.5,
+       beforeNext:next?Boolean(panel.compareDocumentPosition(next)&Node.DOCUMENT_POSITION_FOLLOWING)&&nextBox.top>=panelBox.bottom-0.5:true,
+       aria:trigger.getAttribute('aria-expanded'),
+       activeCount:document.querySelectorAll('#annual-detail .annual-trigger-active').length,
+       expandedCount:document.querySelectorAll('#annual-detail [data-annual-category][aria-expanded="true"]').length,
+       events:panel.querySelectorAll('[data-annual-inline-event]').length,
+       focusRank:Number(document.activeElement?.dataset?.categoryRank),
+      };
+     },rank);
+     assert.ok(placement.prevIsTrigger&&placement.below&&placement.beforeNext,'rank '+rank+' event list expands directly below its category before the next one');
+     assert.equal(placement.aria,'true','rank '+rank+' trigger reports expanded');
+     assert.equal(placement.activeCount,1,'rank '+rank+' keeps one highlighted trigger');
+     assert.equal(placement.expandedCount,1,'rank '+rank+' keeps one expanded trigger');
+     assert.ok(placement.events>0,'rank '+rank+' lists its events');
+     assert.equal(placement.focusRank,rank,'rank '+rank+' keeps focus on its trigger');
+    }
+    const rank1=review.locator('#annual-detail [data-category-rank="1"]');
+    const rank4=review.locator('#annual-detail [data-category-rank="4"]');
+    await review.locator('#annual-detail .annual-trigger-active').click();
+    await review.waitForFunction(()=>document.querySelector('#annual-drilldown')?.hidden===true);
+    await rank1.click();
+    await review.waitForFunction(()=>document.querySelector('#annual-drilldown')?.previousElementSibling?.dataset?.categoryRank==='1');
+    await rank4.click();
+    await review.waitForFunction(()=>document.querySelector('#annual-drilldown')?.previousElementSibling?.dataset?.categoryRank==='4');
+    const switched=await review.evaluate(()=>({
+     active:[...document.querySelectorAll('#annual-detail .annual-trigger-active')].map(node=>Number(node.dataset.categoryRank)),
+     expanded:[...document.querySelectorAll('#annual-detail [data-annual-category][aria-expanded="true"]')].map(node=>Number(node.dataset.categoryRank)),
+     previousRank:Number(document.querySelector('#annual-drilldown').previousElementSibling?.dataset?.categoryRank),
+     focusRank:Number(document.activeElement?.dataset?.categoryRank),
+     background:getComputedStyle(document.querySelector('#annual-drilldown')).backgroundColor,
+     nested:getComputedStyle(document.querySelector('#annual-drilldown .annual-inline-events')).backgroundColor,
+    }));
+    assert.deepEqual(switched.active,[4],'switching categories moves the highlighted trigger');
+    assert.deepEqual(switched.expanded,[4],'switching categories collapses the previous trigger');
+    assert.equal(switched.previousRank,4,'switching categories moves the event list under the new category');
+    assert.equal(switched.focusRank,4,'switching categories keeps focus on the new category');
+    assert.equal(switched.background,'rgb(255, 255, 255)','light review inline detail list uses a white surface');
+    assert.notEqual(switched.nested,switched.background,'nested event list uses a subtly distinct light surface');
+    await rank4.focus();
+    await review.keyboard.press('Escape');
+    await review.waitForFunction(()=>document.querySelector('#annual-drilldown')?.hidden===true);
+    const closedCategory=await review.evaluate(()=>({
+     focusRank:Number(document.activeElement?.dataset?.categoryRank),
+     expanded:document.querySelectorAll('#annual-detail [data-annual-category][aria-expanded="true"]').length,
+     active:document.querySelectorAll('#annual-detail .annual-trigger-active').length,
+     hidden:document.querySelector('#annual-drilldown').hidden,
+    }));
+    assert.deepEqual(closedCategory,{focusRank:4,expanded:0,active:0,hidden:true},'Escape closes the category list and returns focus with aria reset');
+    const firstMonthButton=review.locator('#annual-months .annual-month-bar').first();
+    if(await firstMonthButton.getAttribute('aria-pressed')!=='true')await firstMonthButton.click();
+    await review.locator('#annual-month-detail .annual-month-row').first().waitFor();
+    const lightMonthSurface=await review.evaluate(()=>({
+     detail:getComputedStyle(document.querySelector('#annual-month-detail')).backgroundColor,
+     events:getComputedStyle(document.querySelector('#annual-month-detail .annual-month-events')).backgroundColor,
+     text:getComputedStyle(document.querySelector('#annual-month-detail .annual-month-row')).color,
+     focusTarget:document.querySelector('#annual-month-detail .annual-month-event-title')?.getAttribute('aria-label')||'',
+    }));
+    assert.equal(lightMonthSurface.detail,'rgb(255, 255, 255)','light month detail list uses a white surface');
+    assert.notEqual(lightMonthSurface.events,lightMonthSurface.detail,'light month detail nests a very light neutral list surface');
+    assert.ok(lightMonthSurface.focusTarget,'month detail event titles keep their accessible names');
     const janEventRow=review.locator('#annual-month-detail .annual-month-row').first();
     const janTitleBox=await janEventRow.locator('[data-annual-month-event]').boundingBox();
     const janDateWidth=await janEventRow.locator('time').evaluate(node=>node.getBoundingClientRect().width);
@@ -341,9 +449,9 @@ export async function runReviewBars(ctx) {
     assert.ok(Math.abs(janDateWidth-decDateWidth)<0.5,'event date column keeps a uniform width');
     await review.locator('#annual-months button').nth(11).click();
     const restCategories=review.locator('#annual-detail .annual-bar-more');
-    assert.ok(await restCategories.isVisible(),'categories beyond rank seven keep a concise data list');
+    assert.ok(await restCategories.isVisible(),'categories beyond the top three keep a concise data list');
     assert.equal((await review.locator('#annual-detail .annual-side-module h4').first().textContent()).trim(),'类别排行','category ranking uses the concise heading');
-    assert.equal(await restCategories.locator('.annual-bar-more-item').count(),12-mobileRank.items.length,'remaining categories include every category outside the featured rows');
+    assert.equal(await restCategories.locator('.annual-bar-more-item').count(),12-mobileRank.items.length,'remaining categories include every category outside the top three');
     assert.doesNotMatch(await restCategories.textContent(),/其余/,'truncated categories drop the redundant lead-in');
     const eventsModuleText=await review.locator('#annual-detail .annual-side-module').first().textContent();
     const eventsAccessibleText=eventsModuleText+' '+mobileRank.rest.map(item=>item.aria).join(' ');
@@ -817,16 +925,18 @@ export async function runReviewBars(ctx) {
     assert.equal(compactDetail.tracks,1,'320px detail cards fall back to a single column');
     assert.equal(compactDetail.overflow,false,'320px detail cards do not overflow horizontally');
     const narrowRank=await assertCategoryRank(12,'320px');
-    assert.equal(narrowRank.items.length,6,'320px keeps ranks one to six featured categories');
+    assert.equal(narrowRank.items.length,3,'320px keeps ranks one to three featured categories');
     const narrowRest=review.locator('#annual-detail .annual-bar-more');
     assert.doesNotMatch(await narrowRest.textContent(),/其余/,'320px drops the remaining-category lead-in');
     const narrowRestItems=await narrowRest.locator('.annual-bar-more-item').evaluateAll(nodes=>nodes.map(node=>({
      text:node.innerText.trim(),
      title:node.getAttribute('title')||'',
      icon:Boolean(node.querySelector('use')),
+     rank:Number(node.dataset.categoryRank),
     })));
     assert.equal(narrowRestItems.length,12-narrowRank.items.length,'320px keeps the remaining category data compact');
     assert.ok(narrowRestItems.every(item=>item.text===item.title.match(/\d+$/)?.[0]&&item.icon),'320px compact categories show only the icon and count');
+    assert.deepEqual(narrowRestItems.map(item=>item.rank),Array.from({length:9},(_,index)=>index+4),'320px keeps ranks four to twelve in original order');
     assert.ok(await review.locator('#annual-detail .annual-performance-panel').isVisible(),'320px keeps the performance panel');
     assert.equal(await review.locator('#annual-detail .annual-detail-head, #annual-detail .annual-detail-change').count(),0,'320px drops visible detail heading and year-over-year note');
     assert.equal(await review.locator('#annual-detail').getAttribute('aria-labelledby'),'annual-detail-title','320px keeps the accessible detail name');
@@ -891,6 +1001,49 @@ export async function runReviewBars(ctx) {
      assert.equal(item.glyph,item.primary,item.name+' dark tab glyph follows the metric colour');
      assert.ok(item.contrast>=4.5,item.name+' dark tab number keeps readable contrast');
     }
+    await review.locator('[data-annual-stat="events"]').click();
+    const darkMonthButton=review.locator('#annual-months .annual-month-bar').first();
+    if(await darkMonthButton.getAttribute('aria-pressed')!=='true')await darkMonthButton.click();
+    await review.locator('#annual-month-detail .annual-month-row').first().waitFor();
+    const darkCategory=review.locator('#annual-detail [data-category-rank="4"]');
+    await darkCategory.click();
+    await review.waitForFunction(()=>document.querySelector('#annual-drilldown')?.hidden===false);
+    const darkSurfaces=await review.evaluate(()=>{
+     const sum=color=>(color.match(/\d+/g)||[]).slice(0,3).map(Number).reduce((a,b)=>a+b,0);
+     const detail=document.querySelector('#annual-month-detail');
+     const events=document.querySelector('#annual-month-detail .annual-month-events');
+     const row=document.querySelector('#annual-month-detail .annual-month-row');
+     const panel=document.querySelector('#annual-drilldown');
+     const nested=document.querySelector('#annual-drilldown .annual-inline-events');
+     return {
+      detailBg:getComputedStyle(detail).backgroundColor,
+      eventsBg:getComputedStyle(events).backgroundColor,
+      rowInk:getComputedStyle(row).color,
+      panelBg:getComputedStyle(panel).backgroundColor,
+      nestedBg:getComputedStyle(nested).backgroundColor,
+      panelInk:getComputedStyle(panel.querySelector('[data-annual-inline-event]')).color,
+     };
+    });
+    assert.ok(darkSurfaces.detailBg!=='rgb(255, 255, 255)'&&darkSurfaces.detailBg!=='rgba(0, 0, 0, 0)','dark month detail keeps a themed dark surface');
+    assert.notEqual(darkSurfaces.eventsBg,darkSurfaces.detailBg,'dark month detail keeps nested hierarchy');
+    assert.notEqual(darkSurfaces.nestedBg,darkSurfaces.panelBg,'dark inline list keeps nested hierarchy');
+    assert.ok((darkSurfaces.rowInk.match(/\d+/g)||[]).slice(0,3).map(Number).reduce((a,b)=>a+b,0)>420,'dark month detail text stays readable');
+    assert.ok((darkSurfaces.panelInk.match(/\d+/g)||[]).slice(0,3).map(Number).reduce((a,b)=>a+b,0)>420,'dark inline event text stays readable');
+    await darkCategory.click();
+    await review.waitForFunction(()=>document.querySelector('#annual-drilldown')?.hidden===true);
+    const chip=review.locator('#annual-detail .annual-bar-more-item').first();
+    await review.mouse.move(4,4);
+    await chip.focus();
+    const focusedChip=await chip.evaluate(node=>{
+     const style=getComputedStyle(node);
+     return { outlineWidth:style.outlineWidth, outlineColor:style.outlineColor, background:style.backgroundColor };
+    });
+    assert.ok(focusedChip.outlineWidth!=='0px'&&focusedChip.outlineColor!=='rgba(0, 0, 0, 0)','category chip keeps a visible keyboard focus ring');
+    await chip.hover();
+    const hoveredChip=await chip.evaluate(node=>getComputedStyle(node).backgroundColor);
+    assert.notEqual(hoveredChip,focusedChip.background,'category chip keeps a visible hover state');
+    await review.locator('[data-annual-stat="events"]').click();
+    await review.waitForFunction(()=>document.querySelector('#annual-overview')?.hidden===false);
     await review.locator('#annual-year-select').selectOption('range');
     await review.locator('#annual-range-from').fill('2023-12-31');
     await review.locator('#annual-range-to').fill('2024-01-31');

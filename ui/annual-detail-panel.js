@@ -82,9 +82,7 @@ export function createAnnualDetailPanel({
   const details = report.details || {};
   const categoryRankingHtml = (rows) => {
    const top = rows.slice(0, 3);
-   const narrowCategoryLayout = typeof window !== 'undefined' && window.innerWidth <= 650;
-   const second = rows.slice(3, narrowCategoryLayout ? 6 : 7);
-   const rest = rows.slice(narrowCategoryLayout ? 6 : 7);
+   const rest = rows.slice(3);
    const categoryButton = ([name, count], rank, isTop) => {
     const icon = activityIcon(name);
     return (
@@ -112,20 +110,17 @@ export function createAnnualDetailPanel({
     '<li class="annual-category-row annual-category-row-top">' +
     top.map((row, index) => categoryButton(row, index + 1, true)).join('') +
     '</li>' +
-    (second.length
-     ? '<li class="annual-category-row annual-category-row-second">' +
-       second.map((row, index) => categoryButton(row, index + 4, false)).join('') +
-       '</li>'
-     : '') +
     '</ol>' +
     (rest.length
      ? '<div class="annual-bar-more" role="group" aria-label="其余类别">' +
        rest
-        .map(([name, count]) => {
+        .map(([name, count], index) => {
          const icon = activityIcon(name);
          const label = name + ' ' + count;
          return (
-          '<button type="button" class="annual-bar-more-item annual-month-chip" aria-controls="annual-drilldown" aria-expanded="false" data-annual-category="' +
+          '<button type="button" class="annual-bar-more-item annual-month-chip" aria-controls="annual-drilldown" aria-expanded="false" data-category-rank="' +
+          (index + 4) +
+          '" data-annual-category="' +
           E(name) +
           '" title="' +
           E(label) +

@@ -291,8 +291,6 @@ export function createAnnualStats({
   let delta = null,
    deltaBasis = null,
    yearComparison = null,
-   yoyChanges = null,
-   yoyPreviousRows = null,
    newPlaces = [],
    newRevisits = null,
    newPlaceFirst = new Map(),
@@ -350,7 +348,6 @@ export function createAnnualStats({
     delta = evs.length - previous.events;
     deltaBasis = comparisonRange.basis;
     const previousRows = previous.rows;
-    yoyPreviousRows = previousRows;
     yearComparison = {
      basis: deltaBasis,
      previous: {
@@ -366,49 +363,6 @@ export function createAnnualStats({
       partners: new Set(rows.flatMap((row) => rowPartners(row))).size,
      },
     };
-    const previousRevisits = reviewRevisits(previousRows);
-    const companionEvents = (events) =>
-     events.filter((event) => Array.isArray(event?.partners) && event.partners.length > 0);
-    const previousCategories = reviewCategories(
-     companionEvents([...new Set(previousRows.map((row) => row.event))]),
-    );
-    const currentCategoryMap = new Map(reviewCategories(companionEvents(evs)));
-    const previousCategoryMap = new Map(previousCategories);
-    const activityChanges = [...new Set([...currentCategoryMap.keys(), ...previousCategoryMap.keys()])]
-     .map((label) => {
-      const current = currentCategoryMap.get(label) || 0;
-      const prior = previousCategoryMap.get(label) || 0;
-      return { label, current, previous: prior, delta: current - prior };
-     })
-     .sort(
-      (a, b) => b.current - a.current || b.previous - a.previous || a.label.localeCompare(b.label, 'zh-CN'),
-     );
-    const previousRevisitSet = new Set(previousRevisits);
-    const currentRevisitSet = new Set(revisits);
-    const previousPlaceSet = new Set(previous.places.keys());
-    yoyChanges = {
-     places: {
-      historicalFirst: [...newPlaces],
-      comparedNew: [...places.keys()]
-       .filter((name) => !previousPlaceSet.has(name))
-       .sort((a, b) => a.localeCompare(b, 'zh-CN')),
-      comparedMissing: [...previous.places.keys()]
-       .filter((name) => !places.has(name))
-       .sort((a, b) => a.localeCompare(b, 'zh-CN')),
-     },
-     revisits: {
-      current: [...revisits].sort((a, b) => a.localeCompare(b, 'zh-CN')),
-      previous: [...previousRevisits].sort((a, b) => a.localeCompare(b, 'zh-CN')),
-      added: [...currentRevisitSet]
-       .filter((name) => !previousRevisitSet.has(name))
-       .sort((a, b) => a.localeCompare(b, 'zh-CN')),
-      removed: [...previousRevisitSet]
-       .filter((name) => !currentRevisitSet.has(name))
-       .sort((a, b) => a.localeCompare(b, 'zh-CN')),
-      delta: currentRevisitSet.size - previousRevisitSet.size,
-     },
-     activities: activityChanges,
-    };
    }
   }
   const top = reviewTopPlaces(places);
@@ -418,7 +372,6 @@ export function createAnnualStats({
    delta,
    deltaBasis,
    comparison: yearComparison,
-   yoyChanges,
    newPlaces,
    newPlaceFirst,
    months,
@@ -440,7 +393,7 @@ export function createAnnualStats({
    monthTitle: custom ? '年度汇总' : '月度分布',
    top,
   };
-  const entry = { inputs, summary, rows, places, yoyPreviousRows, report: null, mapInputs: null };
+  const entry = { inputs, summary, rows, places, report: null, mapInputs: null };
   annualEntries = [entry, ...annualEntries].slice(0, 2);
   return entry;
  }

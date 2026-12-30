@@ -15,6 +15,14 @@
 .annual-overview-month:hover {
  text-decoration: underline;
 }
+.annual-overview-panel {
+ gap: 6px;
+ padding: 10px 12px;
+}
+.annual-overview-table th,
+.annual-overview-table td {
+ padding: 3px 4px;
+}
 .annual-overview-collapse summary,
 .annual-map-summary {
  cursor: pointer;
@@ -92,14 +100,23 @@
  }
  .annual-overview-table th,
  .annual-overview-table td {
-  padding-top: 4px;
-  padding-bottom: 4px;
+  padding-top: 3px;
+  padding-bottom: 3px;
  }
  .annual-overview-table tbody th button {
-  min-height: 32px;
+  min-height: 30px;
  }
  .annual-overview-bar {
-  height: 28.52px;
+  height: 25.52px;
+ }
+}
+@media (max-width: 650px), (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+ #annual-review .annual-overview-panel {
+  padding: 10px;
+ }
+ .annual-overview-table th,
+ .annual-overview-table td {
+  padding: 2px 2px;
  }
 }
 
@@ -214,18 +231,11 @@
   scale: 0.96;
  }
 }
-.annual-yoy-basis {
- margin-inline-start: auto;
- color: var(--muted);
- font-size: var(--annotation-font);
- font-weight: 400;
-}
 .annual-yoy-chevron {
  flex: none;
  width: 16px;
  height: 16px;
  color: var(--accent);
- transition: transform var(--motion-feedback) var(--ease-out);
 }
 .annual-yoy:not([open]) .annual-yoy-chevron {
  transform: rotate(-90deg);

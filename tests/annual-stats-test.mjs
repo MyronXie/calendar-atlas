@@ -123,18 +123,19 @@ function harness(events, { yearMin, yearMax, now, split = true, merge = false, c
  assert.ok(!safeJson.includes('私密同伴'), 'privacy export removes hidden partner names');
 }
 
-// Previous-period activity and place decreases stay in the YoY detail payload.
+// Year-over-year comparison keeps its four metrics without extra change groups.
 {
  const events = [
   mkEvent('历史', day(2023, 1, 1), day(2023, 1, 2), ['旧地'], ['旧伴']),
   mkEvent('去年桌游一', day(2024, 2, 1), day(2024, 2, 2), ['常去', '上期独有'], ['同伴'], '活动：桌游'),
   mkEvent('去年桌游二', day(2024, 3, 1), day(2024, 3, 2), ['常去'], ['同伴'], '活动：桌游'),
   mkEvent('今年桌游', day(2025, 2, 1), day(2025, 2, 2), ['常去'], ['同伴'], '活动：桌游'),
- ];
+  ];
  const data = harness(events, { yearMin: 2023, yearMax: 2025, now: day(2026, 6, 15), split: false });
  const report = data.annualStats(data.reviewPeriod('2025-01-01', '2025-12-31', false), false);
- assert.ok(report.yoyChanges.activities.some((item) => item.label === '桌游' && item.previous === 2 && item.current === 1 && item.delta === -1), 'previous activity decreases are retained');
- assert.deepEqual(report.yoyChanges.places.comparedMissing, ['上期独有']);
+ assert.equal(report.comparison.previous.events, 2, 'previous-period totals stay in the comparison');
+ assert.equal(report.comparison.current.events, 1);
+ assert.equal(report.yoyChanges, undefined, 'extra YoY change groups are removed');
 }
 
 // Map preparation: overseas coordinates stay in overseas footprints and do not

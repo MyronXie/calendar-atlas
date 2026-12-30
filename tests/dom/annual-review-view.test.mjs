@@ -8,7 +8,6 @@ setupDom(`
   <button id="overview-march" data-annual-overview-month="2024-03">3月</button>
   <button id="year-button" data-annual-year-month="2024-03">3月格子</button>
   <button id="day-cell" class="annual-heatmap-cell" data-annual-day="2024-03-01">1日</button>
-  <button id="yoy-places" data-yoy-detail="places">新增地点</button>
   <div id="memory" class="annual-memory-item" data-memory-action="0">回忆</div>
   <div id="inline-root"></div>
  </div>
@@ -33,7 +32,7 @@ test('annual view row helpers keep one row per event for day and month', () => {
  assert.equal(annualRowsForMonth(2024, 1, rows).length, 0);
 });
 
-test('annual view binds overview/day/yoy/memory events and opens inline drilldown views', () => {
+test('annual view binds overview/day/memory events and opens inline drilldown views', () => {
  const opened = [];
  const shown = [];
  const memory = [];
@@ -75,11 +74,7 @@ test('annual view binds overview/day/yoy/memory events and opens inline drilldow
  assert.equal(opened.at(-1).trigger, $('day-cell'));
  assert.match(opened.at(-1).view.title, /1件/);
 
- view.bindAnnualYoyDetails(root, { yoyChanges: { places: { comparedNew: ['外滩'] } } }, period, [row]);
- $('yoy-places').onclick();
- assert.equal(opened.at(-1).trigger, $('yoy-places'));
- assert.match(opened.at(-1).view.title, /^新增地点/);
- assert.match(opened.at(-1).view.html, /合成事件/);
+ assert.equal(view.bindAnnualYoyDetails, undefined, 'removed comparison detail binding is not exported');
 
  view.bindAnnualMemories(root);
  $('memory').onclick();

@@ -62,7 +62,11 @@
  width: 16px;
  height: 16px;
  color: var(--accent);
- transition: transform var(--motion-feedback) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+ .section-chevron {
+  transition: transform var(--motion-feedback) var(--ease-out);
+ }
 }
 .section-heading[aria-expanded='false'] .section-chevron {
  transform: rotate(-90deg);

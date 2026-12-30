@@ -58,9 +58,8 @@ export function createAnnualDrilldown({ $ }) {
    trigger.insertAdjacentElement('afterend', panel);
    return;
   }
-  const categoryGroup = trigger.closest('.annual-category-rank, .annual-bar-more');
-  if (categoryGroup && trigger.hasAttribute('data-annual-category')) {
-   categoryGroup.insertAdjacentElement('afterend', panel);
+  if (trigger.hasAttribute?.('data-annual-category')) {
+   trigger.insertAdjacentElement('afterend', panel);
    return;
   }
   const row = trigger.closest('li');

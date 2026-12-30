@@ -3,7 +3,7 @@
 import { escape as E } from '../lib/core.js';
 import { formatUtcFullDate, formatUtcShortStamp } from '../lib/date-format.js';
 import { formatMemoryDay } from '../lib/map-shared.js';
-import { annualCategoryLabel, annualDayText, annualYearSummaries } from './annual-insights.js';
+import { annualDayText, annualYearSummaries } from './annual-insights.js';
 import { detailEventRow } from './event-rows.js';
 
 export function annualRowsForDay(day, rows) {
@@ -51,7 +51,6 @@ export function createAnnualReviewView({
  $,
  drilldown,
  getAnnualDetailSource,
- eventActivity,
  getShowEventDetails,
  getMemoryActions,
 }) {
@@ -191,70 +190,6 @@ export function createAnnualReviewView({
   }
  }
 
- function bindAnnualYoyDetails(root, report, period, rows, previousRows = []) {
-  const changes = report.yoyChanges;
-  if (!changes) return;
-  for (const button of root?.querySelectorAll?.('[data-yoy-detail]') || []) {
-   button.onclick = () => {
-    const kind = button.dataset.yoyDetail;
-    const source = detailSource(period, rows);
-    if (kind === 'places') {
-     const names = new Set(changes.places?.comparedNew || []);
-     const entries = (rows || []).filter((row) => (row.places || []).some((name) => names.has(name)));
-     const title =
-      '新增地点 · 较上一期 ' +
-      names.size +
-      ' 个（历史首次 ' +
-      (changes.places?.historicalFirst?.length || 0) +
-      ' 个）';
-     openAnnualRowList(title, entries, button, rows, period, source);
-    } else if (kind === 'revisits') {
-     const names = new Set(changes.revisits?.current || []);
-     const entries = (rows || []).filter((row) => (row.places || []).some((name) => names.has(name)));
-     const title =
-      '重访地点 · 本期 ' + names.size + ' 个（上期 ' + (changes.revisits?.previous?.length || 0) + ' 个）';
-     openAnnualRowList(title, entries, button, rows, period, source);
-    } else if (kind === 'activities') {
-     const changed = (changes.activities || []).filter((item) => item.delta !== 0);
-     const labels = new Set(changed.map((item) => item.label));
-     const decreased = new Set(changed.filter((item) => item.delta < 0).map((item) => item.label));
-     const unique = new Map();
-     const collect = (sourceRows, onlyDecreased) => {
-      for (const row of sourceRows || []) {
-       const event = row?.event;
-       if (!event || unique.has(event)) continue;
-       if (!Array.isArray(event.partners) || !event.partners.length) continue;
-       const activity = eventActivity(event);
-       const label = activity ? annualCategoryLabel(activity) : '';
-       if (!labels.has(label) || (onlyDecreased && !decreased.has(label))) continue;
-       unique.set(event, row);
-      }
-     };
-     collect(rows, false);
-     collect(previousRows, true);
-     const hasPrevious = [...unique.values()].some(
-      (row) => row?.day != null && (row.day < period.start.getTime() || row.day > period.end.getTime()),
-     );
-     const viewerPeriod = hasPrevious ? { ...period, custom: true } : period;
-     const title =
-      '共同活动变化 · ' +
-      changed.length +
-      '项' +
-      (changed.length
-       ? '（' +
-         changed
-          .slice(0, 4)
-          .map((item) => item.label + ' ' + (item.delta > 0 ? '+' : '') + item.delta)
-          .join('、') +
-         '）'
-       : '') +
-      (hasPrevious ? '（含上期明细）' : '');
-     openAnnualRowList(title, [...unique.values()], button, rows, viewerPeriod, source);
-    }
-   };
-  }
- }
-
  function bindAnnualMemories(root) {
   for (const card of root?.querySelectorAll?.('.annual-memory-item[data-memory-action]') || []) {
    const action = getMemoryActions()?.[Number(card.dataset.memoryAction)];
@@ -277,7 +212,6 @@ export function createAnnualReviewView({
   openAnnualMonth,
   bindAnnualDayCells,
   bindAnnualOverviewMonths,
-  bindAnnualYoyDetails,
   bindAnnualMemories,
  };
 }

@@ -97,7 +97,7 @@ function recorderCanvas() {
 }
 
 globalThis.document = { createElement: () => recorderCanvas() };
-const { drawAnnualCard, redactAnnualShareReport, redactShareFilename, normalizeSharePrivacy } =
+const { drawAnnualCard, redactAnnualShareReport, redactShareFilename, normalizeSharePrivacy, FEATURED_CARD_LAYOUT } =
  await import('../lib/share-card.js');
 
 const palette = { deep: '#103e33', soft: '#e8efe9', accent: '#2f7d6d', canvas: '#f3f6f0', highlight: '#d16b3f' };
@@ -326,7 +326,8 @@ assert.ok(customLabels.includes('时段据点') && !customLabels.includes('年�
 assert.ok(!customLabels.includes('同月合计') && !customLabels.includes('月度统计'), 'custom monthly panel title is removed');
 assert.ok(!customLabels.includes('时段记忆') && !customLabels.includes('年度记忆'), 'custom memory panel title is removed');
 assert.ok(customLabels.includes('Atlas · 2025年12月1日 – 2026年2月1日时段回顾'), 'custom period header');
-assert.ok(customLabels.includes('2025年12月31日 · 5个地点'), 'custom memory day keeps its year and place count');
+assert.ok(customLabels.includes('2025年12月31日') && customLabels.includes('5个地点'), 'custom memory day keeps its year and place count on separate lines');
+assert.ok(!customLabels.includes('2025年12月31日 · 5个地点'), 'custom memory day does not repeat date and count on one line');
 
 for (const hidden of ['新地点', '事件同比', '首次记录', '重访']) {
  assert.ok(!joined(custom).includes(hidden), 'custom hides unavailable metric: ' + hidden);
@@ -392,10 +393,11 @@ assert.ok(!labels.includes('活跃热力图'));
  '电影',
  '看展',
  '现场音乐',
-   '单日足迹之最', '3月6日 · 4个地点', '年度据点', '甲地', '3次',
- ]) {
+   '单日足迹之最', '3月6日', '4个地点', '年度据点', '甲地', '3次',
+  ]) {
  assert.ok(labelsOf(featured).includes(expected), 'bottom module label: ' + expected);
 }
+assert.ok(!labelsOf(featured).includes('3月6日 · 4个地点'), 'memory day date and count are no longer duplicated on one line');
 assert.ok(!labelsOf(featured).includes('最忙一天'), 'the old busiest-events label is gone');
 assert.ok(!labelsOf(featured).includes('最忙行程'), 'the old memory label is gone');
 assert.ok(!labelsOf(featured).includes('地点最多的一天'), 'the memory row uses the concise label');
@@ -430,6 +432,8 @@ for (const kind of ['insights', 'national', 'shanghai']) {
 // place block ends on the left activity panel's last line with a safe margin.
 {
  const farName = '超长合成地点名称'.repeat(8);
+ const insightX = FEATURED_CARD_LAYOUT.insights.x;
+ const insightW = FEATURED_CARD_LAYOUT.insights.width;
  const memoryCard = drawAnnualCard(
   { ...base, farthestPlace: { name: farName, km: 1234.5 } },
   nationalMap,
@@ -448,11 +452,11 @@ for (const kind of ['insights', 'national', 'shanghai']) {
  const farIndex = texts.indexOf(far);
  const farLines = texts
   .slice(farIndex + 1)
-  .filter((entry) => entry.align === 'left' && entry.x === 416 + 10 && /^500 /.test(entry.font));
+  .filter((entry) => entry.align === 'left' && entry.x === insightX + 10 && /^500 /.test(entry.font));
  assert.equal(farLines.length, 2, 'long farthest place names wrap onto two lines');
  assert.equal(farLines.map((entry) => entry.text).join(''), farName, 'wrapped lines keep the full place name');
  for (const line of farLines) {
-  assert.ok(line.x + line.text.length * 12 <= 416 + 640 - 10 + 0.01, 'wrapped name stays inside the panel padding');
+  assert.ok(line.x + line.text.length * 12 <= insightX + insightW - 10 + 0.01, 'wrapped name stays inside the panel padding');
  }
  const lastBottom = farLines.at(-1).y + fontSize(farLines.at(-1));
  const bottomY = 660;
@@ -464,7 +468,7 @@ for (const kind of ['insights', 'national', 'shanghai']) {
  assert.ok(bottomY + bottomH - lastBottom >= 14, 'farthest name block keeps a safe bottom margin');
  assert.ok(lastBottom <= bottomY + bottomH - 14, 'long memory names are never clipped by the card bottom');
  const nameLines = texts
-  .filter((entry) => entry.x === 416 + 10 && entry.align === 'left' && /^500 /.test(entry.font))
+  .filter((entry) => entry.x === insightX + 10 && entry.align === 'left' && /^500 /.test(entry.font))
   .sort((a, b) => a.y - b.y);
  for (let index = 1; index < nameLines.length; index++) {
   assert.ok(
@@ -474,9 +478,35 @@ for (const kind of ['insights', 'national', 'shanghai']) {
  }
  const dayLabel = texts.find((entry) => entry.text === '单日足迹之最');
  const dayLabelEntry = textEntriesOf(memoryCard).find((entry) => entry.text === '单日足迹之最');
- const dayValue = textEntriesOf(memoryCard).find((entry) => entry.text === '3月6日 · 4个地点');
- assert.ok(dayLabel && dayValue && dayValue.x - (dayLabelEntry.x + dayLabelEntry.width) > 8,
-  'memory day label and value keep a readable gap');
+ const dayValue = textEntriesOf(memoryCard).find((entry) => entry.text === '4个地点');
+ const dayDate = textEntriesOf(memoryCard).find((entry) => entry.text === '3月6日');
+ const headers = ['单日足迹之最', '年度据点', '最远足迹'].map((name) => textEntriesOf(memoryCard).find((entry) => entry.text === name));
+ assert.ok(dayLabel && dayValue && dayDate && dayLabelEntry, 'memory day renders title, date and place count separately');
+ assert.ok(!labelsOf(memoryCard).includes('3月6日 · 4个地点'), 'memory day never repeats date and count together');
+ assert.ok(headers.every((entry) => entry && /^700 /.test(entry.font)), 'memory item titles share bold weight');
+ assert.ok(/^800 /.test(dayValue.font) && /^500 /.test(dayDate.font), 'memory day value and date keep distinct weights');
+ assert.equal(dayDate.x, insightX + 10, 'memory day date sits under the left title');
+ assert.ok(dayDate.y >= dayLabel.y + fontSize(dayLabel), 'memory day date does not overlap its title');
+ assert.ok(dayDate.y + fontSize(dayDate) < headers[1].y, 'memory day date stays above the next memory block');
+ assert.ok(Math.abs(dayValue.x + dayValue.width - (insightX + insightW - 10)) < 0.01, 'memory day count aligns to the right panel edge');
+ assert.ok(dayValue.x - (dayLabelEntry.x + dayLabelEntry.width) > 8, 'memory day title and value keep a readable gap');
+ assert.ok(Math.abs((dayLabel.y + fontSize(dayLabel) / 2) - (dayValue.y + fontSize(dayValue) / 2)) <= 1,
+  'memory day title and value share the first-line center');
+ {
+  const runs = memoryCard.texts.filter((entry) => entry.y === dayValue.y && entry.font === dayValue.font);
+  const numeric = runs.find((entry) => entry.text === '4');
+  const unit = runs.find((entry) => entry.text === '个地点');
+  assert.ok(numeric && unit, 'memory day value keeps autospaced digit and unit runs');
+  const gap = unit.x - (numeric.x + textWidth(numeric));
+  assert.ok(Math.abs(gap - 0.125 * fontSize(dayValue)) < 0.01, 'memory day value keeps Han/number autospacing');
+ }
+ {
+  const lines = memoryCard.texts.filter((entry) => entry.y === dayDate.y && entry.font === dayDate.font);
+  assert.ok(lines.length >= 2, 'memory day date keeps autospaced runs');
+  for (let i = 1; i < lines.length; i++) {
+   assert.ok(lines[i].x >= lines[i - 1].x + textWidth(lines[i - 1]) - 0.01, 'memory day date runs never overlap');
+  }
+ }
  const leftFirstRowCenter = bottomY + categoryTop + 0.5 * categoryRow;
  const rightFirstRowTop = dayLabel.y;
  assert.ok(Math.abs(rightFirstRowTop - (leftFirstRowCenter - 34 / 2)) <= 2,
@@ -491,7 +521,7 @@ assert.ok(farLines.every((entry) => fontSize(entry) <= 34), 'memory place names 
 {
  const branchName='上海市黄浦区外滩滨江步道超长名称合成观景平台分馆7（东门店）'.repeat(4);
  const branchCard=drawAnnualCard({...base,top:[[branchName,2]],mostPlacesDay:null,details:{categories:[]}},nationalMap,palette,'card');
- const lines=textEntriesOf(branchCard).filter(entry=>entry.x===416+10&&entry.align==='left'&&/^500 /.test(entry.font)&&entry.text.includes('滨江步道'));
+ const lines=textEntriesOf(branchCard).filter(entry=>entry.x===FEATURED_CARD_LAYOUT.insights.x+10&&entry.align==='left'&&/^500 /.test(entry.font)&&entry.text.includes('滨江步道'));
  assert.equal(lines.length,2,'overlong memory name uses at most two lines');
  assert.ok(lines.map(entry=>entry.text).join('').includes('…'),'overlong memory name uses a middle ellipsis');
  assert.ok(lines.map(entry=>entry.text).join('').endsWith('分馆7（东门店）'),'middle ellipsis preserves branch number and suffix');
@@ -503,6 +533,63 @@ assert.ok(farLines.every((entry) => fontSize(entry) <= 34), 'memory place names 
  const fullCard=drawAnnualCard({...base},nationalMap,palette,'card');
  const secondY=canvas=>canvas.texts.find(entry=>entry.text==='年度据点').y;
  assert.ok(secondY(compactCard)<secondY(fullCard)-40,'empty featured activities compress memory whitespace');
+}
+
+// Memory panel: single-day best mirrors the two-line place blocks, titles are
+// bold, and the narrower category column hands extra width to long/big values.
+{
+ const insightX=FEATURED_CARD_LAYOUT.insights.x;
+ const insightW=FEATURED_CARD_LAYOUT.insights.width;
+ const longTop='超长合成地点名称'.repeat(6);
+ const longFar='另一段超长合成地点名称'.repeat(6);
+ const card=drawAnnualCard({
+  ...base,
+  mostPlacesDay:{day:Date.UTC(2026,0,17),count:12},
+  top:[[longTop,123456]],
+  farthestPlace:{name:longFar,km:98765.4},
+ },nationalMap,palette,'card');
+ const entries=textEntriesOf(card);
+ const day=entries.find(entry=>entry.text==='单日足迹之最');
+ const dayValue=entries.find(entry=>entry.text==='12个地点');
+ const dayDate=entries.find(entry=>entry.text==='1月17日');
+ const top=entries.find(entry=>entry.text==='年度据点');
+ const topValue=entries.find(entry=>entry.text==='123456次');
+ const far=entries.find(entry=>entry.text==='最远足迹');
+ const farValue=entries.find(entry=>entry.text==='98765公里');
+ assert.ok(day&&dayValue&&dayDate&&top&&topValue&&far&&farValue,'big single-day, top-place and far values all render');
+ for(const [label,value] of [[day,dayValue],[top,topValue],[far,farValue]]){
+  assert.ok(/^700 /.test(label.font),'memory titles share bold weight: '+label.text);
+  assert.ok(value.x>=label.x+label.width+8,label.text+' title never overlaps its value');
+  assert.ok(value.x+value.width<=insightX+insightW-10+0.01,label.text+' value stays inside the right panel');
+  assert.ok(Math.abs((label.y+fontSizeOf(label)/2)-(value.y+fontSizeOf(value)/2))<=1,label.text+' value shares the first-line center');
+ }
+ assert.equal(dayDate.x,insightX+10,'single-day date aligns under the title');
+ assert.ok(dayDate.y>=day.y+fontSizeOf(day),'single-day date sits below the title line');
+ assert.ok(dayDate.y+fontSizeOf(dayDate)<top.y,'single-day date never overlaps the next block');
+ assert.ok(top.y<far.y,'memory blocks stay in order');
+ const farLines=entries.filter(entry=>entry.x===insightX+10&&entry.align==='left'&&/^500 /.test(entry.font)&&entry.y>far.y);
+ assert.ok(farLines.length===2,'long farthest place still wraps onto two lines');
+ assert.ok(farLines.every(entry=>entry.x+entry.width<=insightX+insightW-10+0.01),'wrapped farthest lines stay inside the widened panel');
+ assert.ok(FEATURED_CARD_LAYOUT.category.width<367&&FEATURED_CARD_LAYOUT.insights.width>640,'category column narrows while insights widens');
+ assert.ok(FEATURED_CARD_LAYOUT.category.x+FEATURED_CARD_LAYOUT.category.width+16<=FEATURED_CARD_LAYOUT.insights.x,'the two bottom columns keep a gutter');
+ const category=entries.find(entry=>entry.text==='现场音乐');
+ const categoryCount=entries.find(entry=>entry.text==='1次'&&entry.y===category?.y);
+ assert.ok(category&&categoryCount,'activity name and count both render in the narrower column');
+ assert.ok(category.x===FEATURED_CARD_LAYOUT.category.x+58);
+ assert.ok(category.x+category.width+8<=categoryCount.x,'activity names never overlap their counts');
+ const privateCard=drawAnnualCard({
+  ...base,
+  mostPlacesDay:{day:Date.UTC(2026,0,17),count:12},
+  top:[['秘密地点',3]],
+  farthestPlace:{name:'秘密地点',km:12.3},
+ },nationalMap,palette,'card',null,{hidePlaces:true});
+ const privateLabels=labelsOf(privateCard);
+ assert.ok(privateLabels.includes('单日足迹之最')&&privateLabels.includes('1月17日')&&privateLabels.includes('12个地点'),
+  'place privacy keeps the safe single-day summary');
+ assert.ok(!privateLabels.includes('年度据点')&&!privateLabels.includes('最远足迹'),'place privacy omits exact-place blocks');
+ assert.ok(!privateLabels.some(text=>text.includes('秘密地点')),'place privacy hides the exact place name');
+ assert.equal(privateLabels.filter(text=>text==='1月17日').length,1,'single-day date is not repeated');
+ assert.equal(privateLabels.filter(text=>text==='12个地点').length,1,'single-day count is not repeated');
 }
 
 // ---- National card: light, no sidebar, maximized map, overseas inside map ----

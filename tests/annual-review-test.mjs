@@ -527,6 +527,42 @@ function recordingCanvas() {
   return canvas;
 }
 
+const boxAnchor=(x,y,box)=>({
+ x:Math.max(box.left,Math.min(box.right,x)),
+ y:Math.max(box.top,Math.min(box.bottom,y)),
+});
+const glyphDistance=(point,glyphs)=>Math.min(...glyphs.map(glyph=>Math.hypot(
+ Math.max(glyph.left-point.x,0,point.x-glyph.right),
+ Math.max(glyph.top-point.y,0,point.y-glyph.bottom),
+)));
+const segmentHitsRect=(x1,y1,x2,y2,rect)=>{
+ const dx=x2-x1,dy=y2-y1;
+ let t0=0,t1=1;
+ for(const [p,q] of [[-dx,x1-rect.left],[dx,rect.right-x1],[-dy,y1-rect.top],[dy,rect.bottom-y1]]){
+  if(p===0){if(q<0)return false;continue;}
+  const t=q/p;
+  if(p<0){if(t>t1)return false;if(t>t0)t0=t;}
+  else{if(t<t0)return false;if(t<t1)t1=t;}
+ }
+ return t0<t1;
+};
+function assertLeaderHitsTextBoundary(label, gap) {
+ const {box,x,y,leaderEnd,glyphBoxes}=label;
+ assert.ok(leaderEnd&&leaderEnd.x>=box.left&&leaderEnd.x<=box.right&&leaderEnd.y>=box.top&&leaderEnd.y<=box.bottom,
+  'leader stays inside the label box: '+label.name);
+ const glyphs=glyphBoxes||[];
+ assert.ok(glyphs.length>0,'label exposes its laid-out glyph boxes: '+label.name);
+ assert.ok(glyphDistance(leaderEnd,glyphs)<=Math.hypot(gap,gap)+0.01,
+  'leader stops beside the laid-out glyph edge with a small gap: '+label.name);
+ const edge=boxAnchor(x,y,box);
+ assert.ok(Math.hypot(leaderEnd.x-edge.x,leaderEnd.y-edge.y)>0.25,
+  'leader targets text instead of the outer collision/click box: '+label.name);
+ for(const glyph of glyphs){
+  assert.ok(!segmentHitsRect(x,y,leaderEnd.x,leaderEnd.y,glyph),
+   'leader never crosses its own glyph box: '+label.name);
+ }
+}
+
 const nationalMap = recordingCanvas();
 const cityNames=['上海市','北京市','天津市'];
 drawAnnualMap(nationalMap,provinces,boundaries,{
@@ -914,10 +950,15 @@ assert.equal(emptyFootprint.texts.length,0);
  {
   const clip=dotCanvas.clipPaths.find(entry=>entry.rule==='evenodd');
   const covers=(box)=>clip.rects.some(rect=>Math.abs(rect.x-box.left)<0.01&&Math.abs(rect.y-box.top)<0.01&&Math.abs(rect.width-(box.right-box.left))<0.01&&Math.abs(rect.height-(box.bottom-box.top))<0.01);
-  assert.ok(dotInfo.labels.every(label=>covers(label.box)),'national PNG leader mask covers every city label');
+  assert.ok(dotInfo.labels.every(label=>label.glyphBoxes.length>0&&label.glyphBoxes.every(covers)),'national PNG leader mask covers every laid-out city glyph');
+  assert.ok(dotInfo.labels.some(label=>label.glyphBoxes.some(glyph=>glyph.left>label.box.left+0.01&&glyph.right<label.box.right-0.01)),
+   'leader mask follows glyph boxes rather than masking the whole collision frame');
   assert.ok(covers({left:976-450,right:976,top:550-44,bottom:550}),'national PNG leader mask covers the attribution box');
   if(dotInfo.overseas?.box) assert.ok(covers(dotInfo.overseas.box),'national PNG leader mask covers the overseas panel');
  }
+ assert.ok(dotInfo.labels.filter(label=>label.leader).length>0,'national PNG draws at least one leader');
+ for(const label of dotInfo.labels.filter(label=>label.leader))assertLeaderHitsTextBoundary(label,dotInfo.leaderGap);
+ assert.ok(dotInfo.labels.filter(label=>label.secondLine).every(label=>label.glyphBoxes.length===2),'multi-line national PNG labels expose separate glyph boxes per line');
  assert.ok(dotInfo.placeDotRadius>=2.2&&dotInfo.placeDotRadius<=3.6,'place dot radius stays in the compact 2.2–3.6px range');
  assert.ok(dotCanvas.arcs.some(arc=>arc.r===dotInfo.placeDotRadius),'place dots use the controlled export radius');
  const blocked=[...dotInfo.labels.map(label=>label.box),{left:976-450,right:976,top:550-44,bottom:550}];
@@ -1285,6 +1326,32 @@ assert.ok(pageFootprintCanvas.texts.some(entry=>entry.text==='杭州'&&/^750 1\d
 const pageNameFonts=[...new Set(pageFootprintCanvas.texts.filter(entry=>pageFootprint.labels.some(label=>label.name===entry.text)).map(entry=>entry.font))];
 assert.equal(pageNameFonts.length,1,'all city names in one page map share one font size');
 assert.ok(!pageFootprintCanvas.texts.some(entry=>entry.text.includes('日本')||entry.text==='境外足迹'),'page national map keeps overseas separate');
+assert.equal(pageFootprint.nameSize,12,'360px page national label follows the 1032px PNG scale');
+assert.equal(pageFootprint.secondSize,9,'360px page national caption follows the 1032px PNG scale');
+assert.equal(pageFootprint.markerRadius,2.2,'360px page national dot keeps the small-screen floor');
+assert.equal(pageFootprint.leaderGap,2);
+for(const label of pageFootprint.labels)assertLeaderHitsTextBoundary(label,pageFootprint.leaderGap);
+for(const [width,pixelRatio] of [[320,1],[320,3],[360,2],[825,2]]){
+ const canvas=recordingCanvas();
+ const map=drawNationalFootprintMap(canvas,provinces,boundaries,footprintReport,palette,{
+  width,height:width,pixelRatio,interactive:true,focusVisitedCities:true,showOverseas:false,
+ });
+ const expectedName=Math.max(11,Math.round(34*width/1032));
+ const expectedSecond=Math.max(9,Math.round(26*width/1032));
+ const expectedMarker=Math.max(2.2,5.2*width/1032);
+ assert.equal(map.nameSize,expectedName,'page national name follows actual display width '+width+'@'+pixelRatio);
+ assert.equal(map.secondSize,expectedSecond,'page national caption follows actual display width '+width+'@'+pixelRatio);
+ assert.ok(Math.abs(map.markerRadius-expectedMarker)<1e-9,'page national dot follows actual display width '+width+'@'+pixelRatio);
+ assert.equal(map.leaderGap,width<500?2:2.5);
+ assert.equal(canvas.width,width*pixelRatio,'high-resolution canvas keeps logical sizes on the pixel grid');
+ assert.ok(canvas.texts.some(entry=>entry.text==='杭州'&&entry.font.startsWith(`750 ${expectedName}px `)));
+ assert.ok(map.markers.every(marker=>marker.radius===map.markerRadius));
+ for(const label of map.labels){
+  assert.equal(label.fontSize,expectedName);
+  assert.equal(label.secondFontSize,expectedSecond);
+  assertLeaderHitsTextBoundary(label,map.leaderGap);
+ }
+}
 const crossPageCanvas=recordingCanvas();
 const crossPage=drawNationalFootprintMap(crossPageCanvas,provinces,boundaries,{
  ...footprintReport,
@@ -1345,6 +1412,70 @@ for(const extra of [[],['南京','南通','扬州','镇江']]){
   assert.ok(!covering||covering.name===city.name,city.name+' marker intercepted by '+covering?.name);
  }
 }
+
+// Dense 18-city page map: conflict-only label placement/endpoint routing keeps
+// leaders clear of every glyph frame without hiding names, shrinking type or
+// changing points/hit boxes; sparse layouts stay untouched.
+{
+ const denseNames=['上海市','杭州市','宁波市','绍兴市','嘉兴市','湖州市','苏州市','无锡市','常州市','南京市','南通市','北京市','成都市','广州市','哈尔滨市','乌鲁木齐市','拉萨市','三亚市'];
+ const denseCities=denseNames.map((fullName,index)=>{
+  const feature=boundaries.features.find(item=>item.properties.name===fullName)||provinces.features.find(item=>item.properties.name===fullName);
+  assert.ok(feature,'dense city fixture: '+fullName);
+  const center=feature.properties.center||feature.properties.centroid;
+  const province=feature.properties.province||feature.properties.name;
+  return {
+   key:cityKey(province,fullName),province,city:fullName,name:fullName.replace(/市$/,''),
+   lon:center[0],lat:center[1],months:[{year:2026,month:(index%12)+1}],days:index+1,events:index+1,firstDay:Date.UTC(2026,index%12,1),
+  };
+ });
+ const denseReport={
+  ...footprintReport,
+  visits:{provinces:new Set(denseCities.map(city=>city.province)),cities:new Set(denseCities.map(city=>city.key)),cityPoints:new Map()},
+  footprints:{cities:denseCities,overseas:[],unlocatedCities:[]},
+ };
+ for(const [width,pixelRatio] of [[334,1],[334,2],[264,1],[264,3],[820,2]]){
+  const canvas=recordingCanvas();
+  const map=drawNationalFootprintMap(canvas,provinces,boundaries,denseReport,palette,{
+   width,height:width,pixelRatio,includeSouthChinaSea:true,focusVisitedCities:true,interactive:true,showOverseas:false,
+  });
+  assert.equal(map.markers.length,18,'dense page map keeps every point at '+width+'@'+pixelRatio);
+  assert.equal(map.labels.length,18,'dense page map keeps every label at '+width+'@'+pixelRatio);
+  assert.equal(new Set(map.labels.map(label=>label.name)).size,18,'dense page map labels are never hidden or merged');
+  assert.equal(map.nameSize,Math.max(11,Math.round(34*width/1032)));
+  assert.equal(map.secondSize,Math.max(9,Math.round(26*width/1032)));
+  assert.equal(canvas.width,width*pixelRatio);
+  const glyphs=map.labels.flatMap(label=>label.glyphBoxes);
+  for(let i=0;i<map.labels.length;i++){
+   const label=map.labels[i];
+   assert.ok(label.box.left>=0&&label.box.top>=0&&label.box.right<=width&&label.box.bottom<=width,'dense labels stay inside the frame');
+   assert.ok(label.leaderEnd&&label.glyphBoxes.length,'dense labels keep a text-edge endpoint and glyph bounds');
+   assert.ok(glyphDistance(label.leaderEnd,label.glyphBoxes)<=Math.hypot(map.leaderGap,map.leaderGap)+0.6,
+    'dense leader stays close to its own text: '+label.name);
+   const path=label.leaderPath?.length>=2?label.leaderPath:[{x:label.x,y:label.y},label.leaderEnd];
+   for(let p=1;p<path.length;p++){
+    for(const glyph of glyphs){
+     assert.ok(!segmentHitsRect(path[p-1].x,path[p-1].y,path[p].x,path[p].y,glyph),
+      'dense leader avoids every glyph frame: '+label.name);
+    }
+   }
+   for(let j=i+1;j<map.labels.length;j++){
+    const other=map.labels[j];
+    assert.ok(label.box.right<=other.box.left||label.box.left>=other.box.right||label.box.bottom<=other.box.top||label.box.top>=other.box.bottom,
+     'dense labels never overlap: '+label.name+' / '+other.name);
+   }
+   const marker=map.markers.find(item=>item.name===label.name);
+   assert.deepEqual([label.x,label.y],[marker.x,marker.y],'dense leaders still start at the unchanged point');
+  }
+ }
+ const sparseCanvas=recordingCanvas();
+ const sparse=drawNationalFootprintMap(sparseCanvas,provinces,boundaries,footprintReport,palette,{
+  width:334,height:334,pixelRatio:2,interactive:true,focusVisitedCities:true,showOverseas:false,
+ });
+ assert.equal(sparse.labels.length,3);
+ assert.ok(sparse.labels.every(label=>!label.repositioned&&!label.targetAdjusted&&!label.leaderPath),
+  'conflict-free sparse layout keeps its original straight leaders');
+ for(const label of sparse.labels)assertLeaderHitsTextBoundary(label,sparse.leaderGap);
+}
 const squareShanghai=recordingCanvas();
 drawShanghaiMap(squareShanghai,boundaries,landmarks,places,{view:'center',innerRing:true,square:true,pixelRatio:2});
 assert.equal(squareShanghai.width,1104);
@@ -1386,6 +1517,16 @@ assert.equal(squareShanghai.height,1104,'page inner-ring map stays square while 
  assert.ok(cityDistrict<cityMetro&&cityDistrict<cityDot,'foreground metro and places can cover district names');
  assert.ok(cityMetro<cityTop&&cityDot<cityTop,'top place labels sit above the foreground');
  assert.ok(cityLayer._annualTopLabels.every(label=>label.box.left>=0&&label.box.right<=552&&label.box.top>=0&&label.box.bottom<=547));
+ for(const label of cityLayer._annualTopLabels){
+  assert.ok(label.glyphBoxes?.length,'page Shanghai labels expose laid-out glyph boxes');
+  const boxEdge=boxAnchor(label.x,label.y,label.box);
+  assert.ok(Math.hypot(label.leaderEnd.x-boxEdge.x,label.leaderEnd.y-boxEdge.y)>0.5,
+   'page Shanghai leader targets the text edge instead of the outer label box: '+label.name);
+  assert.ok(glyphDistance(label.leaderEnd,label.glyphBoxes)<=Math.hypot(2.5,2.5),
+   'page Shanghai leader keeps a small gap from the glyphs: '+label.name);
+  assert.ok(label.glyphBoxes.every(glyph=>!segmentHitsRect(
+   label.x,label.y,label.leaderEnd.x,label.leaderEnd.y,glyph)),'page Shanghai leader never crosses its own text');
+ }
  assert.ok(cityLayerMarkers.filter(marker=>marker.rank).length===5);
  const centerLayer=recordingCanvas();
  const centerLayerMarkers=drawShanghaiMap(centerLayer,boundaries,landmarks,top5Places,{
@@ -2094,7 +2235,7 @@ assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-0
  assert.deepEqual(single.days,all.days[0]);
 }
 
-// ---------- YoY details: historical first vs only-new-vs-previous, revisits, activities ----------
+// ---------- Year-over-year comparison: four metrics only ----------
 {
  const now=day(2026,6,15);
  const events=[
@@ -2112,36 +2253,20 @@ assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-0
  const data=annualHarness(events,{yearMin:2022,yearMax:2025,now});
  const result=data.annualReport(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
  const report=result.report;
- const changes=report.yoyChanges;
- assert.ok(changes,'Yoy detail changes accompany the existing comparison');
  assert.equal(report.comparison.basis,'year');
  assert.equal(report.comparison.previous.events,4);
  assert.equal(report.comparison.current.events,4);
- assert.deepEqual(new Set(changes.places.comparedNew),new Set(['今年重访','今年新地','旧游']),'comparedNew is only absent from the previous period');
- assert.deepEqual(new Set(changes.places.historicalFirst),new Set(['今年重访','今年新地']),'historicalFirst excludes 旧游 seen years earlier');
- assert.deepEqual(changes.places.historicalFirst.filter(name=>!changes.places.comparedNew.includes(name)),[],'historical first is a subset of compared-new');
- assert.deepEqual(new Set(changes.revisits.current),new Set(['常去','今年重访']));
- assert.deepEqual(new Set(changes.revisits.previous),new Set(['常去','上期重访']));
- assert.deepEqual(changes.revisits.added,['今年重访']);
- assert.deepEqual(changes.revisits.removed,['上期重访']);
- assert.equal(changes.revisits.delta,0,'equal revisit counts have zero change');
- assert.deepEqual(changes.activities.map(item=>[item.label,item.previous,item.current,item.delta]),[
-  ['桌游',2,3,1],['电影',1,0,-1],
- ]);
- assert.ok(
-  result.previousRows.some((row)=>row.event.note==='活动：看电影'),
-  'decreased activity keeps previous-period rows available for the drilldown',
- );
+ assert.equal(report.yoyChanges,undefined,'extra YoY change groups are removed');
+ assert.equal(result.previousRows,undefined,'previous-period rows are no longer exported for removed drilldowns');
  const cards=createAnnualCards({
-  $:()=>({value:'15'}),entityIcon:()=>'',getAnnualReviewMetric:()=>null,
+  $:()=>({value:'15'}),entityIcon:(name,cls)=>'<svg class="'+cls+'"></svg>',getAnnualReviewMetric:()=>null,
   formatMemoryDay:()=>'',formatMemoryDistance:()=>'',annualDetailSource:()=>null,
   openAnnualEventList(){},openAnnualDay(){},openAnnualRowList(){},openPartnerDetails(){},showAnnualPlace(){},
  });
  const html=cards.annualYoyHtml(report);
- assert.match(html,/data-yoy-detail="places"/);
- assert.match(html,/新增地点 3（历史首次 2）/);
- assert.match(html,/重访地点 2（上期 2）/);
- assert.match(html,/共同活动变化 2项/);
+ assert.match(html,/^<details id="annual-yoy" class="annual-yoy" data-yoy-basis="year"><summary><svg class="section-chevron annual-yoy-chevron"><\/svg><span class="annual-yoy-title">年度对比<\/span><\/summary>/,'comparison arrow sits before the title');
+ assert.equal((html.match(/<tr data-yoy-metric=/g)||[]).length,4,'comparison keeps its four metric rows');
+ assert.doesNotMatch(html,/data-yoy-detail|annual-yoy-breakdown|annual-yoy-note|新增地点|重访地点|共同活动变化|类型变化/,'extra change items and drilldown entries are removed');
  assert.doesNotMatch(html,/%|NaN|Infinity|undefined/,'no meaningless ratios or invalid numbers');
  assert.equal(report.custom,false);
 }
@@ -2158,8 +2283,7 @@ assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-0
  const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-12-31',false),false);
  assert.equal(report.comparison.previous.events,0,'previous period may have a zero base');
  assert.equal(report.comparison.current.events,2);
- assert.deepEqual(report.yoyChanges.places.historicalFirst,['新地']);
- assert.deepEqual(report.yoyChanges.places.comparedNew,['新地']);
+ assert.equal(report.yoyChanges,undefined,'no extra change payload');
  const cards=createAnnualCards({
   $:()=>({value:'15'}),entityIcon:()=>'',getAnnualReviewMetric:()=>null,
   formatMemoryDay:()=>'',formatMemoryDistance:()=>'',annualDetailSource:()=>null,
@@ -2167,7 +2291,8 @@ assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-0
  });
  const html=cards.annualYoyHtml(report);
  assert.doesNotMatch(html,/%|NaN|Infinity|undefined/,'zero baseline never prints percentages or NaN');
- assert.match(html,/新增地点/);
+ assert.equal((html.match(/<tr data-yoy-metric=/g)||[]).length,4,'zero baseline still shows the four metric rows');
+ assert.doesNotMatch(html,/新增地点|重访地点|共同活动变化|data-yoy-detail/);
 }
 
 // Same-period rule across a leap day compares Jan 1-Feb 29 with Jan 1-Feb 28.
@@ -2183,11 +2308,10 @@ assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-0
  assert.equal(report.comparison.basis,'same-period');
  assert.equal(report.comparison.previous.events,1,'Feb 28 prior year is included and Mar 1 is excluded');
  assert.equal(report.comparison.current.events,1,'leap day counts in the current period');
- assert.deepEqual(report.yoyChanges.places.comparedNew,['新地']);
- assert.deepEqual(report.yoyChanges.places.comparedMissing,['旧地']);
+ assert.equal(report.yoyChanges,undefined);
 }
 
-// Custom ranges keep the existing rule: no YoY comparison or detail chips.
+// Custom ranges keep the existing rule: no YoY comparison.
 {
  const now=day(2025,12,31);
  const data=annualHarness([
@@ -2196,7 +2320,7 @@ assert.deepEqual(report.insights.sharedMonths,[['小周',2]],'2025-12 and 2026-0
  ],{yearMin:2024,yearMax:2025,now});
  const report=data.annualStats(data.reviewPeriod('2025-01-01','2025-03-31',true),false);
  assert.equal(report.comparison,null,'custom period has no comparison');
- assert.equal(report.yoyChanges,null,'custom period has no YoY detail changes');
+ assert.equal(report.yoyChanges,undefined,'custom period has no YoY detail changes');
  const cards=createAnnualCards({
   $:()=>({value:'15'}),entityIcon:()=>'',getAnnualReviewMetric:()=>null,
   formatMemoryDay:()=>'',formatMemoryDistance:()=>'',annualDetailSource:()=>null,

@@ -33,6 +33,58 @@ export function slideView(panel, offset, previous) {
  );
 }
 
+// Shared disclosure open/close motion for page sections and review modules.
+// Cancels the previous animation so a rapid reverse toggle starts from the
+// current visual height; reduced motion and non-browser DOMs switch at once.
+const disclosureAnimations = new WeakMap();
+
+export function animateDisclosure(panel, expanding, { onBeforeMeasure, onFinish } = {}) {
+ if (!panel) return;
+ const previous = disclosureAnimations.get(panel);
+ const wasHidden = Boolean(panel.hidden);
+ const currentHeight = previous
+  ? panel.getBoundingClientRect?.().height || 0
+  : wasHidden
+    ? 0
+    : panel.getBoundingClientRect?.().height || 0;
+ previous?.animation?.cancel();
+ disclosureAnimations.delete(panel);
+ const finish = () => {
+  panel.style?.removeProperty?.('height');
+  panel.style?.removeProperty?.('overflow');
+  panel.hidden = !expanding;
+  onFinish?.();
+ };
+ if (expanding) {
+  panel.hidden = false;
+  onBeforeMeasure?.();
+ }
+ const timing = motionTiming(panel, '--motion-panel');
+ if (!timing || typeof panel.animate !== 'function') {
+  finish();
+  return;
+ }
+ const natural = Number(panel.scrollHeight) || 0;
+ const from = expanding ? (previous ? Math.min(currentHeight, natural) : 0) : currentHeight || natural;
+ const to = expanding ? natural : 0;
+ if (!Number.isFinite(from) || !Number.isFinite(to) || Math.abs(from - to) < 1) {
+  finish();
+  return;
+ }
+ if (panel.style) panel.style.overflow = 'hidden';
+ if (panel.style) panel.style.height = from + 'px';
+ const animation = panel.animate([{ height: from + 'px' }, { height: to + 'px' }], timing);
+ const entry = { animation };
+ disclosureAnimations.set(panel, entry);
+ animation.finished
+  .then(() => {
+   if (disclosureAnimations.get(panel) !== entry) return;
+   disclosureAnimations.delete(panel);
+   finish();
+  })
+  .catch(() => {});
+}
+
 export function setupSlidingTabs(controls, onSelect, toggle = setPressed) {
  const buttons = [...controls];
  const nav = buttons[0]?.parentElement;

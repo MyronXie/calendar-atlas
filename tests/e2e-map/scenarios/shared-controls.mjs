@@ -133,5 +133,89 @@ export async function runSharedControls(ctx) {
     assert.equal(await p.evaluate(()=>document.activeElement.id),'places-search');
    }finally{await p.close()}
   }
+  // Event and place page drawers share the disclosure motion: keyboard,
+  // aria-expanded, focus, reduced motion and rapid reverse toggles stay stable.
+  for(const width of [1366,390])for(const reducedMotion of ['no-preference','reduce']){
+   const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<500,reducedMotion});
+   page.setDefaultTimeout(15000);
+   try{
+    await page.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort());
+    await page.goto(origin,{waitUntil:'domcontentloaded'});
+    await page.locator('#timeline-range').waitFor();
+    const probe=async(selector,bodySelector,label)=>{
+     const toggle=page.locator(selector);
+     const body=page.locator(bodySelector);
+     await toggle.focus();
+     const initial=await toggle.getAttribute('aria-expanded');
+     const collapsing=initial==='true';
+     await page.keyboard.press('Enter');
+     const mid=await page.evaluate(([sel,body])=>{
+      const node=document.querySelector(body);
+      return {
+       expanded:document.querySelector(sel).getAttribute('aria-expanded'),
+       hidden:node.hidden,
+       animations:node.getAnimations({subtree:true}).filter(a=>a.constructor.name==='Animation').length,
+       focus:document.activeElement?.id,
+      };
+     },[selector,bodySelector]);
+     assert.equal(mid.expanded,String(!collapsing),label+' aria-expanded toggles immediately');
+     assert.equal(mid.focus,selector.slice(1),label+' keeps focus on the toggle');
+     if(reducedMotion==='reduce'){
+      assert.equal(mid.animations,0,label+' skips animation with reduced motion');
+      assert.equal(mid.hidden,collapsing,label+' switches immediately with reduced motion');
+     }else{
+      assert.equal(mid.animations,1,label+' runs one height animation');
+      assert.equal(mid.hidden,false,label+' stays visible while the collapse animation runs');
+     }
+     await page.waitForTimeout(230);
+     const settled=await page.evaluate(([sel,body])=>({
+      expanded:document.querySelector(sel).getAttribute('aria-expanded'),
+      hidden:document.querySelector(body).hidden,
+      animations:document.querySelector(body).getAnimations({subtree:true}).filter(a=>a.constructor.name==='Animation').length,
+      focus:document.activeElement?.id,
+     }),[selector,bodySelector]);
+     assert.equal(settled.expanded,String(!collapsing),label+' settled aria-expanded');
+     assert.equal(settled.hidden,collapsing,label+' settled visibility');
+     assert.equal(settled.animations,0,label+' animation finishes cleanly');
+     assert.equal(settled.focus,selector.slice(1),label+' keeps focus after settling');
+     // Rapid reverse toggles: only one animation stays active and the logical
+     // state returns to the starting state without leaving inline height.
+     await toggle.focus();
+     await page.keyboard.press('Space');
+     await page.waitForTimeout(60);
+     await page.keyboard.press('Space');
+     const rapid=await page.evaluate(([sel,body])=>{
+      const node=document.querySelector(body);
+      return {
+       expanded:document.querySelector(sel).getAttribute('aria-expanded'),
+       hidden:node.hidden,
+       animations:node.getAnimations({subtree:true}).filter(a=>a.constructor.name==='Animation').length,
+       focus:document.activeElement?.id,
+      };
+     },[selector,bodySelector]);
+     assert.equal(rapid.expanded,String(!collapsing),label+' rapid reverse returns to the settled state');
+     assert.equal(rapid.focus,selector.slice(1),label+' rapid reverse keeps focus');
+     assert.equal(rapid.animations,reducedMotion==='reduce'?0:1,label+' rapid reverse keeps one animation');
+     await page.waitForTimeout(230);
+     const after=await page.evaluate(([sel,body])=>{
+      const node=document.querySelector(body);
+      return {hidden:node.hidden,animations:node.getAnimations({subtree:true}).length,height:node.style.height||'',overflow:node.style.overflow||''};
+     },[selector,bodySelector]);
+     assert.equal(after.hidden,collapsing,label+' rapid reverse settles to the starting visibility');
+     assert.equal(after.animations,0,label+' rapid reverse leaves no running animation');
+     assert.equal(after.height+after.overflow,'',label+' rapid reverse clears inline animation styles');
+     // Restore initial state for the next probe.
+     if(await toggle.getAttribute('aria-expanded')!==initial){
+      await toggle.click();
+      await page.waitForTimeout(230);
+     }
+    };
+    await probe('#collapse-timeline','#timeline-body','timeline drawer');
+    await probe('#collapse-eventlist','#eventlist-body','event drawer');
+    if(width<500)await page.locator('.mobile-nav[data-mobile-view="home"] [data-mobile-target="places"]').click();
+    if(width<500)await page.waitForFunction(()=>document.body.dataset.mobilePane==='places');
+    await probe('#collapse-places','#places-body','places drawer');
+   }finally{await page.close()}
+  }
   console.log('shared controls ok: 4 viewport/theme combinations, 25/26/50/51/60 places');
 }

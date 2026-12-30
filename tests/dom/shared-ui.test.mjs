@@ -10,8 +10,15 @@ const { entityIcon, roundControlButton } = await import('../../ui/control.js');
 const { bindBackdropClose, closeDialog, createFocusReturn, openDialog, restoreFocus } = await import(
  '../../ui/dialog.js'
 );
-const { motionTiming, prefersReducedMotion, scrollBehavior, setPressed, setupSlidingTabs, slideView } =
- await import('../../ui/motion.js');
+const {
+ animateDisclosure,
+ motionTiming,
+ prefersReducedMotion,
+ scrollBehavior,
+ setPressed,
+ setupSlidingTabs,
+ slideView,
+} = await import('../../ui/motion.js');
 const { matchesSearchText, normalizeSearchText, placeSearchTerms } = await import(
  '../../ui/search-match.js'
 );
@@ -107,6 +114,70 @@ test('motion helpers honor reduced motion and cancel previous slide views', () =
   setPressed(pressed, true);
   assert.equal(pressed.getAttribute('aria-pressed'), 'true');
   assert.equal(pressed.classList.contains('active'), true);
+ } finally {
+  if (originalMatchMedia === undefined) delete globalThis.matchMedia;
+  else globalThis.matchMedia = originalMatchMedia;
+  if (originalGetComputedStyle === undefined) delete globalThis.getComputedStyle;
+  else globalThis.getComputedStyle = originalGetComputedStyle;
+ }
+});
+
+test('disclosure motion cancels the previous height animation, reverses from current height and skips reduced motion', async () => {
+ const originalMatchMedia = globalThis.matchMedia;
+ const originalGetComputedStyle = globalThis.getComputedStyle;
+ try {
+  globalThis.matchMedia = () => ({ matches: false });
+  globalThis.getComputedStyle = () => ({
+   getPropertyValue: (name) => (name === '--motion-panel' ? '175ms' : 'ease-out'),
+  });
+  const calls = [];
+  const panel = {
+   hidden: true,
+   style: {
+    removed: [],
+    removeProperty(property) {
+     this.removed.push(property);
+    },
+   },
+   scrollHeight: 120,
+   getBoundingClientRect: () => ({ height: calls.length ? 60 : 0 }),
+   animate(frames, timing) {
+    const entry = {
+     frames,
+     timing,
+     cancelled: false,
+     cancel() {
+      this.cancelled = true;
+     },
+    };
+    entry.finished = new Promise((resolve) => {
+     entry.resolve = resolve;
+    });
+    calls.push(entry);
+    return entry;
+   },
+  };
+  let measured = 0;
+  animateDisclosure(panel, true, { onBeforeMeasure: () => measured++ });
+  assert.equal(panel.hidden, false, 'expanding unhides before measuring');
+  assert.equal(measured, 1);
+  assert.equal(calls[0].frames[0].height, '0px');
+  assert.equal(calls[0].frames[1].height, '120px');
+  animateDisclosure(panel, false);
+  assert.equal(calls[0].cancelled, true, 'rapid reverse cancels the previous animation');
+  assert.equal(calls[1].frames[0].height, '60px', 'reverse starts from the current visual height');
+  assert.equal(calls[1].frames[1].height, '0px');
+  calls[1].resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(panel.hidden, true, 'collapse hides after the animation finishes');
+  assert.deepEqual(panel.style.removed, ['height', 'overflow']);
+  globalThis.matchMedia = () => ({ matches: true });
+  const before = calls.length;
+  panel.hidden = true;
+  animateDisclosure(panel, true);
+  assert.equal(calls.length, before, 'reduced motion switches without an animation');
+  assert.equal(panel.hidden, false);
  } finally {
   if (originalMatchMedia === undefined) delete globalThis.matchMedia;
   else globalThis.matchMedia = originalMatchMedia;

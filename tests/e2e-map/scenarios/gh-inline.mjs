@@ -121,39 +121,55 @@ export async function runGhInline(ctx) {
     const labels=page.locator('#annual-detail .annual-category-item');
     const compactChips=page.locator('#annual-detail .annual-bar-more-item');
     const narrow=width<=650;
-    assert.equal(await labels.count(),narrow?6:7,'category ranking shows up to rank 7, or ranks 1-6 on narrow screens ('+width+')');
-    assert.equal(await compactChips.count()>0,true,'category ranking keeps compact remainder');
+    assert.equal(await labels.count(),3,'category ranking shows only the top three featured categories at '+width);
+    assert.equal(await compactChips.count(),9,'category ranking keeps ranks four to twelve compact at '+width);
     assert.ok(await labels.evaluateAll((nodes,isNarrow)=>nodes.length&&nodes.every(node=>{
      const name=node.querySelector('.annual-category-name');
      return name?.innerText===node.dataset.annualCategory&&name.scrollWidth<=name.clientWidth+1&&
       getComputedStyle(name).textOverflow!=='ellipsis'&&/^\d+$/.test(node.querySelector('b').textContent.trim())&&
       node.scrollWidth<=node.clientWidth+1;
-    }),narrow),'featured category capsules keep full names and counts');
+    }),narrow),'top three category capsules keep full names and counts');
     const categoryLayout=await page.evaluate(()=>{
      const rows=[...document.querySelectorAll('#annual-detail .annual-category-row')];
      const items=[...document.querySelectorAll('#annual-detail .annual-category-item')];
-     const rank7=document.querySelector('#annual-detail .annual-category-item[data-category-rank="7"]');
+     const compact=[...document.querySelectorAll('#annual-detail .annual-bar-more-item')];
+     const style=node=>{
+      const s=getComputedStyle(node),icon=node.querySelector('svg');
+      return {
+       rank:Number(node.dataset.categoryRank),fontSize:s.fontSize,fontWeight:s.fontWeight,color:s.color,
+       background:s.backgroundColor,padding:[s.paddingTop,s.paddingRight,s.paddingBottom,s.paddingLeft].join(' '),
+       height:+node.getBoundingClientRect().height.toFixed(2),
+       iconWidth:icon?+icon.getBoundingClientRect().width.toFixed(2):0,
+      };
+     };
+     const compactStyles=compact.map(style);
+     const sample=compactStyles.filter(item=>[4,8,9].includes(item.rank));
      return {
-      rows:rows.map(row=>({kind:row.classList.contains('annual-category-row-top')?'top':'second',justify:getComputedStyle(row).justifyContent,count:row.querySelectorAll('.annual-category-item').length})),
+      rows:rows.map(row=>({kind:row.classList.contains('annual-category-row-top')?'top':'other',justify:getComputedStyle(row).justifyContent,count:row.querySelectorAll('.annual-category-item').length})),
       top:items.filter(item=>item.classList.contains('is-top')).map(item=>Math.round(item.getBoundingClientRect().top)),
-      second:items.filter(item=>!item.classList.contains('is-top')).map(item=>Math.round(item.getBoundingClientRect().top)),
       firstBottom:rows[0]?.getBoundingClientRect().bottom||0,
-      secondTop:rows[1]?.getBoundingClientRect().top||0,
-      rank7Display:rank7?getComputedStyle(rank7).display:'missing',
+      secondRows:document.querySelectorAll('#annual-detail .annual-category-row-second').length,
+      compactCount:compact.length,
+      compactRanks:compactStyles.map(item=>item.rank),
+      compactSample:sample,
+      topSize:parseFloat(getComputedStyle(items[0]).fontSize),
+      compactSize:compact.length?parseFloat(getComputedStyle(compact[0]).fontSize):0,
      };
     });
-    assert.deepEqual(categoryLayout.rows.map(row=>row.kind),['top','second'],'category ranking renders two rows');
+    assert.deepEqual(categoryLayout.rows.map(row=>row.kind),['top'],'category ranking renders only the top-three row');
     assert.equal(categoryLayout.rows[0].count,3,'top three categories share one row');
-    assert.equal(categoryLayout.rows[1].count,narrow?3:4,'second row keeps ranks 4-6 on narrow screens and 4-7 otherwise');
-    assert.ok(categoryLayout.rows.every(row=>row.justify==='center'),'category rows are centered');
+    assert.ok(categoryLayout.rows.every(row=>row.justify==='center'),'top category row is centered');
     assert.equal(new Set(categoryLayout.top).size,1,'top three categories share a baseline row');
-    assert.equal(new Set(categoryLayout.second).size,1,'second-row categories share a baseline row');
-    assert.ok(categoryLayout.firstBottom>=categoryLayout.top[0]&&categoryLayout.secondTop-categoryLayout.firstBottom<=1,'category rows add no extra vertical gap');
-     assert.ok(narrow?(categoryLayout.rank7Display==='none'||categoryLayout.rank7Display==='missing'):categoryLayout.rank7Display!=='none'&&categoryLayout.rank7Display!=='missing','rank 7 is hidden on narrow screens and shown on wider screens');
+    assert.equal(categoryLayout.secondRows,0,'no separate second row remains for ranks four to seven');
+    assert.deepEqual(categoryLayout.compactRanks,Array.from({length:9},(_,index)=>index+4),'compact chips keep ranks four to twelve in original order at '+width);
+    assert.equal(categoryLayout.compactSample.length,3,'ranks four, eight and nine are present for style comparison');
+    assert.ok(categoryLayout.compactSample.every(item=>['fontSize','fontWeight','color','background','padding','height','iconWidth'].every(key=>item[key]===categoryLayout.compactSample[0][key])),'ranks four to eight match rank nine and later in font, colour, background, size and markers');
+    assert.ok(categoryLayout.topSize>categoryLayout.compactSize,'only the top three use the larger category type');
     assert.ok(await compactChips.evaluateAll(nodes=>nodes.every(node=>{
      const text=node.innerText.trim();
-     return !node.querySelector('.annual-category-name')&&/^\d+$/.test(text)&&node.querySelector('.annual-bar-more-icon use')&&
-      node.title===node.getAttribute('aria-label')&&node.title.includes(text)&&/[^\d]/.test(node.title);
+      return !node.querySelector('.annual-category-name')&&/^\d+$/.test(text)&&node.querySelector('.annual-bar-more-icon use')&&
+      node.title===node.getAttribute('aria-label')&&node.title.includes(text)&&/[^\d]/.test(node.title)&&
+      Number(node.dataset.categoryRank)>=4;
     })),'compact remainder capsules show only the icon and number while keeping full labels');
     const longNameWraps=await labels.first().evaluate(node=>{
      const name=node.querySelector('.annual-category-name'),original=name.textContent;
@@ -166,10 +182,31 @@ export async function runGhInline(ctx) {
     });
     assert.ok(longNameWraps,'a long category name wraps inside its capsule');
     await capture(page,'category-names');
+    const topCategory=page.locator('[data-category-rank="1"]');
+    await tap(topCategory);
+    await panel.waitFor();
+    assert.ok(await panel.locator('[data-annual-inline-event]').count()>0,'top category lists its matching events');
+    const topPlacement=await panel.evaluate(node=>{
+     const trigger=document.querySelector('#annual-detail [data-category-rank="1"]');
+     const next=document.querySelector('#annual-detail [data-category-rank="2"]');
+     return {
+      prevIsTrigger:node.previousElementSibling===trigger,
+      below:node.getBoundingClientRect().top>=trigger.getBoundingClientRect().bottom-0.5,
+      beforeNext:Boolean(node.compareDocumentPosition(next)&Node.DOCUMENT_POSITION_FOLLOWING)&&next.getBoundingClientRect().top>=node.getBoundingClientRect().bottom-0.5,
+     };
+    });
+    assert.deepEqual(topPlacement,{prevIsTrigger:true,below:true,beforeNext:true},'top category list expands directly below its trigger before the next category');
+    await tap(topCategory);
+    await panel.waitFor({state:'hidden'});
     const category=page.locator('[data-annual-category="生日"]');
     await tap(category);
     await panel.waitFor();
     assert.deepEqual(await panel.locator('[data-annual-inline-event]').allTextContents(),['生日']);
+    const compactPlacement=await panel.evaluate(node=>{
+     const trigger=document.querySelector('#annual-detail [data-annual-category="生日"]');
+     return {prevIsTrigger:node.previousElementSibling===trigger,below:node.getBoundingClientRect().top>=trigger.getBoundingClientRect().bottom-0.5};
+    });
+    assert.deepEqual(compactPlacement,{prevIsTrigger:true,below:true},'compact category list expands directly below its trigger');
     const second=page.locator('[data-annual-category="婚礼"]');
     await tap(second);
     assert.deepEqual(await panel.locator('[data-annual-inline-event]').allTextContents(),['婚礼']);

@@ -14,6 +14,7 @@ import { entityIcon } from './control.js';
 import { countUpAll } from './count-up.js';
 import { store, STORAGE_KEYS, reviewMapOptions } from './state.js';
 import { runtime } from './runtime.js';
+import { animateDisclosure } from './motion.js';
 import { annualMetricAria, annualMetricMeta, annualMetricTitles } from './annual-heatmap.js';
 
 export function createAnnualReview(deps) {
@@ -40,7 +41,6 @@ export function createAnnualReview(deps) {
   bindAnnualOverviewMonths,
   bindAnnualMemories,
   bindAnnualDayCells,
-  bindAnnualYoyDetails,
   openReportPreview,
   prepareReportPreview,
   refreshAnnualPreview,
@@ -135,13 +135,15 @@ export function createAnnualReview(deps) {
    mod.append(body);
    mod.dataset.annualCollapsible = 'true';
    const key = annualModuleKey(mod, heading);
-   const setCollapsed = (collapsed) => {
-    body.hidden = collapsed;
+   const setCollapsed = (collapsed, { animate = false } = {}) => {
     toggle.setAttribute('aria-expanded', String(!collapsed));
     if (collapsed) annualCollapsedModules.add(key);
     else annualCollapsedModules.delete(key);
+    if (animate) animateDisclosure(body, !collapsed);
+    else body.hidden = collapsed;
    };
-   const toggleCollapsed = () => setCollapsed(toggle.getAttribute('aria-expanded') === 'true');
+   const toggleCollapsed = () =>
+    setCollapsed(toggle.getAttribute('aria-expanded') === 'true', { animate: true });
    toggle.onclick = toggleCollapsed;
    toggle.onkeydown = (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -293,7 +295,7 @@ export function createAnnualReview(deps) {
    annualRenderer && runtime.china && runtime.cityBoundaries && getShanghaiLandmarks(),
   );
   annualView.mapsReady = mapsReady;
-  const { report, rows: annualRows, previousRows: annualPreviousRows } = annualReport(period, mapsReady);
+  const { report, rows: annualRows } = annualReport(period, mapsReady);
   annualView.needsWorld = Boolean(report.needsWorld);
   const mountMapsOnly = Boolean(
    mapRefresh &&
@@ -595,7 +597,6 @@ export function createAnnualReview(deps) {
   bindAnnualOverviewMonths($('annual-body'), annualRows, period);
   bindAnnualMemories($('annual-body'));
   bindAnnualDayCells($('annual-body'), annualRows, period);
-  bindAnnualYoyDetails($('annual-body'), report, period, annualRows, annualPreviousRows);
   for (const button of $('annual-body').querySelectorAll?.('[data-annual-empty-year]') || []) {
    button.onclick = () => {
     const select = $('annual-year-select');
@@ -1020,7 +1021,6 @@ export function createAnnualReview(deps) {
     'data-annual-year-month',
     'data-annual-empty-year',
     'data-memory-action',
-    'data-yoy-detail',
    ].find((name) => node.hasAttribute(name));
    return node.id
     ? $(node.id)

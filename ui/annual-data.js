@@ -60,7 +60,6 @@ export function createAnnualData({
   return {
    report: withMaps ? mapData.attachAnnualMaps(entry, period) : entry.summary,
    rows: entry.rows,
-   previousRows: entry.yoyPreviousRows || [],
   };
  }
  return {

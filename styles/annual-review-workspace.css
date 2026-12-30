@@ -994,10 +994,11 @@ button.annual-stat[aria-pressed='true'] span {
 }
 .annual-category-row {
  display: flex;
- flex-wrap: nowrap;
+ flex-wrap: wrap;
  align-items: center;
  justify-content: center;
  gap: 6px 10px;
+ width: 100%;
  max-width: 100%;
  min-width: 0;
 }
@@ -1092,11 +1093,6 @@ button.annual-stat[aria-pressed='true'] span {
  color: var(--deep);
  font-weight: 600;
  font-variant-numeric: tabular-nums;
-}
-@media (max-width: 650px) {
- .annual-category-row-second > .annual-category-item[data-category-rank='7'] {
-  display: none;
- }
 }
 .annual-performance-panel {
  display: grid;

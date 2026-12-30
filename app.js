@@ -77,7 +77,14 @@ import {
 import { createCommandPalette } from './ui/command-palette.js';
 import { createEventDetail } from './ui/event-detail.js';
 import { entityIcon } from './ui/control.js';
-import { motionTiming, scrollBehavior, setPressed, setupSlidingTabs, slideView } from './ui/motion.js';
+import {
+ animateDisclosure,
+ motionTiming,
+ scrollBehavior,
+ setPressed,
+ setupSlidingTabs,
+ slideView,
+} from './ui/motion.js';
 import { createSearchFuzzy, placeSearchTerms } from './ui/search-match.js';
 import { createEventFilters, rankKinds } from './ui/event-filters.js';
 import { createTimelineView } from './ui/timeline-view.js';
@@ -152,7 +159,6 @@ const annualReviewView = createAnnualReviewView({
  $,
  drilldown: annualDrilldown,
  getAnnualDetailSource: () => annualDetailSource,
- eventActivity,
  getShowEventDetails: () => showEventDetails,
  getMemoryActions: () => annualCards.annualMemoryActions,
 });
@@ -1455,13 +1461,20 @@ $('collapse-places').onclick = () => {
  const body = $('places-body');
  const button = $('collapse-places');
  const card = $('places');
- const closed = !body.hidden;
- body.hidden = closed;
- card.classList.toggle('is-collapsed', closed);
+ const closed = button.getAttribute('aria-expanded') === 'true';
+ const expanding = !closed;
+ if (expanding) card.classList.remove('is-collapsed');
  $('places-header-controls').hidden = closed;
  button.setAttribute('aria-expanded', String(!closed));
- if (!closed && placesInsightsOpened && placeInsights.needsRender())
+ if (expanding && placesInsightsOpened && placeInsights.needsRender())
   placeInsights.render({ preserveScroll: true });
+ animateDisclosure(body, expanding, {
+  onFinish: () => {
+   if (!expanding) card.classList.add('is-collapsed');
+  },
+ });
+ if (closed && typeof document !== 'undefined' && body.contains(document.activeElement))
+  button.focus?.({ preventScroll: true });
 };
 $('places-back-top').onclick = () => {
  $('places-body').querySelector('.places-scroll')?.scrollTo({ top: 0, behavior: scrollBehavior() });
@@ -4623,8 +4636,6 @@ function annualShareOptions(report, privacyInput) {
   for (const name of report.newPlaces || []) add(name);
   for (const name of report.insights?.revisits || []) add(name);
   add(report.farthestPlace?.name);
-  for (const key of ['comparedNew', 'historicalFirst', 'comparedMissing'])
-   for (const name of report.yoyChanges?.places?.[key] || []) add(name);
   for (const name of names) {
    const row = baseCoords.get(normalizePlace(name));
    if (row?.aliases) extraPlaces.push(...splitLabels(row.aliases));
@@ -4747,7 +4758,6 @@ annualReview = createAnnualReview({
  bindAnnualOverviewMonths: (...args) => annualReviewView.bindAnnualOverviewMonths(...args),
  bindAnnualMemories: (...args) => annualReviewView.bindAnnualMemories(...args),
  bindAnnualDayCells: (...args) => annualReviewView.bindAnnualDayCells(...args),
- bindAnnualYoyDetails: (...args) => annualReviewView.bindAnnualYoyDetails(...args),
  openReportPreview,
  prepareReportPreview,
  refreshAnnualPreview: () => reportPreview.refreshAnnualPreview(),

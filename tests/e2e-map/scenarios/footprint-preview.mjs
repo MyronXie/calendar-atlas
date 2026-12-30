@@ -189,6 +189,76 @@ export async function runFootprintPreview(ctx) {
   });
   assert.equal(hits.length,10);
   for(const {expected,actual} of hits)assert.deepEqual(actual,[expected,expected]);
+  const glyphGuides=await page.evaluate(()=>{
+   const clamp=(value,low,high)=>Math.max(low,Math.min(high,value));
+   const segmentHits=(from,to,glyph)=>{
+    const dx=to.x-from.x,dy=to.y-from.y;
+    let t0=0,t1=1;
+    for(const [p,q] of [[-dx,from.x-glyph.left],[dx,glyph.right-from.x],[-dy,from.y-glyph.top],[dy,glyph.bottom-from.y]]){
+     if(p===0){if(q<0)return false;continue;}
+     const t=q/p;
+     if(p<0){if(t>t1)return false;if(t>t0)t0=t;}
+     else{if(t<t0)return false;if(t<t1)t1=t;}
+    }
+    return t0<t1;
+   };
+   const read=(source,label,allGlyphs=[])=>{
+    const glyphs=label.glyphBoxes||[];
+    const end=label.leaderEnd;
+    const box=label.box;
+    const edge={x:clamp(source.x,box.left,box.right),y:clamp(source.y,box.top,box.bottom)};
+    const distance=Math.min(...glyphs.map(glyph=>Math.hypot(
+     Math.max(glyph.left-end.x,0,end.x-glyph.right),
+     Math.max(glyph.top-end.y,0,end.y-glyph.bottom),
+    )));
+    const path=label.leaderPath?.length>=2?label.leaderPath:[{x:source.x,y:source.y},{x:end.x,y:end.y}];
+    const segments=path.slice(1).map((point,index)=>({from:path[index],to:point}));
+    return {
+     name:label.name,inside:end.x>=box.left&&end.x<=box.right&&end.y>=box.top&&end.y<=box.bottom,
+     glyphs:glyphs.length,distance,edgeDistance:Math.hypot(end.x-edge.x,end.y-edge.y),
+     cross:segments.some(({from,to})=>glyphs.some(glyph=>segmentHits(from,to,glyph))),
+     crossAll:segments.some(({from,to})=>allGlyphs.some(glyph=>segmentHits(from,to,glyph))),
+     box,pathPoints:path.length,
+    };
+   };
+   const national=document.querySelector('#annual-map');
+   const shanghai=document.querySelector('#annual-shanghai-map');
+   const info=national._annualInfo;
+   const nationalGlyphs=info.labels.flatMap(label=>label.glyphBoxes||[]);
+   return {
+    national:{
+     width:info.width,markerRadius:info.markerRadius,nameSize:info.nameSize,secondSize:info.secondSize,
+     leaderGap:info.leaderGap,
+     markerCount:info.markers.length,
+     labels:info.labels.map(label=>({...read(label,label,nationalGlyphs),fontSize:label.fontSize,secondFontSize:label.secondFontSize,repositioned:Boolean(label.repositioned)})),
+    },
+    shanghai:{
+     width:shanghai._logicalWidth,
+     labels:(shanghai._annualTopLabels||[]).map(label=>({...read(label,label),size:label.size})),
+    },
+   };
+  });
+  assert.equal(glyphGuides.national.markerRadius,Math.max(2.2,5.2*glyphGuides.national.width/1032),'page national dot follows the PNG reference at actual display width');
+  assert.equal(glyphGuides.national.nameSize,Math.max(11,Math.round(34*glyphGuides.national.width/1032)),'page national city font follows the PNG reference scale');
+  assert.equal(glyphGuides.national.secondSize,Math.max(9,Math.round(26*glyphGuides.national.width/1032)),'page national detail font follows the PNG reference scale');
+  for(const label of glyphGuides.national.labels){
+   assert.ok(label.glyphs>0&&label.inside,'page national label exposes glyph bounds');
+   assert.ok(label.distance<=Math.hypot(glyphGuides.national.leaderGap,glyphGuides.national.leaderGap)+0.01,'page national leader stays close to glyphs');
+   assert.ok(label.edgeDistance>0.25||label.distance<glyphGuides.national.leaderGap,'page national leader targets glyph edge instead of the outer box');
+   assert.ok(!label.cross,'page national leader never crosses its own text');
+   assert.ok(!label.crossAll,'page national leader avoids every label glyph frame');
+  }
+  assert.equal(glyphGuides.national.markerCount,glyphGuides.national.labels.length,'page national keeps every marker when labels resolve conflicts');
+  for(let i=0;i<glyphGuides.national.labels.length;i++)for(let j=i+1;j<glyphGuides.national.labels.length;j++){
+   const a=glyphGuides.national.labels[i].box,b=glyphGuides.national.labels[j].box;
+   assert.ok(a.right<=b.left||a.left>=b.right||a.bottom<=b.top||a.top>=b.bottom,'page national labels never overlap after conflict resolution');
+  }
+  for(const label of glyphGuides.shanghai.labels){
+   assert.ok(label.glyphs>0&&label.inside,'page Shanghai label exposes glyph bounds');
+   assert.ok(label.distance<=3,'page Shanghai leader keeps a small gap from glyphs');
+   assert.ok(label.edgeDistance>0.5,'page Shanghai leader targets glyph edge instead of the outer box');
+   assert.ok(!label.cross,'page Shanghai leader never crosses its own text');
+  }
   // Compare the two red point clusters directly in the raster, independent of canvas scale.
   const points=node=>{
    const {width:w,height:h}=node,data=node.getContext('2d').getImageData(0,0,w,h).data;

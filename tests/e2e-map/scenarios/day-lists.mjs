@@ -68,8 +68,8 @@ export async function runDayLists(ctx) {
       assert.equal(layout.columns,2,'desktop memories display two columns');
       assert.ok(Math.abs(layout.tableTop)<=2,'desktop table and memories share the first row');
       assert.ok(layout.memoryLeft>=layout.tableRight-1,'desktop memories sit to the right of the table');
-      assert.ok(layout.rowHeight>38&&layout.rowHeight<43,'desktop overview rows compress their height');
-      assert.ok(Math.abs(layout.barHeight-28.52)<0.2,'desktop overview bars keep their height');
+      assert.ok(layout.rowHeight>34.5&&layout.rowHeight<38.5,'desktop overview rows compress their height');
+      assert.ok(Math.abs(layout.barHeight-25.52)<0.2,'desktop overview bars keep their height');
      }else{
       assert.equal(layout.columns,2,'mobile memories use two columns');
       assert.equal(layout.gridColumns,1,'mobile overview stays single column');
@@ -309,6 +309,8 @@ export async function runDayLists(ctx) {
       assert.equal(await page.locator('#annual-yoy').evaluate(node=>node.open),true,'year comparison expands');
       assert.equal(await page.locator('.annual-yoy-table tbody tr').count(),4,'expanded comparison lists four metric rows');
       assert.equal(await page.locator('#annual-past-today, #past-today, .annual-yoy-submodule').count(),0,'past-today module is removed while year comparison remains');
+      assert.equal(await page.locator('#annual-yoy .annual-yoy-breakdown, #annual-yoy [data-yoy-detail], #annual-yoy .annual-yoy-note').count(),0,'year comparison removes extra change items and drilldown entries');
+      assert.doesNotMatch(await page.locator('#annual-yoy').innerText(),/新增地点|重访地点|共同活动变化|类型变化/,'year comparison keeps only the four basic metrics');
       const annualType=await page.evaluate(()=>{
        const summary=document.querySelector('#annual-yoy summary');
        const heading=document.querySelector('#annual-overview-title');
@@ -321,12 +323,17 @@ export async function runDayLists(ctx) {
         chevronWidth:chevron?getComputedStyle(chevron).width:'',
         chevronHeight:chevron?getComputedStyle(chevron).height:'',
         timeout:summary?.querySelector('.annual-yoy-chevron')?getComputedStyle(chevron).transitionDuration:'',
+        arrowFirst:summary?.firstElementChild?.classList.contains('annual-yoy-chevron')||false,
+        arrowLeft:chevron&&summary?chevron.getBoundingClientRect().left-summary.getBoundingClientRect().left:null,
+        titleLeft:summary?.querySelector('.annual-yoy-title')?summary.querySelector('.annual-yoy-title').getBoundingClientRect().left-summary.getBoundingClientRect().left:null,
        };
       });
       assert.equal(annualType.summarySize,annualType.headingSize,'year comparison reuses the review module heading size');
       assert.equal(annualType.gap,'7px','year comparison reuses the drawer heading spacing');
       assert.equal(annualType.chevronWidth,'16px');
       assert.equal(annualType.chevronHeight,'16px');
+      assert.equal(annualType.arrowFirst,true,'year comparison arrow sits before the title');
+      assert.ok(annualType.arrowLeft<=14&&annualType.titleLeft>annualType.arrowLeft,'year comparison arrow stays on the left of its title');
       if(shotsEnabled)await capture(page,'3b-yoy');
      await page.locator('#annual-yoy summary').click();
      assert.equal(await page.locator('#annual-yoy').evaluate(node=>node.open),false,'year comparison collapses again');
