@@ -21,6 +21,40 @@ assert.deepEqual(preview.changed[0].addedPartners,['Tester']);
 assert.deepEqual(preview.unmatched,['Unknown place']);
 assert.throws(()=>compareCalendars(old,calendar(),()=>true));
 
+const zone=(id,offset)=>[
+ 'BEGIN:VTIMEZONE','TZID:'+id,'BEGIN:STANDARD','DTSTART:19700101T000000',
+ 'TZOFFSETFROM:'+offset,'TZOFFSETTO:'+offset,'END:STANDARD','END:VTIMEZONE',
+].join('\r\n');
+const zonedEvent=entry('zoned','New year event','Test park')
+ .replace('DTSTART:20260405T100000Z','DTSTART;TZID=Test/Shift:20260101T010000');
+const unrelated=entry('utc','UTC event','Test park');
+const east=calendar(zone('Test/Shift','+0800'),zonedEvent,unrelated);
+const west=calendar(zone('Test/Shift','-0500'),zonedEvent,unrelated);
+const startInstant=text=>parseCalendarData(text).events[0].startDate.toJSDate().toISOString();
+assert.equal(startInstant(east),'2025-12-31T17:00:00.000Z');
+assert.equal(startInstant(west),'2026-01-01T06:00:00.000Z');
+const zoneDiff=compareCalendars(east,west,()=>true);
+assert.deepEqual([zoneDiff.added.length,zoneDiff.changed.length,zoneDiff.missing.length],[0,1,0]);
+assert.equal(zoneDiff.changed[0].title,'New year event');
+assert.equal(startInstant(east),'2025-12-31T17:00:00.000Z','comparison does not leak the incoming time zone');
+assert.equal(compareCalendars(east,east,()=>true).changed.length,0);
+const respelledZone=[
+ 'begin:vtimezone','TZID:Test/Shift','begin:standard','TZOFFSETTO:+0800',
+ 'TZNAME:Synthetic east','TZOFFSETFROM:+0800','DTSTART:19700101T000000',
+ 'end:standard','end:vtimezone',
+].join('\n');
+const equivalent=calendar(unrelated,zonedEvent,zone('Test/Unused','-0500'),respelledZone)
+ .replaceAll('\r\n','\n').replace('TZID:Test/Shift','TZID:Test/\n Shift');
+assert.equal(compareCalendars(east,equivalent,()=>true).changed.length,0,'folding, property order, labels and unused zones do not change events');
+for(const field of ['RDATE','EXDATE']){
+ const recurring=unrelated.replace('END:VEVENT',[
+  'RRULE:FREQ=DAILY;COUNT=2',field+';TZID=Test/Shift:20260406T100000,20260407T100000','END:VEVENT',
+ ].join('\r\n'));
+ const before=calendar(zone('Test/Shift','+0800'),recurring);
+ const after=calendar(zone('Test/Shift','-0500'),recurring);
+ assert.equal(compareCalendars(before,after,()=>true).changed.length,1,field+' counts as a zone reference');
+}
+
 // Same-UID duplicate main events are detected before dedupe; the current rule
 // keeps the first non-exception main event and the preview matches that rule.
 const duplicateMain=calendar(
@@ -48,6 +82,18 @@ const legalRecurrence=calendar(
  'BEGIN:VEVENT\r\nUID:legal-series\r\nRECURRENCE-ID:20260405T100000Z\r\nSTATUS:CANCELLED\r\nSUMMARY:Legal series\r\nEND:VEVENT',
 );
 assert.deepEqual(parseCalendarData(legalRecurrence).warnings,[],'legal recurrence exceptions are not reported as duplicates');
+const recurrenceWithZone=legalRecurrence
+ .replace('DTEND:20260405T110000Z','DTEND;TZID=Test/Shift:20260405T110000')
+ .replace('RECURRENCE-ID:20260406T100000Z','RECURRENCE-ID;TZID=Test/Shift:20260406T100000')
+ .replace('RECURRENCE-ID:20260405T100000Z','RECURRENCE-ID;TZID=Test/Shift:20260405T100000');
+const zonedDiff=compareCalendars(
+ recurrenceWithZone.replace('END:VCALENDAR',zone('Test/Shift','+0800')+'\r\nEND:VCALENDAR'),
+ recurrenceWithZone.replace('END:VCALENDAR',zone('Test/Shift','-0500')+'\r\nEND:VCALENDAR'),
+ ()=>true,
+);
+assert.deepEqual([zonedDiff.added.length,zonedDiff.changed.length,zonedDiff.missing.length],[0,3,0],
+ 'end times and recurrence IDs affect the retained main, moved and cancelled rows without changing their identity');
+assert.deepEqual(zonedDiff.warnings,[]);
 const suspected=calendar(
  entry('suspected-a','Same title','Test park'),
  entry('suspected-b','Same title','Test park'),

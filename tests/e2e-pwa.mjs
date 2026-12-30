@@ -527,6 +527,24 @@ try{
  await locateDay.press('Enter');
  await page.locator('[data-event-day="'+visitDay+'"][aria-pressed="true"]').waitFor();
  assert.ok(await page.locator('#place-detail-dialog').isHidden());
+ const yearBoundaryCalendar=offset=>[
+  'BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VTIMEZONE','TZID:Test/Shift','BEGIN:STANDARD',
+  'DTSTART:19700101T000000','TZOFFSETFROM:'+offset,'TZOFFSETTO:'+offset,'END:STANDARD','END:VTIMEZONE',
+  'BEGIN:VEVENT','UID:year-boundary','DTSTART;TZID=Test/Shift:20260101T010000',
+  'SUMMARY:Synthetic year boundary','END:VEVENT','END:VCALENDAR',
+ ].join('\r\n');
+ const uploadBoundary=offset=>upload.setInputFiles({
+  name:'year-boundary.ics',mimeType:'text/calendar',buffer:Buffer.from(yearBoundaryCalendar(offset)),
+ });
+ const storedCalendar=()=>page.evaluate(async()=>await (await fetch('api/calendar')).text());
+ await uploadBoundary('+0800');
+ await page.locator('#calendar-import-confirm').click();
+ await page.waitForFunction(async text=>(await (await fetch('api/calendar')).text())===text,yearBoundaryCalendar('+0800'));
+ await uploadBoundary('-0500');
+ await page.locator('#calendar-import-summary').getByText(/变更 1 项/).waitFor();
+ assert.equal(await storedCalendar(),yearBoundaryCalendar('+0800'),'time zone update waits for confirmation');
+ await page.locator('#calendar-import-confirm').click();
+ await page.waitForFunction(async text=>(await (await fetch('api/calendar')).text())===text,yearBoundaryCalendar('-0500'));
  assert.equal(errors.length,0,'no page errors offline: '+errors.join(' | '));
  console.log((runCore?'pwa core ok':'pwa offline ok')+' ('+pwaMode+', '+elapsedSeconds()+')');
 }finally{
